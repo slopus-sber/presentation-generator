@@ -82,6 +82,7 @@ a {
 }
 .ico.undo { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 14 4 9l5-5'/%3E%3Cpath d='M4 9h11a5 5 0 0 1 0 10h-3'/%3E%3C/svg%3E"); }
 .ico.redo { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m15 14 5-5-5-5'/%3E%3Cpath d='M20 9H9a5 5 0 0 0 0 10h3'/%3E%3C/svg%3E"); }
+.ico.play { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z'/%3E%3C/svg%3E"); }
 .ico.plus { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E"); }
 .ico.copy { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Crect x='8' y='8' width='12' height='12' rx='2'/%3E%3Cpath d='M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2'/%3E%3C/svg%3E"); }
 .ico.up { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 15 6-6 6 6'/%3E%3C/svg%3E"); }
@@ -251,6 +252,87 @@ select {
 
 textarea {
   resize: vertical;
+}
+
+/* Список select в фирменном стиле; браузеры без base-select показывают системный */
+@supports (appearance: base-select) {
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+
+  select {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+
+  select:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  select::picker-icon {
+    content: '';
+    width: 7px;
+    height: 7px;
+    margin: -4px 2px 0 auto;
+    border: solid var(--muted);
+    border-width: 0 2px 2px 0;
+    rotate: 45deg;
+    transition: rotate 0.2s, margin 0.2s;
+  }
+
+  select:open::picker-icon {
+    margin-top: 4px;
+    rotate: 225deg;
+  }
+
+  ::picker(select) {
+    margin-block: 6px;
+    padding: 6px;
+    border: 1.5px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--white);
+    box-shadow: 0 12px 32px rgb(19 55 91 / 16%);
+  }
+
+  optgroup {
+    padding-top: 4px;
+    font-weight: 600;
+    font-size: 14px;
+    color: var(--navy);
+  }
+
+  optgroup legend {
+    padding: 6px 12px 4px;
+  }
+
+  option {
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-weight: 400;
+    font-size: 15px;
+    color: var(--ink);
+    cursor: pointer;
+  }
+
+  option::checkmark {
+    display: none;
+  }
+
+  option:checked {
+    color: var(--blue-dark);
+    font-weight: 500;
+    background: var(--soft);
+  }
+
+  option:hover,
+  option:focus-visible {
+    background: var(--light);
+    outline: none;
+  }
 }
 
 .hint {
@@ -847,8 +929,16 @@ textarea {
 }
 
 .save.ok::before {
-  content: '✓ ';
-  color: var(--teal);
+  content: '';
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  margin-right: 6px;
+  vertical-align: -3px;
+  border-radius: 50%;
+
+  /* белая галочка на кружке цвета --teal */
+  background: var(--teal) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 12.5 3.5 3.5L17 8.5'/%3E%3C/svg%3E") center / 100% no-repeat;
 }
 
 .save.bad {
@@ -1489,6 +1579,10 @@ textarea {
   .ghost-slides div {
     animation: none;
   }
+
+  select::picker-icon {
+    transition: none;
+  }
 }
 
 /* Чат */
@@ -1595,23 +1689,49 @@ textarea {
 }
 
 .chat-form {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
   padding: 10px 16px 4px;
   border-top: 1px solid var(--line);
 }
 
-.chat-form textarea {
+/* Рамка поля на обёртке: кнопка стоит рядом с textarea, а не поверх её прокрутки */
+.chat-field {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 6px 6px 6px 0;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--white);
+}
+
+.chat-field:has(textarea:focus-visible) {
+  outline: 3px solid var(--sky);
+  outline-offset: 2px;
+}
+
+.chat-field textarea {
+  flex: 1;
   resize: none;
+  border: none;
+  background: transparent;
+  padding: 5px 6px 5px 14px;
   font-size: 15.5px;
+  field-sizing: content;
+  min-height: calc(2lh + 10px);
   max-height: 160px;
 }
 
+.chat-field textarea:focus-visible {
+  outline: none;
+}
+
 .send-ico {
-  width: 48px;
-  min-width: 48px;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
   padding: 0;
+  border-radius: 50%;
 }
 
 .chat-hint {
