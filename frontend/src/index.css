@@ -1303,6 +1303,17 @@ textarea {
   background: var(--white);
 }
 
+/* Пока название правят, поле занимает всю шапку: кнопки справа и состояние сохранения прячем,
+   длинное название видно целиком. После Enter или ухода из поля всё возвращается. */
+.doc-title .title-input:focus {
+  flex: 1;
+  max-width: none;
+}
+
+.etop:has(.title-input:focus) :is(.top-actions, .save) {
+  display: none;
+}
+
 .title-input.static {
   display: inline-block;
   white-space: nowrap;
