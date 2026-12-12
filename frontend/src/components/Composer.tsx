@@ -1,7 +1,9 @@
 import { useCallback, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
+import { joinText, useVoice, voiceSupported, type Voice } from '../lib/useVoice'
 import { ACCEPT, checkFiles, MAX_FILES, MAX_MB, useFileDrop } from './composerFiles'
 import { SlidesPicker } from './SlidesPicker'
 import { MAX_SLIDES, MIN_SLIDES, slidesOk } from './slidesLimits'
+import { VoiceButton } from './VoiceButton'
 
 // slides: 0 — «Авто» (число слайдов выбирает нейросеть), иначе — сколько ввёл пользователь.
 export type ComposerValue = { prompt: string; files: File[]; slides: number; speaker: string }
@@ -73,9 +75,9 @@ function PromptField({ prompt, busy, onChange, onSubmit }: PromptProps) {
   )
 }
 
-type BarProps = { slides: number; busy: boolean; showSpeaker: boolean; onFiles: (list: FileList) => void; onSlides: (n: number) => void; onShowSpeaker: () => void }
+type BarProps = { slides: number; busy: boolean; showSpeaker: boolean; voice: Voice | null; onFiles: (list: FileList) => void; onSlides: (n: number) => void; onShowSpeaker: () => void }
 
-function ComposerBar({ slides, busy, showSpeaker, onFiles, onSlides, onShowSpeaker }: BarProps) {
+function ComposerBar({ slides, busy, showSpeaker, voice, onFiles, onSlides, onShowSpeaker }: BarProps) {
   const input = useRef<HTMLInputElement>(null)
   const pick = useCallback(() => {
     input.current?.click()
@@ -101,9 +103,12 @@ function ComposerBar({ slides, busy, showSpeaker, onFiles, onSlides, onShowSpeak
           + Указать докладчика
         </button>
       )}
-      <button className="btn primary send" type="submit" disabled={busy}>
-        {busy ? 'Создаём…' : 'Создать'}
-      </button>
+      <div className="composer-actions">
+        {voice && <VoiceButton state={voice.state} disabled={busy} onToggle={voice.toggle} />}
+        <button className="btn primary send" type="submit" disabled={busy}>
+          {busy ? 'Создаём…' : 'Создать'}
+        </button>
+      </div>
     </div>
   )
 }
@@ -150,6 +155,18 @@ function useSetters(set: (patch: Partial<ComposerValue>) => void, files: File[])
   return { removeFile, setSpeaker, setSlides }
 }
 
+// Надиктованный текст дописывается в поле запроса.
+function useDictation(set: (patch: Partial<ComposerValue>) => void, prompt: string, setEmptyHint: (v: boolean) => void) {
+  const dictate = useCallback(
+    (text: string) => {
+      set({ prompt: joinText(prompt, text) })
+      setEmptyHint(false)
+    },
+    [set, prompt, setEmptyHint],
+  )
+  return useVoice(dictate)
+}
+
 // Состояние формы: изменения значения, файлы, подсказка о пустом запросе, отправка.
 function useComposer({ value, onChange, onSubmit, busy }: Props) {
   const [fileError, setFileError] = useState<string | null>(null)
@@ -175,7 +192,12 @@ function useComposer({ value, onChange, onSubmit, busy }: Props) {
     },
     [busy, value.files, set],
   )
+  const voice = useDictation(set, value.prompt, setEmptyHint)
   const submit = useCallback(() => {
+    // Пока запись не распознана, не отправляем: надиктованное ещё не в поле.
+    if (voice.state !== 'idle') {
+      return
+    }
     if (value.prompt.trim() === '' && value.files.length === 0) {
       setEmptyHint(true)
     } else if (!slidesOk(value.slides)) {
@@ -183,7 +205,7 @@ function useComposer({ value, onChange, onSubmit, busy }: Props) {
     } else if (!busy && value.prompt.length <= MAX_CHARS) {
       onSubmit()
     }
-  }, [value, busy, onSubmit])
+  }, [value, busy, onSubmit, voice.state])
   const setPrompt = useCallback(
     (e: ChangeEvent<HTMLTextAreaElement>) => {
       set({ prompt: e.target.value })
@@ -191,13 +213,13 @@ function useComposer({ value, onChange, onSubmit, busy }: Props) {
     },
     [set],
   )
-  return { fileError, hints: { emptyHint, slidesHint }, addFiles, submit, setPrompt, ...useSetters(set, value.files) }
+  return { fileError, hints: { emptyHint, slidesHint }, addFiles, submit, setPrompt, voice, ...useSetters(set, value.files) }
 }
 
 // Поле запроса на лендинге: тема одной фразой, текст доклада или файлы с пожеланиями.
 export function Composer(props: Props) {
   const { value, busy, error } = props
-  const { fileError, hints, addFiles, submit, setPrompt, removeFile, setSpeaker, setSlides } = useComposer(props)
+  const { fileError, hints, addFiles, submit, setPrompt, voice, removeFile, setSpeaker, setSlides } = useComposer(props)
   const form = useRef<HTMLFormElement>(null)
   const drag = useFileDrop(form, addFiles)
   const [showSpeaker, setShowSpeaker] = useState(value.speaker !== '')
@@ -211,7 +233,7 @@ export function Composer(props: Props) {
   const openSpeaker = useCallback(() => {
     setShowSpeaker(true)
   }, [])
-  const alert = alertText(fileError, error, hints, value)
+  const alert = alertText(fileError ?? voice.error, error, hints, value)
 
   return (
     <form ref={form} className={`composer${drag ? ' over' : ''}`} onSubmit={formSubmit}>
@@ -223,7 +245,7 @@ export function Composer(props: Props) {
           <input type="text" value={value.speaker} onChange={setSpeaker} placeholder="Например: А. С. Петрова, заместитель министра" maxLength={200} disabled={busy} />
         </label>
       )}
-      <ComposerBar slides={value.slides} busy={busy} showSpeaker={showSpeaker} onFiles={addFiles} onSlides={setSlides} onShowSpeaker={openSpeaker} />
+      <ComposerBar slides={value.slides} busy={busy} showSpeaker={showSpeaker} voice={voiceSupported() ? voice : null} onFiles={addFiles} onSlides={setSlides} onShowSpeaker={openSpeaker} />
       {alert !== null && (
         <p className="alert" role="alert">
           {alert}
