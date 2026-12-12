@@ -7,11 +7,23 @@ import { useRemoteCursors } from './cursorHooks'
 import type { CursorHub, RemoteCursor } from './cursorHub'
 
 const NOBODY: RemoteCursor[] = []
+const DRAG_HINT = 'Перетащите, чтобы поменять порядок слайдов'
 
-type Props = {
+/** Классы элемента: включённые части через пробел. */
+const classes = (...parts: (string | false)[]) => parts.filter(Boolean).join(' ')
+
+/** Значение, если условие выполнено; иначе атрибута нет. */
+function onlyIf<T>(on: boolean, value: T): T | undefined {
+  if (!on) {
+    return undefined
+  }
+  return value
+}
+
+interface Properties {
   slides: Slide[]
   current: number
-  onSelect: (i: number) => void
+  onSelect: (index: number) => void
   // Нет — перетаскивание выключено (только просмотр).
   onMove?: ((id: string, to: number) => void) | undefined
   // Миниатюра, изменённая ассистентом.
@@ -22,36 +34,40 @@ type Props = {
   unconfirmed: Map<string, CheckEntry[]>
 }
 
-type ItemProps = {
+interface ItemProperties {
   slide: Slide
   index: number
   count: number
   on: boolean
   flash: boolean
-  drag: string | null
+  drag: string | undefined
   dropTarget: boolean
   draggable: boolean
   viewers: RemoteCursor[]
   // Сколько значений на слайде не подтверждено докладом.
   flagged: number
-  onSelect: (i: number) => void
+  onSelect: (index: number) => void
   onDragStart: (id: string) => void
-  onDragOver: (i: number) => void
-  onDrop: (i: number) => void
+  onDragOver: (index: number) => void
+  onDrop: (index: number) => void
   onDragEnd: () => void
 }
 
 // Стрелки переводят выбор и фокус на соседнюю миниатюру.
-function useArrowKeys(count: number, index: number, onSelect: (i: number) => void) {
+function useArrowKeys(count: number, index: number, onSelect: (index_: number) => void) {
   return useCallback(
-    (e: KeyboardEvent<HTMLButtonElement>) => {
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') {
+    (event: KeyboardEvent<HTMLButtonElement>) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
         return
       }
-      e.preventDefault()
-      const next = Math.max(0, Math.min(count - 1, index + (e.key === 'ArrowDown' ? 1 : -1)))
+      event.preventDefault()
+      let step = -1
+      if (event.key === 'ArrowDown') {
+        step = 1
+      }
+      const next = Math.max(0, Math.min(count - 1, index + step))
       onSelect(next)
-      const target = e.currentTarget.closest('ol')?.querySelectorAll('button.thumb')[next]
+      const target = event.currentTarget.closest('ol')?.querySelectorAll('button.thumb')[next]
       if (target instanceof HTMLElement) {
         target.focus()
       }
@@ -61,51 +77,55 @@ function useArrowKeys(count: number, index: number, onSelect: (i: number) => voi
 }
 
 // Кто из участников открыл этот слайд: по кружку на человека.
-function Viewers({ viewers }: { viewers: RemoteCursor[] }) {
-  const people = [...new Map(viewers.map((v) => [v.principal, v])).values()]
-  if (people.length === 0) {
-    return null
-  }
+function Viewers({ viewers }: Readonly<{ viewers: RemoteCursor[] }>) {
+  const people = [...new Map(viewers.map(v => [v.principal, v])).values()]
   return (
-    <span className="thumb-viewers" title={`Здесь: ${people.map((v) => v.name).join(', ')}`}>
-      {people.map((v) => (
-        <span key={v.principal} className="avatar" style={avatarStyle(v.principal)} aria-hidden="true">
-          {v.name.slice(0, 1).toUpperCase()}
-        </span>
-      ))}
-    </span>
+    people.length > 0 && (
+      <span className="thumb-viewers" title={`Здесь: ${people.map(v => v.name).join(', ')}`}>
+        {people.map(v => (
+          <span key={v.principal} className="avatar" style={avatarStyle(v.principal)} aria-hidden="true">
+            {v.name.slice(0, 1).toUpperCase()}
+          </span>
+        ))}
+      </span>
+    )
   )
 }
 
-const thumbLabel = (index: number, flagged: number) => `Слайд ${String(index + 1)}${flagged > 0 ? `, не подтверждено: ${String(flagged)}` : ''}`
+function thumbLabel(index: number, flagged: number): string {
+  const label = `Слайд ${String(index + 1)}`
+  if (flagged === 0) {
+    return label
+  }
+  return `${label}, не подтверждено: ${String(flagged)}`
+}
 
 // Сколько значений на слайде не подтверждено докладом.
-function ThumbFlag({ n }: { n: number }) {
-  if (n === 0) {
-    return null
-  }
+function ThumbFlag({ n }: Readonly<{ n: number }>) {
   return (
-    <span className="thumb-flag" title={`Не подтверждено докладом: ${String(n)}`} aria-hidden="true">
-      {n}
-    </span>
+    n > 0 && (
+      <span className="thumb-flag" title={`Не подтверждено докладом: ${String(n)}`} aria-hidden="true">
+        {n}
+      </span>
+    )
   )
 }
 
-function ThumbItem({ slide, index, count, on, flash, drag, dropTarget, draggable, viewers, flagged, onSelect, onDragStart, onDragOver, onDrop, onDragEnd }: ItemProps) {
+function ThumbItem({ slide, index, count, on, flash, drag, dropTarget, draggable, viewers, flagged, onSelect, onDragStart, onDragOver, onDrop, onDragEnd }: Readonly<ItemProperties>) {
   const keyDown = useArrowKeys(count, index, onSelect)
   const dragOver = useCallback(
-    (e: DragEvent) => {
-      if (drag === null) {
+    (event: DragEvent) => {
+      if (drag === undefined) {
         return
       }
-      e.preventDefault()
+      event.preventDefault()
       onDragOver(index)
     },
     [drag, index, onDragOver],
   )
   const drop = useCallback(
-    (e: DragEvent) => {
-      e.preventDefault()
+    (event: DragEvent) => {
+      event.preventDefault()
       onDrop(index)
     },
     [index, onDrop],
@@ -117,15 +137,15 @@ function ThumbItem({ slide, index, count, on, flash, drag, dropTarget, draggable
     onSelect(index)
   }, [onSelect, index])
   return (
-    <li className={`${on ? 'on' : ''}${dropTarget ? ' drop-target' : ''}`.trim()}>
+    <li className={classes(on && 'on', dropTarget && 'drop-target')}>
       <span className="tnum">{index + 1}</span>
       <button
         type="button"
-        className={`thumb${on ? ' on' : ''}${flash ? ' flash' : ''}`}
+        className={classes('thumb', on && 'on', flash && 'flash')}
         aria-current={on}
         aria-label={thumbLabel(index, flagged)}
         draggable={draggable}
-        title={draggable ? 'Перетащите, чтобы поменять порядок слайдов' : undefined}
+        title={onlyIf(draggable, DRAG_HINT)}
         onKeyDown={keyDown}
         onDragStart={start}
         onDragOver={dragOver}
@@ -143,16 +163,22 @@ function ThumbItem({ slide, index, count, on, flash, drag, dropTarget, draggable
 
 /**
  * Куда встанет перетащенный слайд. Метка рисуется над целью: слайд встаёт перед ней,
- * а после изъятия слайда сверху цель сдвигается на 1. null — слайд остаётся на месте.
+ * а после изъятия слайда сверху цель сдвигается на 1. undefined — слайд остаётся на месте.
  */
-function dropIndex(slides: Slide[], id: string | null, target: number): number | null {
-  const from = slides.findIndex((x) => x.id === id)
-  const to = from < target ? target - 1 : target
-  return from < 0 || to === from ? null : to
+function dropIndex(slides: Slide[], id: string, target: number): number | undefined {
+  const from = slides.findIndex(x => x.id === id)
+  let to = target
+  if (from < target) {
+    to = target - 1
+  }
+  if (from === -1 || to === from) {
+    return undefined
+  }
+  return to
 }
 
 // Миниатюры слайдов: выбор, перетаскивание, стрелки клавиатуры.
-export function Thumbs({ slides, current, onSelect, onMove, flash, cursors, unconfirmed }: Props) {
+export function Thumbs({ slides, current, onSelect, onMove, flash, cursors, unconfirmed }: Readonly<Properties>) {
   const remote = useRemoteCursors(cursors)
   const bySlide = useMemo(() => {
     const m = new Map<string | null, RemoteCursor[]>()
@@ -161,16 +187,16 @@ export function Thumbs({ slides, current, onSelect, onMove, flash, cursors, unco
     }
     return m
   }, [remote])
-  const [drag, setDrag] = useState<string | null>(null)
-  const [over, setOver] = useState<number | null>(null)
+  const [drag, setDrag] = useState<string | undefined>()
+  const [over, setOver] = useState<number | undefined>()
   const end = useCallback(() => {
-    setDrag(null)
-    setOver(null)
+    setDrag(undefined)
+    setOver(undefined)
   }, [])
   const drop = useCallback(
-    (i: number) => {
-      const to = dropIndex(slides, drag, i)
-      if (drag !== null && to !== null) {
+    (index: number) => {
+      const to = drag !== undefined && dropIndex(slides, drag, index)
+      if (drag !== undefined && typeof to === 'number') {
         onMove?.(drag, to)
       }
       end()
@@ -179,16 +205,16 @@ export function Thumbs({ slides, current, onSelect, onMove, flash, cursors, unco
   )
   return (
     <ol className="thumbs" aria-label="Слайды">
-      {slides.map((s, i) => (
+      {slides.map((s, index) => (
         <ThumbItem
           key={s.id}
           slide={s}
-          index={i}
+          index={index}
           count={slides.length}
-          on={i === current}
+          on={index === current}
           flash={flash === s.id}
           drag={drag}
-          dropTarget={over === i && drag !== null}
+          dropTarget={over === index && drag !== undefined}
           draggable={onMove !== undefined}
           viewers={bySlide.get(s.id) ?? NOBODY}
           flagged={unconfirmed.get(s.id)?.length ?? 0}
