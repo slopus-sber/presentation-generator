@@ -1,14 +1,11 @@
 import asyncio
-from pathlib import Path
 
 import pytest
 from pg_core.models import Deck, ExportJob, JobResult, Segment, Slide
 from pg_core.storage import EXPORT_MIME
 from pg_generator import convert, pipeline, render_pptx
 
-TEMPLATE = (
-    Path(__file__).parents[2] / "МинОбр_кейс" / "Шаблон презентации (стандарт).pptx"
-)
+TEMPLATE = render_pptx.TEMPLATE
 
 
 def _deck() -> Deck:

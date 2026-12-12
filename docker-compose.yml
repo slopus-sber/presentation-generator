@@ -66,8 +66,6 @@ services:
       - path: .env
         required: false
     environment: *backend-env
-    volumes:
-      - "./МинОбр_кейс/Шаблон презентации (стандарт).pptx:/template/template.pptx:ro"
     depends_on:
       redis:
         condition: service_healthy

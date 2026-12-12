@@ -1,8 +1,7 @@
 """Сборка нативного PPTX на макетах шаблона министерства.
 
 Фон, логотип и стили текста наследуются из макетов. Генератор только заполняет
-плейсхолдеры и рисует скруглённые карточки для ключевых цифр. Слайды-образцы
-шаблона удаляются.
+плейсхолдеры и рисует скруглённые карточки для ключевых цифр.
 """
 
 import copy
@@ -22,8 +21,12 @@ from pptx.shapes.placeholder import SlidePlaceholder
 from pptx.slide import Slide as SlideType
 from pptx.util import Cm, Emu, Length, Pt
 
-# Индексы макетов в шаблоне «Шаблон презентации (стандарт).pptx»
-# (см. .claude/docs/template.md):
+# Шаблон министерства без слайдов: только мастер, макеты, тема и шрифты
+# Geologica. Собран из «Шаблон презентации (стандарт).pptx»
+# (см. .claude/docs/template.md).
+TEMPLATE = Path(__file__).parent / "assets" / "template.pptx"
+
+# Индексы макетов в шаблоне (см. .claude/docs/template.md):
 # 9 — 1_Заголовок раздела (титул и финал в образцах), 10 — Заголовок раздела,
 # 5 — Заголовок и объект, 20 — 4_Только заголовок (крупная фраза на заливке).
 LAYOUT = {
@@ -63,7 +66,11 @@ def _text(segs: list[Segment]) -> str:
 
 
 def _drop_sample_slides(prs: PresentationType) -> None:
-    """Удаляет слайды-образцы шаблона."""
+    """Удаляет слайды, если они есть в шаблоне.
+
+    В нашем шаблоне их нет, но TEMPLATE_PATH может указывать на шаблон заказчика
+    со слайдами-образцами.
+    """
     ids = prs.slides.element
     for sld in list(ids):
         prs.part.drop_rel(sld.rId)

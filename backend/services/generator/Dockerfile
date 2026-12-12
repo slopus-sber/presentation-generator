@@ -41,7 +41,6 @@ COPY --from=build --chown=app:app /app/.venv /app/.venv
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
-    TEMPLATE_PATH=/template/template.pptx \
     SOFFICE_PATH=/usr/bin/soffice
 
 USER app

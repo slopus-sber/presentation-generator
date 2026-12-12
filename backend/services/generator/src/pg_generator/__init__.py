@@ -23,7 +23,7 @@ from pg_core.queue import JOBS_KEY, RESULTS_KEY, RUN_TTL, project_channel, run_k
 from pg_core.storage import Storage
 from pydantic import ValidationError
 
-from . import context, pipeline
+from . import context, pipeline, render_pptx
 from .llm import LLMError, make_provider
 
 log = logging.getLogger("generator")
@@ -131,16 +131,7 @@ async def _serve() -> None:
         api_key=_env("LLM_API_KEY"),
         model=_env("LLM_MODEL"),
     )
-    template = Path(
-        _env(
-            "TEMPLATE_PATH",
-            str(
-                Path(__file__).parents[5]
-                / "МинОбр_кейс"
-                / "Шаблон презентации (стандарт).pptx"
-            ),
-        )
-    )
+    template = Path(_env("TEMPLATE_PATH", str(render_pptx.TEMPLATE)))
     if not await asyncio.to_thread(template.exists):
         msg = f"Не найден шаблон PPTX: {template}"
         raise SystemExit(msg)

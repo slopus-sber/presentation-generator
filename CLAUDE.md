@@ -8,7 +8,7 @@
 
 Нельзя нарушать:
 
-- оформление только из шаблона `МинОбр_кейс/Шаблон презентации (стандарт).pptx`: его макеты, шрифт Geologica, фирменная палитра, логотип из макета;
+- оформление только из шаблона министерства (`МинОбр_кейс/Шаблон презентации (стандарт).pptx`; генератор берёт его очищенную копию `backend/services/generator/src/pg_generator/assets/template.pptx`): его макеты, шрифт Geologica, фирменная палитра, логотип из макета;
 - каждая цифра и дата на слайде берётся из исходного доклада и прослеживается до него — LLM не выдумывает и не меняет факты;
 - генерация не дольше 25 минут, интерфейс — для сотрудника без технической подготовки;
 - в LLM уходят только обезличенные данные.
@@ -84,7 +84,7 @@ npm run check        # tsc + lint
 
 - `backend/services/api/Dockerfile` и `backend/services/generator/Dockerfile`: контекст сборки — `backend/`, uv ставит один пакет и `pg-core` в `.venv`, рантайм `python:3.12-slim` от пользователя `app`.
 - `frontend/Dockerfile`: сборка Vite на `node:22-alpine`, раздача `dist/` через nginx без root (`nginx-unprivileged`, порт 8080 в контейнере); `frontend/nginx.conf` проксирует `/api/` и WebSocket `/api/ws/` на сервис `api`.
-- `docker-compose.yml` поднимает postgres, redis, rustfs, api, generator и frontend; шаблон PPTX монтируется в generator. Фронтенд — на http://localhost:8080.
+- `docker-compose.yml` поднимает postgres, redis, rustfs, api, generator и frontend. Шаблон PPTX лежит в пакете `pg_generator` (`assets/template.pptx`) и встроен в образ generator. Фронтенд — на http://localhost:8080.
 
 ```bash
 docker compose build
