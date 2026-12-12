@@ -22,7 +22,7 @@ function TargetChip({ label, target, onRemove }: { label: string; target: Target
 export function TargetChips({ slides, sel }: { slides: Slide[]; sel: Targets }) {
   const items = sel.targets.flatMap((t) => {
     const label = targetLabel(slides, t)
-    return label === null ? [] : [{ t, label }]
+    return label === undefined ? [] : [{ t, label }]
   })
   if (items.length === 0) {
     return null
