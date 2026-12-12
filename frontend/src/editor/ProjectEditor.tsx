@@ -56,10 +56,17 @@ function useWorkspace(editor: Editor) {
   return { slides, slide, index, setCurrent, actions, readOnly, deleted }
 }
 
-// Что показывать: документ, живую генерацию или заглушку; строка «Ассистент вносит правки».
-function editorView(state: Editor['state'], live: boolean, readOnly: boolean) {
-  const showDeck = state.deck !== null && !live
-  return { showDeck, toolbar: showDeck && !readOnly, idle: !showDeck && !live, aiStrip: state.run !== null && showDeck }
+// Что показывать: документ, живую генерацию или заглушку; строка «Ассистент вносит правки»; классы страницы.
+function editorView(state: Editor['state'], gen: { show: boolean; entered: boolean }, readOnly: boolean, chatOpen: boolean) {
+  const showDeck = state.deck !== null && !gen.show
+  return {
+    showDeck,
+    toolbar: showDeck && !readOnly,
+    idle: !showDeck && !gen.show,
+    aiStrip: state.run !== null && showDeck,
+    pageClass: `page editor${chatOpen ? ' with-chat' : ''}${gen.entered ? ' editor-enter' : ''}`,
+    bodyClass: `ebody${showDeck ? '' : ' no-deck'}`,
+  }
 }
 
 function RevokedNotice({ owner }: { owner: boolean }) {
@@ -82,7 +89,7 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
   const { flash, showAi } = useAiFlash(state.aiChange, slides, setCurrent)
   const { disk, disconnect } = useYandexDisk(id, exportToDisk, notify)
   const gen = useLiveGeneration(state)
-  const { showDeck, toolbar, idle, aiStrip } = editorView(state, gen.show, readOnly)
+  const { showDeck, toolbar, idle, aiStrip, pageClass, bodyClass } = editorView(state, gen, readOnly, chatOpen)
 
   useEffect(() => {
     if (project) {
@@ -91,12 +98,12 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
   }, [project, deck?.title])
 
   return (
-    <div className={`page editor${chatOpen ? ' with-chat' : ''}${gen.entered ? ' editor-enter' : ''}`}>
+    <div className={pageClass}>
       <EditorTop state={state} cursors={editor.cursors} project={project} readOnly={readOnly} slides={slides} index={index} chatOpen={chatOpen} disk={disk} commit={commit} onSelect={setCurrent} onSharing={setSharing} onToggleChat={toggleChat} onExport={exportDeck} onDisk={exportToDisk} onDiskDisconnect={disconnect} />
       {state.revoked && <RevokedNotice owner={project?.role === 'owner'} />}
       {toolbar && <EditorToolbar state={state} slide={slide} index={index} count={slides.length} actions={actions} undo={undo} redo={redo} />}
       {state.notice !== null && <Notice notice={state.notice} link={state.noticeLink} onDismiss={dismissNotice} />}
-      <div className={`ebody${showDeck ? '' : ' no-deck'}`}>
+      <div className={bodyClass}>
         {showDeck && <Workspace slides={slides} slide={slide} index={index} readOnly={readOnly} deleted={deleted} cursors={editor.cursors} flash={flash} actions={actions} onSelect={setCurrent} />}
         {gen.show && (
           <main className="live-main">
