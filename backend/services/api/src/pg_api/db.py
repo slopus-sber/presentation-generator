@@ -214,7 +214,10 @@ class Export(Base):
 
 
 class YandexDisk(Base):
-    """Подключённый Яндекс Диск владельца: OAuth-токены (зашифрованы) с доступом только к папке приложения."""
+    """Подключённый Яндекс Диск владельца.
+
+    OAuth-токены (зашифрованы) с доступом только к папке приложения.
+    """
 
     __tablename__ = "yandex_disk"
     principal_id: Mapped[uuid.UUID] = mapped_column(

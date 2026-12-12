@@ -14,6 +14,7 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Формат экспорта у файлов."""
     op.add_column(
         "exports",
         sa.Column("format", sa.String(10), nullable=False, server_default="pptx"),
@@ -21,4 +22,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Откат формата экспорта."""
     op.drop_column("exports", "format")

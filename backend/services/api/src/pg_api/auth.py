@@ -102,7 +102,8 @@ async def claim(db: AsyncSession, guest: Principal | None, owner: Principal) -> 
         ),
     )
     await access.claim_memberships(db, guest.id, owner.id)
-    # Подключённый гостем Яндекс Диск переходит к пользователю, если у того Диска ещё нет.
+    # Подключённый гостем Яндекс Диск переходит к пользователю,
+    # если у того Диска ещё нет.
     if await db.get(YandexDisk, owner.id) is None:
         await db.execute(
             update(YandexDisk)

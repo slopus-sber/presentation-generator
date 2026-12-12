@@ -15,6 +15,7 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Query,
     Request,
     Response,
     UploadFile,
@@ -673,11 +674,13 @@ async def download_export(export_id: str, db: Db, principal: Me) -> StreamingRes
 
 
 def _with_param(path: str, key: str, value: str) -> str:
+    """Путь с добавленным параметром запроса."""
     return f"{path}{'&' if '?' in path else '?'}{key}={value}"
 
 
 @router.get("/integrations/yandex")
 async def yandex_status(db: Db, principal: Me) -> dict[str, Any]:
+    """Настроен ли Диск на сервере и подключён ли он у посетителя."""
     link = await db.get(YandexDisk, principal.id)
     return {
         "available": yandex.configured(),
@@ -686,20 +689,39 @@ async def yandex_status(db: Db, principal: Me) -> dict[str, Any]:
     }
 
 
-@router.get("/integrations/yandex/login")
+def _local_path(path: str) -> str:
+    r"""Путь внутри сайта; всё, что браузер может принять за чужой адрес, — «/».
+
+    «//host» и «/\\host» браузеры открывают как адрес другого сайта.
+    """
+    if not path.startswith("/") or path.startswith(("//", "/\\")):
+        return "/"
+    if any(c in path for c in "\\\r\n\t"):
+        return "/"
+    return path
+
+
+@router.get(
+    "/integrations/yandex/login",
+    responses={503: {"description": "Яндекс Диск не настроен на сервере"}},
+)
 async def yandex_login(
-    request: Request, principal: Me, next: str = "/"
+    request: Request,
+    principal: Me,
+    next_path: Annotated[str, Query(alias="next")] = "/",
 ) -> RedirectResponse:
-    """Уводит на страницу входа Яндекса; после согласия Яндекс вернёт пользователя в callback."""
+    """Уводит на страницу входа Яндекса.
+
+    После согласия Яндекс вернёт пользователя в callback.
+    """
     if not yandex.configured():
         raise HTTPException(503, "Яндекс Диск не настроен на сервере")
-    if not next.startswith("/") or next.startswith("//"):
-        next = "/"
+    next_path = _local_path(next_path)
     host = request.headers.get("x-forwarded-host") or request.headers.get(
         "host", "localhost"
     )
     proto = request.headers.get("x-forwarded-proto", request.url.scheme)
-    url = await yandex.start(principal.id, next, yandex.redirect_uri(host, proto))
+    url = await yandex.start(principal.id, next_path, yandex.redirect_uri(host, proto))
     return RedirectResponse(url, status_code=302)
 
 
@@ -707,9 +729,13 @@ async def yandex_login(
 async def yandex_callback(
     db: Db, state: str = "", code: str = "", error: str = ""
 ) -> RedirectResponse:
-    # Владелец берётся из state, а не из cookie: state одноразовый, случайный и живёт 10 минут,
-    # поэтому токены попадают к тому, кто начал вход. Cookie на возврате с Яндекса может не прийти
-    # (так ведут себя некоторые встроенные браузеры), а новую cookie callback не ставит.
+    """Возврат с Яндекса: сохраняет токены Диска и возвращает на страницу.
+
+    Владелец берётся из state, а не из cookie: state одноразовый, случайный
+    и живёт 10 минут, поэтому токены попадают к тому, кто начал вход. Cookie
+    на возврате с Яндекса может не прийти (так ведут себя некоторые встроенные
+    браузеры), а новую cookie callback не ставит.
+    """
     saved = await yandex.take_state(state) if state else None
     principal = (
         await db.get(Principal, uuid.UUID(saved["principal"])) if saved else None
@@ -749,6 +775,7 @@ async def yandex_callback(
 
 @router.delete("/integrations/yandex", status_code=204)
 async def yandex_disconnect(db: Db, principal: Me) -> Response:
+    """Отключает Диск: токены удаляются."""
     link = await db.get(YandexDisk, principal.id)
     if link is not None:
         await db.delete(link)

@@ -15,6 +15,7 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Таблица подключённых Яндекс Дисков."""
     op.create_table(
         "yandex_disk",
         sa.Column(
@@ -37,4 +38,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Удаляет таблицу Яндекс Дисков."""
     op.drop_table("yandex_disk")

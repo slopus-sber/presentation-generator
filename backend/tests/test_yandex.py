@@ -1,41 +1,46 @@
 import asyncio
 import base64
 import hashlib
+import uuid
+from collections.abc import Callable, Iterator
 from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
-from pg_api import yandex
+from pg_api import bus, yandex
+from pg_api.disk import _stem
+from pg_api.routes import _local_path
 
 
 class FakeRedis:
-    def __init__(self):
+    def __init__(self) -> None:
         self.data: dict[str, str] = {}
 
-    async def set(self, key, value, ex=None):
+    async def set(self, key: str, value: str, ex: int | None = None) -> None:
+        assert ex is None or ex > 0
         self.data[key] = value
 
-    async def getdel(self, key):
+    async def getdel(self, key: str) -> str | None:
         return self.data.pop(key, None)
 
 
 @pytest.fixture(autouse=True)
-def env(monkeypatch):
+def env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("YANDEX_CLIENT_ID", "cid")
     monkeypatch.setenv("YANDEX_CLIENT_SECRET", "secret")
-    monkeypatch.setattr(yandex.bus, "r", FakeRedis())
+    monkeypatch.setattr(bus, "r", FakeRedis())
     yield
     yandex.transport = None
 
 
-def _mock(handler):
+def _mock(handler: Callable[[httpx.Request], httpx.Response]) -> None:
     yandex.transport = httpx.MockTransport(handler)
 
 
-def test_start_uses_pkce_and_app_folder_scope():
+def test_start_uses_pkce_and_app_folder_scope() -> None:
     url = asyncio.run(
         yandex.start(
-            __import__("uuid").uuid4(),
+            uuid.uuid4(),
             "/p/1?then=disk",
             "http://localhost:8080/api/integrations/yandex/callback",
         )
@@ -46,6 +51,7 @@ def test_start_uses_pkce_and_app_folder_scope():
     assert q["code_challenge_method"] == "S256"
     assert q["client_id"] == "cid"
     saved = asyncio.run(yandex.take_state(q["state"]))
+    assert saved is not None
     expected = (
         base64.urlsafe_b64encode(hashlib.sha256(saved["verifier"].encode()).digest())
         .rstrip(b"=")
@@ -57,10 +63,10 @@ def test_start_uses_pkce_and_app_folder_scope():
     assert asyncio.run(yandex.take_state(q["state"])) is None
 
 
-def test_exchange_sends_verifier_and_client():
-    seen = {}
+def test_exchange_sends_verifier_and_client() -> None:
+    seen: dict[str, str] = {}
 
-    def handler(request: httpx.Request):
+    def handler(request: httpx.Request) -> httpx.Response:
         seen.update({k: v[0] for k, v in parse_qs(request.content.decode()).items()})
         return httpx.Response(
             200, json={"access_token": "a", "refresh_token": "r", "expires_in": 100}
@@ -79,10 +85,10 @@ def test_exchange_sends_verifier_and_client():
     }
 
 
-def test_upload_skips_existing_name():
-    calls = []
+def test_upload_skips_existing_name() -> None:
+    calls: list[tuple[str, str, dict[str, str]]] = []
 
-    def handler(request: httpx.Request):
+    def handler(request: httpx.Request) -> httpx.Response:
         calls.append((request.method, request.url.path, dict(request.url.params)))
         if request.url.path.endswith("/resources/upload"):
             if request.url.params["path"] == "app:/Итоги.pptx":
@@ -114,23 +120,27 @@ def test_upload_skips_existing_name():
     assert done.docs_url.endswith("&name=%D0%98%D1%82%D0%BE%D0%B3%D0%B8%20%282%29.pptx")
 
 
-def test_revoked_token_asks_to_reconnect():
-    _mock(lambda request: httpx.Response(401, json={"error": "UnauthorizedError"}))
+def test_revoked_token_asks_to_reconnect() -> None:
+    _mock(lambda _: httpx.Response(401, json={"error": "UnauthorizedError"}))
     with pytest.raises(yandex.DiskAuthError):
         asyncio.run(yandex.upload("tok", "Итоги", "pptx", b"PK", "application/x"))
 
 
-def test_tokens_are_encrypted():
+def test_tokens_are_encrypted() -> None:
     sealed = yandex.seal("secret-token")
     assert "secret-token" not in sealed
     assert yandex.unseal(sealed) == "secret-token"
 
 
-def test_disk_file_name_is_clean():
-    from pg_api.disk import _stem
-
+def test_disk_file_name_is_clean() -> None:
     assert (
         _stem("Итоги учебного года: родительское собрание")
         == "Итоги учебного года родительское собрание"
     )
     assert _stem(" / ") == "Презентация"
+
+
+def test_login_redirect_stays_on_site() -> None:
+    assert _local_path("/projects/1?x=1") == "/projects/1?x=1"
+    for bad in ("//evil.com", "/\\evil.com", "https://evil.com", "evil", "/a\nb"):
+        assert _local_path(bad) == "/"
