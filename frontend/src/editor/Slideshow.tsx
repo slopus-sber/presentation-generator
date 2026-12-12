@@ -75,12 +75,12 @@ function useNavigation({ slides, index, onSelect }: Props, close: () => void) {
     document.addEventListener('keydown', handleKey)
     return () => { document.removeEventListener('keydown', handleKey) }
   }, [handleKey])
-  return { previous, advance }
+  return { previous, advance, back }
 }
 
 function Player({ close, ...props }: Props & { close: () => void }) {
   const { slides, index } = props
-  const { previous, advance } = useNavigation(props, close)
+  const { previous, advance, back } = useNavigation(props, close)
   const slide = slides[index]
   const outgoing = previous === null ? null : slides[previous]
   if (!slide) { return null }
@@ -88,13 +88,28 @@ function Player({ close, ...props }: Props & { close: () => void }) {
     <div className="show-stage">
       {outgoing && (
         <div className="show-previous" aria-hidden="true">
-          <SlideView slide={outgoing} />
+          <SlideView slide={outgoing} n={(previous ?? 0) + 1} />
         </div>
       )}
       <div key={slide.id} className={`show-${slide.transition ?? 'none'}`}>
-        <SlideView slide={slide} />
+        <SlideView slide={slide} n={index + 1} />
       </div>
       <button type="button" className="show-advance" aria-label={index === slides.length - 1 ? 'Завершить показ' : 'Далее'} onClick={advance} />
+      {/* Видимые кнопки: на планшете нет клавиши Esc и полноэкранного режима */}
+      <div className="show-controls">
+        <button type="button" onClick={back} disabled={index === 0} aria-label="Предыдущий слайд">
+          ‹
+        </button>
+        <span aria-live="polite">
+          {index + 1} / {slides.length}
+        </span>
+        <button type="button" onClick={advance} aria-label={index === slides.length - 1 ? 'Завершить показ' : 'Следующий слайд'}>
+          ›
+        </button>
+        <button type="button" onClick={close} className="show-exit">
+          Выйти
+        </button>
+      </div>
     </div>
   )
 }

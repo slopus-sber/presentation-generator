@@ -13,7 +13,8 @@ from pg_api import app, bus, oauth
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider", ["vk", "yandex"])
 async def test_state(monkeypatch: pytest.MonkeyPatch, provider: oauth.Provider) -> None:
-    monkeypatch.setenv(f"{provider.upper()}_CLIENT_ID", "123")
+    setting = "VK_CLIENT_ID" if provider == "vk" else "YANDEX_LOGIN_CLIENT_ID"
+    monkeypatch.setenv(setting, "123")
     redis = AsyncMock()
     states: dict[str, str] = {}
     redis.set.side_effect = lambda k, v, **_kwargs: states.update({k: v})

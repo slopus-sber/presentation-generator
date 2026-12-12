@@ -43,3 +43,6 @@ backend/data/
 # Локальные копии, которые пересоздаёт sonar_bootstrap; настройки Python — в backend/pyproject.toml
 /ruff.toml
 /mypy.ini
+
+# Рабочие копии сессий Claude Code
+.claude/worktrees/

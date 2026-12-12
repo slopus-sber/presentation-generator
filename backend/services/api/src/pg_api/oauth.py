@@ -25,7 +25,8 @@ TTL = 600
 
 def client_id(provider: str) -> str:
     """Читает публичный ID приложения из окружения."""
-    return os.getenv(f"{provider.upper()}_CLIENT_ID", "").strip()
+    setting = "VK_CLIENT_ID" if provider == "vk" else "YANDEX_LOGIN_CLIENT_ID"
+    return os.getenv(setting, "").strip()
 
 
 @router.get("/providers")
@@ -193,7 +194,7 @@ async def callback(provider: Provider, request: Request) -> RedirectResponse:
     )
     response.delete_cookie("oauth_nonce", path=f"/api/auth/{provider}/callback")
     async with Session() as db:
-        guest = await auth.current_principal(request, response, db, create=False)
+        guest = await auth.known_principal(request, db)
         stmt = insert(User).values(social_id=social_id, name=name)
         stmt = stmt.on_conflict_do_update(
             index_elements=[User.social_id], set_={"name": name}

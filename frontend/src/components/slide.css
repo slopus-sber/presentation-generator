@@ -1,0 +1,752 @@
+/*
+ * Слайд 16:9. Содержимое вёрстается на холсте 960×540 (1 px = 1 pt слайда PPTX), холст масштабируется
+ * под ширину слайда (SlideView). Координаты — из макетов шаблона: см. .claude/docs/template.md.
+ */
+.slide {
+  overflow: hidden;
+  position: relative;
+  margin: 0;
+  aspect-ratio: 16 / 9;
+  background: var(--white) url('/brand/bg-content.png') center / cover no-repeat;
+  border-radius: 6px;
+  box-shadow: 0 1px 2px rgb(19 55 91 / 8%), 0 8px 24px rgb(19 55 91 / 8%);
+}
+
+/* Фоны макетов: книги — на титуле и контентных, голубоватые книги — на разделе, заливка — на фразе */
+.slide.k-section {
+  background-image: url('/brand/bg-section.png');
+}
+
+.slide.dark {
+  background: var(--sky) url('/brand/bg-statement.jpg') center / cover no-repeat;
+  color: var(--white);
+}
+
+.scanvas {
+  container-type: inline-size;
+  text-align: left;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 960px;
+  height: 540px;
+  transform-origin: 0 0;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.dark .scanvas {
+  color: var(--white);
+}
+
+/* Логотип: знак справа сверху на контентных макетах (5), полный — на титуле и разделе (9, 10),
+   белый знак слева сверху — на заливке (20) */
+.slogo {
+  position: absolute;
+  object-fit: contain;
+  left: 878px;
+  top: 17.6px;
+  width: 61.8px;
+  height: 40.5px;
+}
+
+.k-title .slogo,
+.k-closing .slogo,
+.k-section .slogo {
+  left: 682px;
+  top: 26.4px;
+  width: 251.7px;
+  height: 34px;
+}
+
+.k-statement .slogo {
+  left: 26px;
+  top: 23.2px;
+  width: 65.8px;
+  height: 43.1px;
+}
+
+/* Рамки плейсхолдеров; поля текста внутри рамки — как у PowerPoint по умолчанию */
+.stitle-box,
+.ssub-box,
+.sbody-box {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  padding: 3.6px 7.2px;
+  overflow: hidden;
+}
+
+.stitle-box {
+  left: 66px;
+  top: 28.7px;
+  width: 738.7px;
+  height: 104.4px;
+}
+
+.k-title .stitle-box,
+.k-closing .stitle-box,
+.k-section .stitle-box {
+  left: 65.5px;
+  top: 134.6px;
+  width: 828px;
+  height: 224.5px;
+}
+
+.stitle {
+  margin: 0;
+  font-size: calc(var(--size, 44px) * var(--fit, 1));
+  font-weight: 400;
+  line-height: 1.08;
+}
+
+/* У титула и раздела заголовок прижат к низу рамки */
+.k-title .stitle,
+.k-closing .stitle,
+.k-section .stitle {
+  margin-top: auto;
+}
+
+.k-statement .stitle-box {
+  left: 66px;
+  top: 130.4px;
+  width: 459.5px;
+  height: 209.5px;
+}
+
+.k-section .stitle-box {
+  --size: 60px;
+}
+
+/* Кегли, которые генератор PPTX задаёт сам (render_pptx.py) */
+.stitle-box.size-36 {
+  --size: 36px;
+}
+
+.stitle-box.size-32 {
+  --size: 32px;
+}
+
+.stitle-box.size-28 {
+  --size: 28px;
+}
+
+.sbody-box.size-24 {
+  --size: 24px;
+}
+
+.sbody-box.size-20 {
+  --size: 20px;
+}
+
+.sbody-box.size-18 {
+  --size: 18px;
+}
+
+.ssub-box {
+  left: 65.5px;
+  top: 361.4px;
+  width: 828px;
+  height: 118.2px;
+}
+
+.ssub {
+  font-size: calc(24px * var(--fit, 1));
+  line-height: 1.08;
+}
+
+.sbody-box {
+  left: 66px;
+  top: 143.7px;
+  width: 828px;
+  height: 342.7px;
+}
+
+.sbullets {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: calc(var(--size, 24px) * var(--fit, 1));
+  line-height: 1.08;
+}
+
+/* Пункт: маркер «•» с висячим отступом 0,635 см и 10 pt перед абзацем, как в стиле текста мастера */
+.sbullets li {
+  position: relative;
+  padding-left: 18px;
+}
+
+.sbullets li + li {
+  margin-top: 10px;
+}
+
+.sbullets li::before {
+  content: '•';
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-family: Arial, sans-serif;
+}
+
+/* Карточки ключевых цифр: та же раскладка, что в _kpi_cards генератора */
+.skpi {
+  position: absolute;
+  left: 66px;
+  top: 179.4px;
+  width: 828px;
+  height: 212.6px;
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
+  gap: 22.7px;
+}
+
+.skpi.cols-2 {
+  --cols: 2;
+}
+
+.skpi.cols-3 {
+  --cols: 3;
+}
+
+.skpi.cols-4 {
+  --cols: 4;
+}
+
+.skpi .card {
+  min-width: 0;
+  background: var(--light);
+  border-radius: 25.5px;
+  padding: 3.6px 14.2px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.skpi .kval {
+  font-size: 44px;
+  font-weight: 700;
+  color: var(--blue);
+  line-height: 1.08;
+  overflow-wrap: anywhere;
+}
+
+.skpi.many .kval {
+  font-size: 34px;
+}
+
+.skpi .card.long .kval {
+  font-size: 32px;
+}
+
+.skpi.many .card.long .kval {
+  font-size: 26px;
+}
+
+.skpi .cap {
+  margin-top: 6px;
+  font-size: 18px;
+  line-height: 1.08;
+  color: var(--ink);
+}
+
+.skpi.many .cap {
+  font-size: 16px;
+}
+
+.snum {
+  position: absolute;
+  left: 724px;
+  top: 500.6px;
+  width: 216px;
+  padding: 3.6px 7.2px;
+  font-size: 12px;
+  line-height: 1.2;
+  text-align: right;
+  color: var(--ink);
+  opacity: 0.7;
+}
+
+.k-statement .snum {
+  left: 678px;
+  text-align: left;
+}
+
+/* --- Визуальные виды слайдов: вёрстка повторяет экспорт в PPTX (render_pptx.py) ---
+   Область содержимого — рамка текста контентного макета (5) до нижнего поля слайда. */
+.svisual {
+  position: absolute;
+  left: 66px;
+  top: 143.7px;
+  width: 828px;
+  height: 342.7px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Доли: подпись, полоса, крупное значение справа */
+.sprogress {
+  margin: auto 0;
+  display: grid;
+  gap: 1.8cqi;
+}
+
+.sprogress .row {
+  display: grid;
+  grid-template-columns: 1fr 15cqi;
+  grid-template-areas: 'label .' 'track value';
+  column-gap: 1.8cqi;
+  align-items: center;
+}
+
+.sprogress .plabel {
+  grid-area: label;
+  font-size: 2cqi;
+  font-weight: 600;
+  margin-bottom: 0.5cqi;
+}
+
+.sprogress .track {
+  grid-area: track;
+  height: 2.6cqi;
+  border-radius: 1.3cqi;
+  background: var(--light);
+  overflow: hidden;
+}
+
+.sprogress .bar {
+  width: calc(var(--share) * 1%);
+  height: 100%;
+  border-radius: 1.3cqi;
+  background: linear-gradient(90deg, var(--blue), var(--teal));
+}
+
+.sprogress .pval {
+  grid-area: value;
+  font-size: 3.3cqi;
+  font-weight: 700;
+  color: #006ca2;
+  line-height: 1;
+}
+
+/* Диаграмма: вертикальные столбцы или горизонтальные полосы */
+.schart {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  gap: 2.4cqi;
+  padding: 0 2cqi;
+  border-bottom: 0.15cqi solid var(--sky);
+  margin-bottom: 4.6cqi;
+}
+
+.schart .col {
+  position: relative;
+  display: flex;
+  text-align: center;
+}
+
+.schart .track {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: stretch;
+}
+
+.schart .bar {
+  height: calc(var(--v) * 82%);
+  background: linear-gradient(0deg, var(--blue), var(--teal));
+}
+
+.schart .cval {
+  font-size: 2.1cqi;
+  font-weight: 700;
+  color: #006ca2;
+  padding-bottom: 0.4cqi;
+}
+
+.schart .clabel {
+  position: absolute;
+  top: calc(100% + 0.6cqi);
+  left: 0;
+  right: 0;
+  font-size: 1.67cqi;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.schart.horizontal {
+  grid-template-columns: 1fr;
+  grid-auto-rows: 1fr;
+  gap: 0;
+  padding: 0;
+  border-bottom: 0;
+  margin-bottom: 0;
+}
+
+.schart.horizontal .col {
+  display: grid;
+  grid-template-columns: 26% 1fr;
+  align-items: stretch;
+  text-align: left;
+}
+
+.schart.horizontal .clabel {
+  position: static;
+  grid-row: 1;
+  grid-column: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  text-align: right;
+  padding-right: 1.2cqi;
+  border-right: 0.15cqi solid var(--sky);
+}
+
+.schart.horizontal .track {
+  grid-row: 1;
+  grid-column: 2;
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.8cqi;
+}
+
+.schart.horizontal .bar {
+  height: min(4.2cqi, 60%);
+  width: calc(var(--v) * 82%);
+  background: linear-gradient(90deg, var(--blue), var(--teal));
+}
+
+.schart.horizontal .cval {
+  padding: 0;
+}
+
+/* Было → стало */
+.scompare {
+  margin: auto 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10.6cqi;
+  position: relative;
+}
+
+.scompare .side {
+  background: var(--light);
+  border-radius: 1.4cqi;
+  min-height: 26cqi;
+  padding: 2.6cqi;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1.2cqi;
+}
+
+.scompare .side.after {
+  background: linear-gradient(45deg, var(--blue), var(--teal));
+  color: var(--white);
+}
+
+.scompare .mval {
+  font-size: 6.2cqi;
+  font-weight: 700;
+  line-height: 1;
+  color: #006ca2;
+}
+
+.scompare .after .mval {
+  color: var(--white);
+}
+
+.scompare .mcap {
+  font-size: 2.3cqi;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.scompare .arrow {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6.4cqi;
+  height: 5.2cqi;
+  transform: translate(-50%, -50%);
+  background: var(--sky);
+  clip-path: polygon(0 30%, 55% 30%, 55% 0, 100% 50%, 55% 100%, 55% 70%, 0 70%);
+}
+
+/* Шкала времени */
+.stimeline {
+  list-style: none;
+  margin: auto 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  position: relative;
+}
+
+.stimeline::before {
+  content: '';
+  position: absolute;
+  left: calc(50% / var(--n));
+  right: calc(50% / var(--n));
+  top: 7.6cqi;
+  height: 0.45cqi;
+  border-radius: 0.3cqi;
+  background: var(--sky);
+}
+
+.stimeline .event {
+  display: grid;
+  grid-template-rows: 5.8cqi 3.6cqi auto;
+  justify-items: center;
+  text-align: center;
+  padding: 0 0.8cqi;
+  min-height: 20cqi;
+}
+
+.stimeline .tdate {
+  align-self: end;
+  font-size: 2.9cqi;
+  font-weight: 700;
+  color: #006ca2;
+  line-height: 1.1;
+}
+
+.stimeline .dot {
+  align-self: center;
+  width: 2.9cqi;
+  height: 2.9cqi;
+  border-radius: 50%;
+  background: var(--white);
+  border: 0.45cqi solid var(--blue);
+  position: relative;
+}
+
+.stimeline .event:last-child .dot {
+  background: var(--blue);
+}
+
+.stimeline .ttext {
+  margin-top: 1cqi;
+  font-size: 2cqi;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* Схема этапов */
+.sprocess {
+  list-style: none;
+  margin: auto 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  gap: 3.8cqi;
+}
+
+.sprocess .step {
+  position: relative;
+  hyphens: auto;
+  border-radius: 1.4cqi;
+  padding: 1.5cqi;
+  min-height: 20cqi;
+  color: var(--white);
+  display: flex;
+  flex-direction: column;
+  gap: 0.8cqi;
+}
+
+.sprocess .s0 {
+  background: #006ca2;
+}
+
+.sprocess .s1 {
+  background: var(--blue);
+}
+
+.sprocess .s2 {
+  background: var(--sea);
+}
+
+.sprocess .s3 {
+  background: var(--teal);
+}
+
+.sprocess .s4 {
+  background: #5bcece;
+}
+
+.sprocess .step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  right: -2.6cqi;
+  top: 50%;
+  width: 1.4cqi;
+  height: 2.6cqi;
+  transform: translateY(-50%);
+  background: var(--sky);
+  clip-path: polygon(0 0, 45% 0, 100% 50%, 45% 100%, 0 100%, 55% 50%);
+}
+
+.sprocess .num {
+  font-size: 2.9cqi;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.sprocess .phead {
+  font-size: 2.2cqi;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.sprocess .ptext {
+  font-size: 1.75cqi;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.sprocess .edit:empty::before {
+  color: rgb(255 255 255 / 80%);
+}
+
+/* Смысловые блоки сеткой */
+.scards {
+  list-style: none;
+  margin: auto 0;
+  padding: 0;
+  display: grid;
+  gap: 2.4cqi;
+}
+
+.scards.c1 {
+  grid-template-columns: 1fr;
+}
+
+.scards.c2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.scards.c3 {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.scards .block {
+  background: var(--soft);
+  border-radius: 1.4cqi;
+  padding: 1.8cqi;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-content: start;
+  gap: 1.2cqi;
+  min-height: 13cqi;
+}
+
+.scards.c3 .block {
+  grid-column: span 2;
+}
+
+/* неполный последний ряд — по центру, как в экспорте */
+.scards.c3 .block:nth-child(4):nth-last-child(2) {
+  grid-column: 2 / span 2;
+}
+
+.scards .badge {
+  width: 3.8cqi;
+  height: 3.8cqi;
+  border-radius: 50%;
+  background: var(--blue);
+  color: var(--white);
+  display: grid;
+  place-items: center;
+  font-size: 2cqi;
+  font-weight: 700;
+}
+
+.scards .badge.alt {
+  background: var(--teal);
+}
+
+.scards .bhead {
+  align-self: center;
+  font-size: 2.25cqi;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.scards .btext {
+  grid-column: 1 / -1;
+  font-size: 1.85cqi;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* Главная цифра и пояснения */
+.sfocus {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 34cqi 1fr;
+  gap: 3.6cqi;
+  margin-bottom: 1cqi;
+}
+
+.sfocus .main {
+  border-radius: 1.4cqi;
+  background: linear-gradient(45deg, var(--blue), var(--teal));
+  color: var(--white);
+  padding: 3cqi;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1.2cqi;
+}
+
+.sfocus .fval {
+  font-size: 7cqi;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.sfocus .fcap {
+  font-size: 2.3cqi;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.sfocus .main .edit:empty::before {
+  color: rgb(255 255 255 / 85%);
+}
+
+.sfocus .points {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-auto-rows: 1fr;
+  align-items: center;
+}
+
+.sfocus .point {
+  position: relative;
+  padding-left: 2.6cqi;
+  font-size: 2.25cqi;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.sfocus .point::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 0.8cqi;
+  height: min(100%, 4.6cqi);
+  border-radius: 0.4cqi;
+  background: var(--blue);
+}
+
+.sfocus .point.alt::before {
+  background: var(--teal);
+}

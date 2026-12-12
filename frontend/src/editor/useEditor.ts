@@ -1,295 +1,250 @@
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef } from 'react'
-import { api } from '../api/http'
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, type Dispatch, type RefObject } from 'react'
+import { ApiError, api, errorText } from '../api/http'
 import { ProjectSocket, type SocketStatus } from '../api/socket'
-import type { ChatMessage, Deck, Op, PresenceUser, Project, RunInfo, ServerEvent, Sharing } from '../api/types'
-import { applyOp, inverseOp, newId } from '../lib/ops'
+import type { Op, ServerEvent, Sharing } from '../api/types'
+import { newId } from '../lib/ops'
+import { initial, reducer, rejectNotice, type Action, type EditorState } from './editorState'
+import { useExports } from './useExports'
 
-// Состояние редактора: документ с ревизией сервера, неподтверждённые правки, стеки отмены и повтора,
-// чат и текущий запуск генерации или правки. Правки применяются локально сразу и уходят по WebSocket.
-// Проект могут открыть несколько человек (доступ по ссылке): их правки приходят событием ops, список
-// присутствующих — событием presence, смена прав владельцем — событием access.
+export type { EditorState, NoticeLink } from './editorState'
 
-type Step = { ops: Op[]; inverse: Op[]; label: string }
-type Pending = { cid: string; ops: Op[] }
+type Exports = ReturnType<typeof useExports>
 
-export type EditorState = {
-  project: Project | null
-  deck: Deck | null
-  revision: number
-  pending: Pending[]
-  undo: Step[]
-  redo: Step[]
-  messages: ChatMessage[]
-  run: RunInfo | null
-  socket: SocketStatus
-  error: string | null
-  notice: string | null
-  exporting: boolean
-  aiChange: { slideId: string | null; at: number } | null // последняя правка ассистента — к ней переходит редактор
-  me: { conn: string; principal: string } | null // это соединение — чтобы не показывать себя среди соавторов
-  presence: PresenceUser[]
-  revoked: boolean // владелец закрыл доступ, пока проект был открыт
+type EventContext = {
+  dispatch: Dispatch<Action>
+  load: () => void
+  myCidsRef: RefObject<Set<string>>
+  stateRef: RefObject<EditorState>
+  // Сколько событий run пришло: send не затрёт более свежее состояние.
+  runEventsRef: RefObject<number>
+  exports: Exports
 }
 
-type Action =
-  | { type: 'loaded'; project: Project }
-  | { type: 'local'; ops: Op[]; cid: string; label: string; history: 'push' | 'undo' | 'redo' }
-  | { type: 'ack'; cid: string; revision: number }
-  | { type: 'remote'; ops: Op[]; revision: number; author: 'user' | 'assistant' }
-  | { type: 'reset'; deck: Deck; revision: number; notice: string }
-  | { type: 'deck'; deck: Deck; revision: number }
-  | { type: 'message'; message: ChatMessage }
-  | { type: 'run'; run: RunInfo | null }
-  | { type: 'socket'; status: SocketStatus }
-  | { type: 'error'; error: string | null }
-  | { type: 'notice'; notice: string | null }
-  | { type: 'exporting'; value: boolean }
-  | { type: 'me'; conn: string; principal: string }
-  | { type: 'presence'; users: PresenceUser[] }
-  | { type: 'sharing'; sharing: Sharing }
-  | { type: 'revoked' }
-
-const initial: EditorState = {
-  project: null,
-  deck: null,
-  revision: 0,
-  pending: [],
-  undo: [],
-  redo: [],
-  messages: [],
-  run: null,
-  socket: 'connecting',
-  error: null,
-  notice: null,
-  exporting: false,
-  aiChange: null,
-  me: null,
-  presence: [],
-  revoked: false,
-}
-
-function applyAll(deck: Deck, ops: Op[]): { deck: Deck; inverse: Op[] } {
-  const inverse: Op[] = []
-  for (const op of ops) {
-    inverse.unshift(inverseOp(deck, op))
-    deck = applyOp(deck, op)
+function onReject(e: Extract<ServerEvent, { t: 'reject' }>, ctx: EventContext) {
+  const cid = e.cid ?? ''
+  if (e.deck) {
+    ctx.dispatch({ type: 'reset', deck: e.deck, revision: e.revision ?? 0, cid, notice: rejectNotice(e.error) })
+    return
   }
-  return { deck, inverse }
+  // Без документа (нет прав, неверный формат): правку больше не досылаем и сверяемся с сервером.
+  if (cid !== '') {
+    ctx.dispatch({ type: 'dropPending', cid })
+  }
+  ctx.dispatch({ type: 'notice', notice: rejectNotice(e.error) })
+  ctx.load()
 }
 
-function reducer(s: EditorState, a: Action): EditorState {
-  switch (a.type) {
-    case 'loaded': {
-      const p = a.project
-      // Неподтверждённые правки накладываем поверх свежего документа и дошлём их заново.
-      let deck = p.deck
-      if (deck) for (const pend of s.pending) deck = applyAll(deck, pend.ops).deck
-      const run = p.active_run && p.active_run.status !== 'done' && p.active_run.status !== 'error' ? p.active_run : null
-      return { ...s, project: p, deck, revision: p.revision, messages: p.messages, run, error: null }
+function onRun(e: Extract<ServerEvent, { t: 'run' }>, ctx: EventContext) {
+  if (e.kind === 'export') {
+    if (e.status === 'error') {
+      ctx.exports.onRunError()
     }
-    case 'local': {
-      if (!s.deck) return s
-      const { deck, inverse } = applyAll(s.deck, a.ops)
-      const pending = [...s.pending, { cid: a.cid, ops: a.ops }]
-      if (a.history === 'undo') {
-        // отменённый шаг уходит в стек повтора
-        const top = s.undo.at(-1)
-        if (!top) {
-          return { ...s, deck, pending }
-        }
-        return { ...s, deck, pending, undo: s.undo.slice(0, -1), redo: [...s.redo, { ops: top.ops, inverse: a.ops, label: top.label }] }
-      }
-      if (a.history === 'redo') {
-        const top = s.redo.at(-1)
-        if (!top) {
-          return { ...s, deck, pending }
-        }
-        return { ...s, deck, pending, redo: s.redo.slice(0, -1), undo: [...s.undo, { ops: a.ops, inverse, label: top.label }] }
-      }
-      return { ...s, deck, pending, undo: [...s.undo.slice(-99), { ops: a.ops, inverse, label: a.label }], redo: [] }
-    }
+    return
+  }
+  ctx.runEventsRef.current += 1
+  const finished = e.status === 'done' || e.status === 'error'
+  ctx.dispatch({ type: 'run', run: finished ? null : e })
+  // Генерация не удалась или закончилась без документа (событие deck не придёт):
+  // перечитываем проект, чтобы показать результат, ошибку и причину.
+  if (finished && (!ctx.stateRef.current.deck || (e.kind === 'generate' && e.status === 'error'))) {
+    ctx.load()
+  }
+}
+
+function onOps(e: Extract<ServerEvent, { t: 'ops' }>, ctx: EventContext) {
+  // Своя правка уже применена локально.
+  if (e.cid !== undefined && ctx.myCidsRef.current.has(e.cid)) {
+    return
+  }
+  // Рассылка пришла позже подтверждения более новой правки: применять поверх нельзя — перечитываем документ.
+  if (e.revision <= ctx.stateRef.current.revision) {
+    ctx.load()
+    return
+  }
+  ctx.dispatch({ type: 'remote', ops: e.ops, revision: e.revision, author: e.author })
+}
+
+// События канала проекта: подтверждения и отказы, чужие правки, чат, запуски, присутствие, права.
+function handleEvent(e: ServerEvent, ctx: EventContext) {
+  const { dispatch } = ctx
+  switch (e.t) {
     case 'ack':
-      return { ...s, revision: Math.max(s.revision, a.revision), pending: s.pending.filter((p) => p.cid !== a.cid) }
-    case 'remote': {
-      if (!s.deck) return s
-      const { deck, inverse } = applyAll(s.deck, a.ops)
-      // Правку ассистента можно отменить так же, как свою.
-      if (a.author !== 'assistant') return { ...s, deck, revision: Math.max(s.revision, a.revision) }
-      const before = new Map(s.deck.slides.map((x) => [x.id, JSON.stringify(x)]))
-      const changed = deck.slides.find((x) => before.get(x.id) !== JSON.stringify(x))
-      return {
-        ...s,
-        deck,
-        revision: Math.max(s.revision, a.revision),
-        undo: [...s.undo.slice(-99), { ops: a.ops, inverse, label: 'правка ассистента' }],
-        redo: [],
-        aiChange: { slideId: changed?.id ?? null, at: Date.now() },
+      dispatch({ type: 'ack', cid: e.cid, revision: e.revision })
+      break
+    case 'reject':
+      onReject(e, ctx)
+      break
+    case 'ops':
+      onOps(e, ctx)
+      break
+    case 'deck':
+      dispatch({ type: 'deck', deck: e.deck, revision: e.revision })
+      ctx.load()
+      break
+    case 'message':
+      dispatch({ type: 'message', message: e.message })
+      break
+    case 'run':
+      onRun(e, ctx)
+      break
+    case 'hello':
+      dispatch({ type: 'me', conn: e.conn, principal: e.principal })
+      break
+    case 'presence':
+      dispatch({ type: 'presence', users: e.users })
+      break
+    case 'access':
+      // Роль или режим ссылки изменились — перечитываем проект с новыми правами.
+      if (e.role === null) {
+        dispatch({ type: 'revoked' })
+      } else {
+        ctx.load()
+      }
+      break
+    case 'disk':
+      ctx.exports.onDisk(e)
+      break
+    case 'export':
+      ctx.exports.onExport(e)
+      break
+    case 'pong':
+      break
+  }
+}
+
+// Загрузка проекта; после неё досылаем правки, которые сервер не подтвердил до обрыва связи.
+function useLoad(projectId: string, dispatch: Dispatch<Action>, stateRef: RefObject<EditorState>, socketRef: RefObject<ProjectSocket | null>) {
+  return useCallback(() => {
+    void (async () => {
+      try {
+        const project = await api.project(projectId)
+        dispatch({ type: 'loaded', project })
+        for (const p of stateRef.current.pending) {
+          socketRef.current?.sendOps(p.cid, project.revision, p.ops)
+        }
+      } catch (e) {
+        const status = e instanceof ApiError ? e.status : 0
+        // Проекта нет или доступ закрыт: переподключаться бессмысленно.
+        if (status === 404 || status === 403) {
+          socketRef.current?.close()
+          if (stateRef.current.project) {
+            dispatch({ type: 'revoked' })
+          }
+        }
+        dispatch({ type: 'error', error: errorText(e), status })
+      }
+    })()
+  }, [projectId, dispatch, stateRef, socketRef])
+}
+
+function useProjectSocket(projectId: string, ctx: EventContext, stateRef: RefObject<EditorState>, socketRef: RefObject<ProjectSocket | null>) {
+  const { dispatch, load, exports } = ctx
+  const { onReconnect: reconnectExport } = exports
+  const ctxRef = useRef(ctx)
+  useLayoutEffect(() => {
+    ctxRef.current = ctx
+  })
+  useEffect(() => {
+    load()
+    const onEvent = (e: ServerEvent) => {
+      handleEvent(e, ctxRef.current)
+    }
+    const onStatus = (status: SocketStatus) => {
+      dispatch({ type: 'socket', status })
+      if (status === 'denied' && stateRef.current.project) {
+        dispatch({ type: 'revoked' })
       }
     }
-    case 'reset':
-      return { ...s, deck: a.deck, revision: a.revision, pending: [], undo: [], redo: [], notice: a.notice }
-    case 'deck':
-      return { ...s, deck: a.deck, revision: a.revision, pending: [], undo: [], redo: [] }
-    case 'message':
-      return s.messages.some((m) => m.id === a.message.id) ? s : { ...s, messages: [...s.messages, a.message] }
-    case 'run':
-      return { ...s, run: a.run }
-    case 'socket':
-      return { ...s, socket: a.status }
-    case 'error':
-      return { ...s, error: a.error }
-    case 'notice':
-      return { ...s, notice: a.notice }
-    case 'exporting':
-      return { ...s, exporting: a.value }
-    case 'me':
-      return { ...s, me: { conn: a.conn, principal: a.principal } }
-    case 'presence':
-      return { ...s, presence: a.users }
-    case 'sharing':
-      return s.project ? { ...s, project: { ...s.project, ...a.sharing } } : s
-    case 'revoked':
-      return { ...s, revoked: true, pending: [], presence: [] }
-  }
+    const onReconnect = () => {
+      load()
+      reconnectExport()
+    }
+    socketRef.current = new ProjectSocket(projectId, onEvent, onStatus, onReconnect)
+    return () => {
+      socketRef.current?.close()
+    }
+  }, [projectId, load, dispatch, reconnectExport, stateRef, socketRef])
+}
+
+// Правки документа: применяем локально и отправляем; отмена и повтор — теми же правками.
+function useHistory(dispatch: Dispatch<Action>, stateRef: RefObject<EditorState>, socketRef: RefObject<ProjectSocket | null>, myCidsRef: RefObject<Set<string>>) {
+  const commit = useCallback((ops: Op[], label: string, history: 'push' | 'undo' | 'redo' = 'push') => {
+    const s = stateRef.current
+    if (ops.length === 0 || !s.deck || s.revoked || s.project?.role === 'viewer') {
+      return
+    }
+    const cid = newId()
+    myCidsRef.current.add(cid)
+    dispatch({ type: 'local', ops, cid, label, history })
+    socketRef.current?.sendOps(cid, stateRef.current.revision, ops)
+  }, [dispatch, stateRef, socketRef, myCidsRef])
+
+  const undo = useCallback(() => {
+    const step = stateRef.current.undo.at(-1)
+    if (step) {
+      commit(step.inverse, step.label, 'undo')
+    }
+  }, [commit, stateRef])
+
+  const redo = useCallback(() => {
+    const step = stateRef.current.redo.at(-1)
+    if (step) {
+      commit(step.ops, step.label, 'redo')
+    }
+  }, [commit, stateRef])
+
+  return { commit, undo, redo }
+}
+
+// Сообщение ассистенту из чата.
+function useSend(projectId: string, dispatch: Dispatch<Action>, stateRef: RefObject<EditorState>, runEventsRef: RefObject<number>) {
+  return useCallback(
+    async (text: string, slide?: number) => {
+      // Ставим «в очереди» до запроса: событие о завершении может прийти раньше ответа HTTP.
+      const kind = stateRef.current.deck ? 'edit' : 'generate'
+      dispatch({ type: 'run', run: { run_id: '', kind, status: 'queued', stage: 0, message: '' } })
+      const before = runEventsRef.current
+      try {
+        const msg = await api.sendMessage(projectId, text, slide)
+        dispatch({ type: 'message', message: msg })
+        return true
+      } catch (e) {
+        // Снимаем только свою отметку «в очереди»: пришедшее событие run свежее её.
+        if (runEventsRef.current === before && stateRef.current.run?.run_id === '') {
+          dispatch({ type: 'run', run: null })
+        }
+        dispatch({ type: 'notice', notice: errorText(e) })
+        return false
+      }
+    },
+    [projectId, dispatch, stateRef, runEventsRef],
+  )
 }
 
 export function useEditor(projectId: string) {
   const [state, dispatch] = useReducer(reducer, initial)
-  const socket = useRef<ProjectSocket | null>(null)
+  const socketRef = useRef<ProjectSocket | null>(null)
   const stateRef = useRef(state)
   useLayoutEffect(() => {
     stateRef.current = state
   }, [state])
-  const myCids = useRef(new Set<string>())
-  const waitingExport = useRef(false)
+  const myCidsRef = useRef(new Set<string>())
+  const runEventsRef = useRef(0)
+  const load = useLoad(projectId, dispatch, stateRef, socketRef)
+  const exports = useExports(projectId, dispatch)
+  useProjectSocket(projectId, { dispatch, load, myCidsRef, stateRef, runEventsRef, exports }, stateRef, socketRef)
 
-  const load = useCallback(async () => {
-    try {
-      const project = await api.project(projectId)
-      dispatch({ type: 'loaded', project })
-      // дослать правки, которые сервер не подтвердил до обрыва связи
-      for (const p of stateRef.current.pending) socket.current?.sendOps(p.cid, project.revision, p.ops)
-    } catch (e) {
-      dispatch({ type: 'error', error: (e as Error).message })
-    }
-  }, [projectId])
-
-  const download = useCallback((exportId: string) => {
-    const a = document.createElement('a')
-    a.href = api.exportUrl(exportId)
-    a.download = ''
-    document.body.append(a)
-    a.click()
-    a.remove()
+  const { commit, undo, redo } = useHistory(dispatch, stateRef, socketRef, myCidsRef)
+  const send = useSend(projectId, dispatch, stateRef, runEventsRef)
+  const setSharing = useCallback((sharing: Sharing) => {
+    dispatch({ type: 'sharing', sharing })
+  }, [])
+  const notify = useCallback((notice: string) => {
+    dispatch({ type: 'notice', notice })
+  }, [])
+  const dismissNotice = useCallback(() => {
+    dispatch({ type: 'notice', notice: null })
   }, [])
 
-  useEffect(() => {
-    load()
-    const onEvent = (e: ServerEvent) => {
-      switch (e.t) {
-        case 'ack':
-          dispatch({ type: 'ack', cid: e.cid, revision: e.revision })
-          break
-        case 'reject':
-          if (e.deck) dispatch({ type: 'reset', deck: e.deck, revision: e.revision ?? 0, notice: `Правка не сохранилась: ${e.error}. Показываем последнюю сохранённую версию.` })
-          else dispatch({ type: 'notice', notice: e.error })
-          break
-        case 'ops':
-          if (e.cid && myCids.current.has(e.cid)) break // своя правка уже применена локально
-          dispatch({ type: 'remote', ops: e.ops, revision: e.revision, author: e.author })
-          break
-        case 'deck':
-          dispatch({ type: 'deck', deck: e.deck, revision: e.revision })
-          load()
-          break
-        case 'message':
-          dispatch({ type: 'message', message: e.message })
-          break
-        case 'run':
-          if (e.kind === 'export') {
-            if (e.status === 'error') dispatch({ type: 'exporting', value: false })
-            break
-          }
-          dispatch({ type: 'run', run: e.status === 'done' || e.status === 'error' ? null : e })
-          break
-        case 'hello':
-          dispatch({ type: 'me', conn: e.conn, principal: e.principal })
-          break
-        case 'presence':
-          dispatch({ type: 'presence', users: e.users })
-          break
-        case 'access':
-          if (e.role === null) dispatch({ type: 'revoked' })
-          else load() // роль или режим ссылки изменились — перечитываем проект с новыми правами
-          break
-        case 'export':
-          if (!waitingExport.current) break
-          waitingExport.current = false
-          dispatch({ type: 'exporting', value: false })
-          if (e.ok && e.export_id) download(e.export_id)
-          else dispatch({ type: 'notice', notice: `Не получилось собрать PPTX: ${e.error ?? 'попробуйте ещё раз'}` })
-          break
-      }
-    }
-    const onStatus = (status: SocketStatus) => {
-      dispatch({ type: 'socket', status })
-      if (status === 'denied' && stateRef.current.project) dispatch({ type: 'revoked' })
-    }
-    socket.current = new ProjectSocket(projectId, onEvent, onStatus, load)
-    return () => socket.current?.close()
-  }, [projectId, load, download])
-
-  const commit = useCallback((ops: Op[], label: string, history: 'push' | 'undo' | 'redo' = 'push') => {
-    const s = stateRef.current
-    if (!ops.length || !s.deck || s.revoked || s.project?.role === 'viewer') return
-    const cid = newId()
-    myCids.current.add(cid)
-    dispatch({ type: 'local', ops, cid, label, history })
-    socket.current?.sendOps(cid, stateRef.current.revision, ops)
-  }, [])
-
-  const undo = useCallback(() => {
-    const step = stateRef.current.undo.at(-1)
-    if (step) commit(step.inverse, step.label, 'undo')
-  }, [commit])
-
-  const redo = useCallback(() => {
-    const step = stateRef.current.redo.at(-1)
-    if (step) commit(step.ops, step.label, 'redo')
-  }, [commit])
-
-  const send = useCallback(
-    async (text: string, slide?: number) => {
-      try {
-        const msg = await api.sendMessage(projectId, text, slide)
-        dispatch({ type: 'message', message: msg })
-        dispatch({ type: 'run', run: { run_id: '', kind: stateRef.current.deck ? 'edit' : 'generate', status: 'queued', stage: 0, message: '' } })
-        return true
-      } catch (e) {
-        dispatch({ type: 'notice', notice: (e as Error).message })
-        return false
-      }
-    },
-    [projectId],
-  )
-
-  const exportPptx = useCallback(async () => {
-    dispatch({ type: 'exporting', value: true })
-    try {
-      const res = await api.requestExport(projectId)
-      if (res.ready && res.export_id) {
-        dispatch({ type: 'exporting', value: false })
-        download(res.export_id)
-      } else {
-        waitingExport.current = true
-      }
-    } catch (e) {
-      dispatch({ type: 'exporting', value: false })
-      dispatch({ type: 'notice', notice: (e as Error).message })
-    }
-  }, [projectId, download])
-
-  const setSharing = useCallback((sharing: Sharing) => dispatch({ type: 'sharing', sharing }), [])
-
-  return { state, commit, undo, redo, send, exportPptx, setSharing, dismissNotice: () => dispatch({ type: 'notice', notice: null }) }
+  return { state, commit, undo, redo, send, exportDeck: exports.exportDeck, exportToDisk: exports.exportToDisk, notify, setSharing, dismissNotice }
 }

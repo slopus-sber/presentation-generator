@@ -1,12 +1,15 @@
 """Доступ к LLM через реестр провайдеров.
 
-На старте один провайдер — OpenAI-совместимый API (GigaChat в Cloud.ru Foundation Models).
-Новый провайдер — ещё один класс с @register_provider и строка LLM_PROVIDER в .env.
+На старте один провайдер — OpenAI-совместимый API
+(GigaChat в Cloud.ru Foundation Models). Новый провайдер — ещё один класс
+с @register_provider и строка LLM_PROVIDER в .env.
 """
 
+import asyncio
 import json
 import logging
-import re
+from collections.abc import Callable
+from http import HTTPStatus
 from typing import Any, Protocol
 
 import httpx
@@ -15,76 +18,147 @@ log = logging.getLogger(__name__)
 
 
 class LLMProvider(Protocol):
-    async def complete_json(self, messages: list[dict[str, str]], schema: dict[str, Any], name: str) -> dict[str, Any]: ...
+    """Провайдер LLM: ответ строго по JSON-схеме."""
+
+    async def complete_json(
+        self, messages: list[dict[str, str]], schema: dict[str, Any], name: str
+    ) -> dict[str, Any]:
+        """Ответ модели на диалог messages в виде объекта по схеме schema."""
+        ...
 
 
-_PROVIDERS: dict[str, type] = {}
+_PROVIDERS: dict[str, Callable[..., LLMProvider]] = {}
+
+# Повторяем запрос при перегрузке и сбоях на стороне провайдера.
+_RETRY_LIMIT = 3
+# Пауза перед повтором растёт: 2, 4 секунды — перегруженный провайдер успевает
+# освободиться, а общий срок задания (GENERATOR_JOB_TIMEOUT) не съедается.
+_BACKOFF_SECONDS = 2.0
+# Таймаут одного запроса: модель отвечает 1-3 минуты, дольше — повторяем.
+DEFAULT_TIMEOUT = 300.0
 
 
-def register_provider(name: str):
-    def deco(cls: type) -> type:
+async def _pause(attempt: int) -> None:
+    if attempt + 1 < _RETRY_LIMIT:
+        await asyncio.sleep(_BACKOFF_SECONDS * 2**attempt)
+
+
+def register_provider[T: LLMProvider](name: str) -> Callable[[type[T]], type[T]]:
+    """Декоратор: класс провайдера доступен под именем name в LLM_PROVIDER."""
+
+    def deco(cls: type[T]) -> type[T]:
         _PROVIDERS[name] = cls
         return cls
 
     return deco
 
 
-def make_provider(name: str, **settings: Any) -> LLMProvider:
+def make_provider(name: str, **settings: str) -> LLMProvider:
+    """Провайдер по имени из LLM_PROVIDER с настройками из окружения."""
     if name not in _PROVIDERS:
-        raise ValueError(f"Неизвестный LLM_PROVIDER={name}; доступны: {', '.join(_PROVIDERS)}")
+        msg = f"Неизвестный LLM_PROVIDER={name}; доступны: {', '.join(_PROVIDERS)}"
+        raise ValueError(msg)
     return _PROVIDERS[name](**settings)
 
 
 class LLMError(RuntimeError):
-    pass
+    """Ошибка LLM, текст которой можно показать пользователю."""
+
+
+def _unfence(content: str) -> str:
+    """Содержимое первого блока ```…``` (с меткой json или без), если он есть."""
+    start = content.find("```")
+    end = content.find("```", start + 3) if start != -1 else -1
+    if end == -1:
+        return content
+    return content[start + 3 : end].removeprefix("json")
 
 
 def _parse_json(content: str) -> dict[str, Any]:
-    content = content.strip()
-    fenced = re.search(r"```(?:json)?\s*(.*?)```", content, re.S)
-    if fenced:
-        content = fenced.group(1)
+    """Объект JSON из ответа модели: без markdown-ограждения и текста вокруг."""
+    content = _unfence(content.strip())
     start, end = content.find("{"), content.rfind("}")
     if start == -1 or end == -1:
-        raise LLMError("Модель вернула ответ не в формате JSON")
-    return json.loads(content[start : end + 1])
+        msg = "Модель вернула ответ не в формате JSON"
+        raise LLMError(msg)
+    data = json.loads(content[start : end + 1])
+    if not isinstance(data, dict):
+        msg = "Модель вернула ответ не в формате JSON"
+        raise LLMError(msg)
+    return data
 
 
 @register_provider("openai_compat")
 class OpenAICompatProvider:
-    """Любой OpenAI-совместимый Chat Completions API со structured output (json_schema)."""
+    """Любой OpenAI-совместимый Chat Completions API со structured output."""
 
-    def __init__(self, base_url: str, api_key: str, model: str, timeout: float = 600.0):
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        model: str,
+        timeout: float = DEFAULT_TIMEOUT,
+    ) -> None:
+        """Адрес API, ключ, модель и таймаут запроса в секундах."""
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.model = model
         self.timeout = timeout
 
-    async def complete_json(self, messages: list[dict[str, str]], schema: dict[str, Any], name: str) -> dict[str, Any]:
+    async def complete_json(
+        self, messages: list[dict[str, str]], schema: dict[str, Any], name: str
+    ) -> dict[str, Any]:
+        """Запрос с повторами при сбоях сети, перегрузке и ответе не по схеме."""
         body = {
             "model": self.model,
             "messages": messages,
             "temperature": 0.2,
-            "max_tokens": 12000,
-            "response_format": {"type": "json_schema", "json_schema": {"name": name, "strict": True, "schema": schema}},
+            # Предел длины ответа. max_tokens провайдер (Cloud.ru) вместе с
+            # json_schema не соблюдает, и зациклившаяся модель писала до 40 тыс.
+            # токенов за несколько минут; max_completion_tokens соблюдается.
+            "max_completion_tokens": 12000,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": name, "strict": True, "schema": schema},
+            },
         }
         async with httpx.AsyncClient(timeout=self.timeout) as client:
-            for attempt in range(3):
+            for attempt in range(_RETRY_LIMIT):
                 try:
                     resp = await client.post(
                         f"{self.base_url}/chat/completions",
                         headers={"Authorization": f"Bearer {self.api_key}"},
                         json=body,
                     )
+                except httpx.TimeoutException as e:
+                    # Модель молчала дольше self.timeout: повтор занял бы столько
+                    # же, а задание ограничено по времени.
+                    log.warning("LLM не ответила за %s с: %s", self.timeout, e)
+                    msg = (
+                        "Нейросеть отвечает слишком долго. "
+                        "Попробуйте ещё раз чуть позже."
+                    )
+                    raise LLMError(msg) from e
                 except httpx.TransportError as e:
                     log.warning("LLM недоступна (попытка %s): %s", attempt + 1, e)
+                    await _pause(attempt)
                     continue
-                if resp.status_code == 429 or resp.status_code >= 500:
-                    log.warning("LLM ответила %s (попытка %s)", resp.status_code, attempt + 1)
+                if (
+                    resp.status_code == HTTPStatus.TOO_MANY_REQUESTS
+                    or resp.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR
+                ):
+                    log.warning(
+                        "LLM ответила %s (попытка %s)", resp.status_code, attempt + 1
+                    )
+                    await _pause(attempt)
                     continue
-                if resp.status_code != 200:
+                if resp.status_code != HTTPStatus.OK:
                     log.error("LLM ответила %s: %s", resp.status_code, resp.text[:300])
-                    raise LLMError(f"Нейросеть ответила ошибкой ({resp.status_code}). Попробуйте через минуту.")
+                    msg = (
+                        f"Нейросеть ответила ошибкой ({resp.status_code}). "
+                        "Попробуйте через минуту."
+                    )
+                    raise LLMError(msg)
                 data = resp.json()
                 usage = data.get("usage", {})
                 choice = data["choices"][0]
@@ -95,10 +169,23 @@ class OpenAICompatProvider:
                     choice.get("finish_reason"),
                 )
                 content = choice["message"].get("content") or ""
+                if choice.get("finish_reason") == "length":
+                    # Тот же запрос снова упрётся в лимит токенов — не повторяем.
+                    msg = (
+                        "Ответ получился слишком длинным. Попросите меньше слайдов "
+                        "или сократите материалы."
+                    )
+                    raise LLMError(msg)
                 try:
                     return _parse_json(content)
                 except (LLMError, json.JSONDecodeError):
-                    # Модель изредка отвечает не по схеме (пустой ответ, обрыв, текст вместо JSON) — пробуем ещё раз.
-                    log.warning("Ответ не разобран как JSON (попытка %s): %r", attempt + 1, content[:300])
+                    # Модель изредка отвечает не по схеме (пустой ответ, обрыв,
+                    # текст вместо JSON) — пробуем ещё раз.
+                    log.warning(
+                        "Ответ не разобран как JSON (попытка %s): %r",
+                        attempt + 1,
+                        content[:300],
+                    )
                     continue
-        raise LLMError("Попробуйте ещё раз или сформулируйте просьбу иначе.")
+        msg = "Попробуйте ещё раз или сформулируйте просьбу иначе."
+        raise LLMError(msg)
