@@ -4,7 +4,8 @@
 # --- build: ставим сервис и библиотеку core в .venv через uv ---
 # База — с Docker Hub, а не ghcr.io: в CI её отдаёт зеркало dh-mirror.gitverse.ru,
 # ghcr.io из облака GitVerse качается очень медленно. uv ставим из PyPI.
-FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS build
+# python:3.12-slim-bookworm
+FROM python@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS build
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -27,7 +28,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-build --no-dev --no-editable --package pg-api
 
 # --- runtime: только интерпретатор и готовое окружение ---
-FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS runtime
+# python:3.12-slim-bookworm
+FROM python@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS runtime
 
 RUN useradd --create-home --uid 1000 app
 WORKDIR /app
@@ -40,5 +42,9 @@ ENV PATH="/app/.venv/bin:$PATH" \
 
 USER app
 EXPOSE 8000
+
+# /health проверяет базу и Redis; curl в slim-образе нет — берём urllib.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
+    CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ[\"API_PORT\"]}/api/health', timeout=4)"]
 
 CMD ["api"]
