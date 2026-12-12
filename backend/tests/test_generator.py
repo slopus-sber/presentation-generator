@@ -74,3 +74,88 @@ def test_deck_to_llm_numbers_slides_as_user_sees():
     ])
     out = deck_to_llm(deck, privacy.PiiMap())
     assert [s["number"] for s in out["slides"]] == [2]
+
+
+def test_visual_kinds_validated_and_fall_back():
+    reg, _, pii = _registry()
+    data = {
+        "title": "Т",
+        "slides": [
+            {"id": "", "kind": "chart", "title": "Цифры", "subtitle": "", "notes": "", "items": [
+                {"value": "{F-1}", "text": "средний балл"}, {"value": "{F-2}", "text": "стобалльников"}]},
+            # в диаграмме нужно число со ссылкой на факт: одна цифра — мало, слайд становится списком
+            {"id": "", "kind": "chart", "title": "Мало", "subtitle": "", "notes": "", "items": [
+                {"value": "{F-1}", "text": "балл"}, {"value": "много", "text": "стобалльников"}]},
+            {"id": "", "kind": "process", "title": "Этапы", "subtitle": "", "notes": "", "items": [
+                {"value": "Шаг", "text": "первый"}, {"value": "", "text": "второй"}, {"value": "Шаг", "text": "третий"},
+                {"value": "Шаг", "text": "четвёртый"}, {"value": "Шаг", "text": "лишний"}]},
+            {"id": "", "kind": "focus", "title": "Главное", "subtitle": "", "notes": "", "items": [
+                {"value": "{F-2}", "text": "стобалльников"}, {"value": "", "text": "пояснение"}]},
+        ],
+    }
+    ch = Checker(reg, pii, "grounded")
+    _, slides = _slides_from(data, ch, set())
+    assert [s.kind for s in slides] == ["chart", "bullets", "process", "focus"]
+    assert slides[0].items[1].value[0].fact == "F-2"
+    assert len(slides[2].items) == 4  # у схемы не больше 4 этапов
+    assert any("value" in e for e in ch.errors)
+
+
+def test_render_all_kinds(tmp_path):
+    from pathlib import Path
+
+    from pg_core.models import Item
+    from pg_generator import render_pptx
+    from pptx import Presentation
+    from pptx.util import Emu
+
+    def segs(t):
+        return [Segment(text=t)] if t else []
+
+    def item(v, t=""):
+        return Item(value=segs(v), text=segs(t))
+
+    kinds = {
+        "kpi": [item("21 430", "выпускников"), item("162", "пункта")],
+        "chart": [item("72,6", "Русский язык"), item("64,8", "Математика"), item("58,1", "Физика")],
+        "progress": [item("98,7 %", "получили аттестат"), item("6,3 %", "с медалью")],
+        "compare": [item("187", "в 2024 году"), item("214", "в 2025 году")],
+        "timeline": [item("Январь", "обучение"), item("Май", "экзамены"), item("Июль", "апелляции")],
+        "process": [item("Подготовка", "обучение организаторов"), item("", "видеонаблюдение"), item("Анализ", "разбор итогов")],
+        "cards": [item("Порог", "снизить долю"), item("Семинары", "провести 60"), item("", "без заголовка")],
+        "focus": [item("3 200", "учителей прошли курсы"), item("", "45 семинаров"), item("", "акцент на математике")],
+    }
+    slides = [Slide(kind="title", title=segs("Титул"))]
+    slides += [Slide(kind=k, title=segs(k), items=v) for k, v in kinds.items()]
+    slides.append(Slide(kind="chart", title=segs("без чисел"), items=[item("много", "а"), item("мало", "б")]))
+    template = Path(__file__).parents[2] / "МинОбр_кейс" / "Шаблон презентации (стандарт).pptx"
+    out = tmp_path / "all.pptx"
+    out.write_bytes(render_pptx.render(Deck(title="Т", slides=slides), template))
+
+    prs = Presentation(str(out))
+    assert len(prs.slides) == len(slides)
+    w, h = prs.slide_width, prs.slide_height
+    chart = prs.slides[2]
+    assert any(sh.has_chart for sh in chart.shapes)  # нативная диаграмма с данными
+    data = next(sh for sh in chart.shapes if sh.has_chart).chart.plots[0].series[0].values
+    assert list(data) == [72.6, 64.8, 58.1]
+    for slide in prs.slides:
+        for sh in slide.shapes:
+            assert sh.left >= 0 and sh.top >= 0 and sh.left + sh.width <= w and sh.top + sh.height <= h, sh.name
+            if sh.has_text_frame:
+                for p in sh.text_frame.paragraphs:
+                    for r in p.runs:
+                        assert r.font.size is None or Emu(r.font.size).pt >= 14, (sh.name, r.text)
+    # без чисел диаграмма не строится — содержимое уходит списком в плейсхолдер
+    last = prs.slides[len(slides) - 1]
+    assert not any(sh.has_chart for sh in last.shapes) and "много — а" in last.shapes.title.text_frame.text + "".join(
+        sh.text_frame.text for sh in last.placeholders if sh.has_text_frame
+    )
+
+
+def test_fit_size_shrinks_long_words():
+    from pg_generator.render_pptx import fit_size
+    from pptx.util import Cm
+
+    assert fit_size("коротко", Cm(10), Cm(3), 24) == 24
+    assert fit_size("видеонаблюдение", Cm(4), Cm(3), 24) < 24

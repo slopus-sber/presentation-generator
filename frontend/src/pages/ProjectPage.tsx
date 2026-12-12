@@ -7,7 +7,7 @@ import { ChatPanel } from '../editor/ChatPanel'
 import { Thumbs } from '../editor/Thumbs'
 import { Toolbar } from '../editor/Toolbar'
 import { useEditor } from '../editor/useEditor'
-import { blankSlide, convertSlide, newId } from '../lib/ops'
+import { blankItem, blankSlide, convertSlide, newId } from '../lib/ops'
 
 const CHAT_KEY = 'pg.chat.open'
 const DEFAULT_STAGES = ['Читаем материалы', 'Скрываем персональные данные', 'Находим цифры и даты', 'Составляем слайды', 'Проверяем слайды', 'Готовим редактор']
@@ -117,7 +117,7 @@ export function ProjectPage() {
     },
     onAddItem: () => {
       if (!slide) return
-      const item = { id: newId(), text: [], value: slide.kind === 'kpi' ? [{ text: '0' }] : [] }
+      const item = slide.kind === 'focus' ? { id: newId(), text: [], value: [] } : blankItem(slide.kind)
       commit([{ type: 'update_slide', slide: { ...slide, items: [...slide.items, item] } }], 'новый пункт')
       window.setTimeout(() => document.querySelector<HTMLElement>(`[data-item="${item.id}"] .edit`)?.focus(), 50)
     },

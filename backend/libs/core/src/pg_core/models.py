@@ -6,9 +6,24 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 # Версия контракта сообщений очереди. Меняется при несовместимых правках моделей ниже.
-CONTRACT_VERSION = 2
+CONTRACT_VERSION = 3
 
-SlideKind = Literal["title", "section", "bullets", "kpi", "statement", "closing"]
+SlideKind = Literal[
+    "title",
+    "section",
+    "bullets",
+    "kpi",
+    "statement",
+    "closing",
+    # Визуальные слайды: схемы и диаграммы из фигур и нативных диаграмм PowerPoint.
+    "chart",  # столбчатая диаграмма: items[].value — число, items[].text — подпись категории
+    "progress",  # доли: полосы прогресса, items[].value — процент, items[].text — что измерено
+    "compare",  # было → стало: ровно два пункта, крупные цифры и стрелка между ними
+    "timeline",  # шкала времени: items[].value — дата или период, items[].text — событие
+    "process",  # схема этапов со стрелками: items[].value — название этапа, items[].text — описание
+    "cards",  # сетка смысловых блоков: items[].value — заголовок блока, items[].text — описание
+    "focus",  # одна главная цифра (первый пункт) и 2–4 пояснения к ней (остальные пункты)
+]
 DeckMode = Literal["grounded", "topic"]
 RunKind = Literal["generate", "edit", "export"]
 RunStatus = Literal["queued", "running", "done", "error"]
@@ -53,7 +68,7 @@ class Segment(BaseModel):
 
 
 class Item(BaseModel):
-    """Пункт слайда. Для kpi: value — крупная цифра, text — подпись."""
+    """Пункт слайда. value — крупная цифра, дата или заголовок блока (смысл зависит от вида слайда), text — подпись."""
 
     id: str = Field(default_factory=new_id)
     text: list[Segment] = Field(default_factory=list)

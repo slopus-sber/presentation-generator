@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Slide, SlideKind } from '../api/types'
-import { KIND_LABEL } from '../lib/ops'
+import { KIND_ITEMS, KIND_LABEL } from '../lib/ops'
 
-const ADDABLE: SlideKind[] = ['bullets', 'kpi', 'section', 'statement']
-const CONVERTIBLE: SlideKind[] = ['bullets', 'kpi', 'section', 'statement', 'title', 'closing']
+const TEXT_KINDS: SlideKind[] = ['bullets', 'section', 'statement']
+const VISUAL_KINDS: SlideKind[] = ['kpi', 'chart', 'progress', 'compare', 'focus', 'timeline', 'process', 'cards']
+const CONVERTIBLE: SlideKind[] = [...TEXT_KINDS, ...VISUAL_KINDS, 'title', 'closing']
 
 type Props = {
   slide: Slide | null
@@ -45,20 +46,28 @@ function AddMenu({ onAdd, disabled }: { onAdd: (k: SlideKind) => void; disabled:
         Слайд
       </button>
       {open && (
-        <div className="menu" role="menu">
-          {ADDABLE.map((k) => (
-            <button
-              key={k}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onAdd(k)
-                setOpen(false)
-              }}
-            >
-              <span className={`kind-ico k-${k}`} aria-hidden="true" />
-              {KIND_LABEL[k]}
-            </button>
+        <div className="menu kinds" role="menu">
+          {[
+            ['Текст', TEXT_KINDS],
+            ['Схемы и диаграммы', VISUAL_KINDS],
+          ].map(([group, kinds]) => (
+            <div key={group as string} className="menu-group" role="group" aria-label={group as string}>
+              <span className="menu-head">{group as string}</span>
+              {(kinds as SlideKind[]).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onAdd(k)
+                    setOpen(false)
+                  }}
+                >
+                  <span className={`kind-ico k-${k}`} aria-hidden="true" />
+                  {KIND_LABEL[k]}
+                </button>
+              ))}
+            </div>
           ))}
         </div>
       )}
@@ -69,8 +78,9 @@ function AddMenu({ onAdd, disabled }: { onAdd: (k: SlideKind) => void; disabled:
 // Панель инструментов редактора: действия над текущим слайдом, отмена и повтор.
 export function Toolbar(p: Props) {
   const s = p.slide
-  const canItems = s && (s.kind === 'bullets' || s.kind === 'kpi')
-  const itemsFull = s && s.items.length >= (s.kind === 'kpi' ? 4 : 6)
+  const spec = s ? KIND_ITEMS[s.kind] : undefined
+  const canItems = !!spec && spec.max > spec.min
+  const itemsFull = !!spec && !!s && s.items.length >= spec.max
   return (
     <div className="toolbar" role="toolbar" aria-label="Панель инструментов">
       <div className="tgroup">
@@ -106,16 +116,25 @@ export function Toolbar(p: Props) {
         <label className="tool select">
           <span className="tlabel">Вид слайда</span>
           <select value={s?.kind ?? 'bullets'} onChange={(e) => p.onKind(e.target.value as SlideKind)} disabled={p.disabled || !s} aria-label="Тип слайда">
-            {CONVERTIBLE.map((k) => (
-              <option key={k} value={k}>
-                {KIND_LABEL[k]}
-              </option>
-            ))}
+            <optgroup label="Текст">
+              {CONVERTIBLE.filter((k) => !VISUAL_KINDS.includes(k)).map((k) => (
+                <option key={k} value={k}>
+                  {KIND_LABEL[k]}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Схемы и диаграммы">
+              {VISUAL_KINDS.map((k) => (
+                <option key={k} value={k}>
+                  {KIND_LABEL[k]}
+                </option>
+              ))}
+            </optgroup>
           </select>
         </label>
         <button type="button" className="tool" onClick={p.onAddItem} disabled={p.disabled || !canItems || !!itemsFull} title={itemsFull ? 'На слайде уже максимум пунктов' : undefined}>
           <span className="ico list" aria-hidden="true" />
-          <span className="tlabel">{s?.kind === 'kpi' ? 'Добавить цифру' : 'Добавить пункт'}</span>
+          <span className="tlabel">{spec?.add ?? 'Добавить пункт'}</span>
         </button>
       </div>
     </div>

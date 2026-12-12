@@ -66,6 +66,45 @@ export const KIND_LABEL: Record<SlideKind, string> = {
   kpi: 'Ключевые цифры',
   statement: 'Крупная фраза',
   closing: 'Финальный',
+  chart: 'Диаграмма',
+  progress: 'Доли в процентах',
+  compare: 'Было → стало',
+  timeline: 'Шкала времени',
+  process: 'Схема этапов',
+  cards: 'Смысловые блоки',
+  focus: 'Главная цифра',
+}
+
+/** Пункты слайда: сколько их может быть и как называть новый. Зеркало composer.SPECS. */
+export const KIND_ITEMS: Partial<Record<SlideKind, { min: number; max: number; add: string; value?: string }>> = {
+  bullets: { min: 1, max: 6, add: 'Добавить пункт' },
+  kpi: { min: 2, max: 4, add: 'Добавить цифру', value: '0' },
+  chart: { min: 2, max: 8, add: 'Добавить столбец', value: '0' },
+  progress: { min: 2, max: 5, add: 'Добавить долю', value: '0 %' },
+  compare: { min: 2, max: 2, add: 'Добавить значение', value: '0' },
+  timeline: { min: 3, max: 5, add: 'Добавить событие', value: 'Дата' },
+  process: { min: 3, max: 4, add: 'Добавить этап', value: 'Этап' },
+  cards: { min: 3, max: 6, add: 'Добавить блок', value: 'Заголовок' },
+  focus: { min: 2, max: 5, add: 'Добавить пояснение' },
+}
+
+/** Новый пункт для слайда этого вида. */
+export function blankItem(kind: SlideKind): Item {
+  return { id: newId(), text: [], value: text(KIND_ITEMS[kind]?.value ?? '') }
+}
+
+/** Число из текста так же, как его читает генератор (pg_core.numbers.parse_value): «1 742,5 %» → 1742.5. */
+export function parseNumber(raw: string): number | null {
+  if (/^\d{1,2}\.\d{1,2}\.\d{2,4}$/.test(raw.trim())) return null
+  const m = raw.match(/(?:\d{1,3}(?:[\u0020\u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?/)
+  if (!m) return null
+  const n = Number(m[0].replace(/[\u0020\u00a0\u202f]/g, '').replace(',', '.'))
+  return Number.isFinite(n) ? n : null
+}
+
+/** Столбцы диаграммы лежат горизонтально, если их много или подписи длинные (как в экспорте). */
+export function chartHorizontal(items: Item[]) {
+  return items.length > 5 || items.some((i) => plain(i.text).trim().length > 16)
 }
 
 export function blankSlide(kind: SlideKind): Slide {
@@ -76,6 +115,20 @@ export function blankSlide(kind: SlideKind): Slide {
       return { ...base, title: text('Новый слайд'), items: [item('Первый пункт'), item('Второй пункт')] }
     case 'kpi':
       return { ...base, title: text('Ключевые цифры'), items: [item('подпись к цифре', '0'), item('подпись к цифре', '0')] }
+    case 'chart':
+      return { ...base, title: text('Диаграмма'), items: [item('Первый', '30'), item('Второй', '50'), item('Третий', '40')] }
+    case 'progress':
+      return { ...base, title: text('Доли'), items: [item('что измерено', '75 %'), item('что измерено', '40 %')] }
+    case 'compare':
+      return { ...base, title: text('Как изменился показатель'), items: [item('в прошлом году', '0'), item('в этом году', '0')] }
+    case 'timeline':
+      return { ...base, title: text('Ключевые даты'), items: [item('событие', 'Январь'), item('событие', 'Май'), item('событие', 'Сентябрь')] }
+    case 'process':
+      return { ...base, title: text('Как это устроено'), items: [item('описание шага', 'Шаг'), item('описание шага', 'Шаг'), item('описание шага', 'Шаг')] }
+    case 'cards':
+      return { ...base, title: text('Направления работы'), items: [item('описание', 'Блок'), item('описание', 'Блок'), item('описание', 'Блок')] }
+    case 'focus':
+      return { ...base, title: text('Главная цифра'), items: [item('подпись к цифре', '0'), item('Пояснение'), item('Пояснение')] }
     case 'section':
       return { ...base, title: text('Новый раздел'), subtitle: text('Подзаголовок') }
     case 'statement':
@@ -85,18 +138,32 @@ export function blankSlide(kind: SlideKind): Slide {
   }
 }
 
+/** Пункт как одна строка: «значение — текст». */
+const merged = (i: Item): Item => ({
+  ...i,
+  text: i.value.length && plain(i.value).trim() ? (i.text.length ? [...i.value, { text: ' — ' }, ...i.text] : i.value) : i.text,
+  value: [],
+})
+
 /** Смена типа слайда с переносом содержимого. */
 export function convertSlide(s: Slide, kind: SlideKind): Slide {
   if (s.kind === kind) return s
-  let items = s.items
+  const spec = KIND_ITEMS[kind]
+  let items: Item[] = []
   if (kind === 'bullets') {
-    items = s.items.map((i) => ({ ...i, text: i.value.length ? [...i.value, { text: ' — ' }, ...i.text] : i.text, value: [] }))
+    items = s.items.map(merged).filter((i) => plain(i.text).trim())
     if (!items.length) items = blankSlide('bullets').items
-  } else if (kind === 'kpi') {
-    items = s.items.slice(0, 4).map((i) => (i.value.length ? i : { ...i, value: text('0') }))
-    if (items.length < 2) items = blankSlide('kpi').items
-  } else {
-    items = []
+  } else if (spec) {
+    const fromText = !s.items.some((i) => plain(i.value).trim()) // из обычного списка значения ещё не выделены
+    items = s.items.slice(0, spec.max).map((i, k) => {
+      if (kind === 'focus' && k > 0) return merged(i)
+      if (fromText && spec.value !== undefined) return { ...i, value: text(kind === 'process' || kind === 'cards' ? '' : spec.value) }
+      if (fromText && kind === 'focus') return { ...i, value: text('0') }
+      if (kind === 'focus' && !plain(i.value).trim()) return { ...i, value: text('0') }
+      return i
+    })
+    const blank = blankSlide(kind).items
+    while (items.length < spec.min) items.push(blank[items.length] ?? blankItem(kind))
   }
   const subtitle = kind === 'section' || kind === 'title' || kind === 'closing' ? s.subtitle : []
   return { ...s, kind, items, subtitle }

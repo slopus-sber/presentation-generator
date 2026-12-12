@@ -4,18 +4,45 @@
 Режим «по теме» (topic): источника нет, содержание пишет модель; её цифры остаются обычным текстом.
 """
 
+import dataclasses
 import json
 import re
 from typing import Any
 
 from pg_core.models import Deck, DeckMode, Fact, Item, Segment, Slide
-from pg_core.numbers import DIGIT_RE, NUMBER_RE
+from pg_core.numbers import DIGIT_RE, NUMBER_RE, parse_value
 
 from .facts import FACT_TOKEN_RE
 from .llm import LLMProvider
 from .privacy import PiiMap
 
-CONTENT_KINDS = ["section", "bullets", "kpi", "statement"]
+
+@dataclasses.dataclass(frozen=True)
+class KindSpec:
+    """Сколько пунктов на слайде и что лежит в items[].value."""
+
+    min_items: int
+    max_items: int
+    # "none" — пусто, "number" — число (в «по документу» — ссылка на факт), "required" — непустое,
+    # "label" — по желанию, "focus" — число у первого пункта, пусто у остальных
+    value: str
+    numbers_in_text: bool = False  # можно ли ссылаться на факты в подписи (года на оси диаграммы)
+
+
+SPECS: dict[str, KindSpec] = {
+    "bullets": KindSpec(1, 6, "none"),
+    "kpi": KindSpec(2, 4, "number"),
+    "chart": KindSpec(2, 8, "number", numbers_in_text=True),
+    "progress": KindSpec(2, 5, "number"),
+    "compare": KindSpec(2, 2, "number", numbers_in_text=True),
+    "timeline": KindSpec(3, 5, "required"),
+    "process": KindSpec(3, 4, "label"),
+    "cards": KindSpec(3, 6, "label"),
+    "focus": KindSpec(2, 5, "focus"),
+    "section": KindSpec(0, 0, "none"),
+    "statement": KindSpec(0, 0, "none"),
+}
+CONTENT_KINDS = list(SPECS)
 PII_RE = re.compile(r"\[[A-ZА-ЯЁ]+_\d+\]")
 
 
@@ -49,11 +76,21 @@ def _schema(with_reply: bool) -> dict[str, Any]:
     return {"type": "object", "additionalProperties": False, "required": required, "properties": props}
 
 
-KINDS_RULES = """Типы слайдов (поле kind):
-   - "bullets": заголовок и 3–5 пунктов в items[].text (до 120 символов каждый); items[].value — пустая строка.
-   - "kpi": заголовок и 2–4 ключевые цифры: items[].value — только число с единицей, до 8 символов («1949», «96 %», «1,4 млрд»), всё остальное («г. до н. э.», пояснения) — в подпись; items[].text — короткая подпись с маленькой буквы (до 60 символов) без цифр: само число уже в value.
+KINDS_RULES = """Типы слайдов (поле kind). Подбирай вид под содержание: цифры — в диаграммы и карточки, этапы — в схему, даты — в шкалу времени.
+   Текстовые:
+   - "bullets": заголовок и 3–5 пунктов в items[].text (до 120 символов каждый); items[].value — пустая строка. Только когда содержание не ложится в визуальные виды ниже.
    - "section": разделитель между крупными частями: заголовок и подзаголовок в subtitle; items пустой.
    - "statement": одна крупная фраза-акцент в title (до 90 символов); items пустой.
+   Визуальные:
+   - "kpi": 2–4 ключевые цифры карточками: items[].value — только число с единицей, до 8 символов («1949», «96 %», «1,4 млрд»), всё остальное («г. до н. э.», пояснения) — в подпись; items[].text — короткая подпись с маленькой буквы (до 60 символов) без цифр: само число уже в value.
+   - "chart": столбчатая диаграмма для 2–8 однородных величин одной единицы измерения (по годам, предметам, территориям): items[].value — число, items[].text — короткая подпись столбца (до 30 символов, можно год). Не смешивай в одной диаграмме проценты и штуки.
+   - "progress": доли в процентах полосами прогресса, 2–5 пунктов: items[].value — процент («98,7 %»), items[].text — что измерено, с маленькой буквы (до 70 символов, без цифр).
+   - "compare": сравнение «было → стало» одного показателя за два периода, ровно 2 пункта: items[].value — число, items[].text — подпись с периодом («в 2024 году», «в 2025 году»). Первый пункт — раньше, второй — позже.
+   - "timeline": шкала времени, 3–5 событий по порядку: items[].value — дата, год или период (до 14 символов), items[].text — событие (до 60 символов).
+   - "process": схема этапов или алгоритм со стрелками, 3–4 шага по порядку: items[].value — название шага (1–2 слова), items[].text — пояснение (до 70 символов).
+   - "cards": 3–6 смысловых блоков сеткой (направления, задачи, меры): items[].value — заголовок блока (1–4 слова), items[].text — пояснение (до 90 символов).
+   - "focus": одна главная цифра и пояснения к ней: первый пункт — items[0].value — цифра, items[0].text — подпись к ней (до 60 символов); следующие 2–4 пункта — items[].text (до 90 символов), их value — пустая строка.
+Разнообразие: не меньше половины содержательных слайдов — визуальные; не ставь подряд два слайда одного вида; "bullets" — не больше трети слайдов.
 Заголовки — до 60 символов, без точки в конце. subtitle заполняй только для "section", иначе пустая строка.
 Поле id слайда: для существующих слайдов верни их id без изменений, для новых — пустая строка.
 В notes — 1–2 предложения подсказки докладчику. В поле title верхнего уровня — название презентации до 80 символов.
@@ -63,7 +100,7 @@ GROUNDED_RULES = """Правила работы с источником:
 1. Используй только сведения из источника. Ничего не придумывай: ни фактов, ни выводов, которых нет в тексте.
 2. Числа, проценты, даты и годы в источнике размечены так: «78,4⟦F-12⟧». Метка относится к числу прямо перед ней вместе с единицей («96,1 %⟦F-3⟧» — это «96,1 %»).
    Любое число на слайде пиши ТОЛЬКО ссылкой вида {F-12}: в заголовках, тексте, цифрах kpi и заметках. Сам цифры не пиши, не округляй и не пересчитывай.
-   Если нужного числа нет в источнике — пиши без числа. В kpi items[].value — ровно одна ссылка {F-n}.
+   Если нужного числа нет в источнике — пиши без числа. В items[].value у "kpi", "chart", "progress", "compare" и у первого пункта "focus" — ровно одна ссылка {F-n} и ничего больше.
 3. Подпись к цифре описывает ровно то, что этим числом измерено в источнике: не объединяй разные показатели под одной цифрой.
 4. Метки персональных данных вида [ФИО_1] копируй как есть. Контакты ([ТЕЛЕФОН_n], [EMAIL_n] и т. п.) на слайды не выноси.
 5. Стиль официально-деловой, только русский язык. На слайде — тезисы, а не полный текст.
@@ -74,7 +111,7 @@ TOPIC_RULES = """Правила для презентации по теме бе
 2. Цифры и даты пиши обычным текстом и только те, в которых уверен; лучше меньше цифр, но точных.
 3. Стиль — понятный, деловой, только русский язык. На слайде — тезисы, а не сплошной текст.
 4. Структура: от общего к частному, разделы в логичном порядке, последний слайд — "bullets" с заголовком «Выводы» или «Итоги».
-5. Используй разные типы слайдов: "section" для крупных частей, "kpi" — где есть яркие цифры, "statement" — для одной главной мысли."""
+5. Используй разные типы слайдов: "section" для крупных частей, визуальные виды — для цифр, этапов и дат, "statement" — для одной главной мысли."""
 
 SYSTEM_GENERATE = {
     "grounded": f"Ты готовишь презентацию для Министерства образования Свердловской области по материалам доклада.\n\n{GROUNDED_RULES}\n\n{KINDS_RULES}",
@@ -156,6 +193,57 @@ def norm(raw: str) -> str:
     return re.sub(r"[\s  ]", "", raw).lower()
 
 
+def _plain(segs: list[Segment]) -> str:
+    return "".join(s.text for s in segs).strip()
+
+
+def _merge(item: Item) -> Item:
+    """Пункт для текстового слайда: значение переносится в начало текста, а не теряется."""
+    if not _plain(item.value):
+        return Item(id=item.id, text=item.text)
+    if not _plain(item.text):
+        return Item(id=item.id, text=item.value)
+    return Item(id=item.id, text=[*item.value, Segment(text=" — "), *item.text])
+
+
+def _items(kind: str, raw_items: list[dict[str, Any]], ch: Checker, where: str) -> list[Item]:
+    """Пункты слайда по правилам вида; пункты с ошибками пропускаются (ошибки — в ch.errors)."""
+    spec = SPECS[kind]
+    items: list[Item] = []
+    for k, it in enumerate(raw_items, 1):
+        text = ch.segments(it.get("text", ""), f"{where}, пункт {k}")
+        value = ch.segments(it.get("value", ""), f"{where}, значение {k}")
+        if text is None or value is None:
+            continue
+        rule = spec.value
+        if rule == "focus":
+            rule = "number" if k == 1 else "none"
+        if rule == "none":
+            item = _merge(Item(value=value, text=text))
+            if _plain(item.text):
+                items.append(item)
+            continue
+        if rule == "label":
+            if _plain(text) or _plain(value):
+                items.append(Item(value=value, text=text))
+            continue
+        if not _plain(value):
+            ch.errors.append(f"{where}, пункт {k}: нужно значение в value")
+            continue
+        if rule == "number":
+            if not spec.numbers_in_text and any(s.fact for s in text):
+                ch.errors.append(f"{where}, подпись {k}: в подписи к цифре не должно быть чисел — число уже в value")
+                continue
+            if ch.mode == "grounded" and not any(s.fact for s in value):
+                ch.errors.append(f"{where}, цифра {k}: в value нужна ровно одна ссылка вида {{F-n}}")
+                continue
+            if kind in ("chart", "progress") and parse_value(_plain(value)) is None:
+                ch.errors.append(f"{where}, цифра {k}: для диаграммы нужно число, а не дата")
+                continue
+        items.append(Item(value=value, text=text))
+    return items[: spec.max_items]
+
+
 def _slides_from(data: dict[str, Any], ch: Checker, keep_ids: set[str]) -> tuple[str, list[Slide]]:
     title_segs = ch.segments(data.get("title", ""), "название") or []
     title = "".join(s.text for s in title_segs).strip() or "Презентация"
@@ -165,35 +253,14 @@ def _slides_from(data: dict[str, Any], ch: Checker, keep_ids: set[str]) -> tuple
         kind = raw.get("kind") if raw.get("kind") in CONTENT_KINDS else "bullets"
         t = ch.segments(raw.get("title", ""), f"{where}, заголовок") or [Segment(text="")]
         sub = (ch.segments(raw.get("subtitle", ""), f"{where}, подзаголовок") or []) if kind == "section" else []
-        items: list[Item] = []
-        if kind in ("bullets", "kpi"):
-            for k, it in enumerate(raw.get("items", []), 1):
-                text = ch.segments(it.get("text", ""), f"{where}, пункт {k}")
-                if kind == "kpi":
-                    value = ch.segments(it.get("value", ""), f"{where}, цифра {k}")
-                    if value is None or text is None or not "".join(s.text for s in value).strip():
-                        continue
-                    if any(s.fact for s in text):
-                        ch.errors.append(f"{where}, подпись {k}: в подписи к цифре не должно быть чисел — число уже в value")
-                        continue
-                    if ch.mode == "grounded" and not any(s.fact for s in value):
-                        ch.errors.append(f"{where}, цифра {k}: в value нужна ровно одна ссылка вида {{F-n}}")
-                        continue
-                    items.append(Item(value=value, text=text))
-                elif text is not None:
-                    # Модель иногда кладёт число пункта в value: переносим его в начало текста, а не теряем.
-                    value = ch.segments(it.get("value", ""), f"{where}, пункт {k}") or []
-                    if "".join(s.text for s in value).strip():
-                        text = [*value, Segment(text=" — "), *text] if text else value
-                    if text:
-                        items.append(Item(text=text))
-        if kind == "bullets":
-            items = items[:6]
-        if kind == "kpi":
-            items = items[:4]
-            if len(items) < 2:  # без цифр kpi превращается в обычный список
-                kind = "bullets"
-                items = [Item(text=[*i.value, Segment(text=" — "), *i.text]) for i in items]
+        items = _items(kind, raw.get("items", []) or [], ch, where) if SPECS[kind].max_items else []
+        if len(items) < SPECS[kind].min_items:
+            # Данных на визуальный вид не хватило: показываем то, что есть, обычным списком.
+            items = [_merge(i) for i in items]
+            kind = "bullets"
+        if kind == "focus" and not _plain(items[0].value):
+            items = [_merge(i) for i in items]
+            kind = "bullets"
         notes = ch.segments(raw.get("notes", ""), f"{where}, заметки")
         slide = Slide(kind=kind, title=t, subtitle=sub, items=items, notes="".join(s.text for s in notes or []))
         if raw.get("id") in keep_ids:
