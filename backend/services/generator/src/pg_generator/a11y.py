@@ -14,7 +14,7 @@ import colorsys
 import contextlib
 import io
 import math
-import subprocess
+import os
 import sys
 import tempfile
 from collections import Counter
@@ -354,10 +354,12 @@ def _worst(color: RGB, pixels: list[RGB]) -> tuple[RGB, float]:
 
 # PowerPoint сохраняет PDF через COM; 32 — ppSaveAsPDF.
 _PPT_PDF = (
+    "$ErrorActionPreference = 'Stop'; "
     "$pp = New-Object -ComObject PowerPoint.Application; "
-    "$p = $pp.Presentations.Open($args[0], $true, $false, $false); "
-    "$p.SaveAs($args[1], 32); $p.Close(); $pp.Quit()"
+    "$p = $pp.Presentations.Open($env:PG_PPTX, $true, $false, $false); "
+    "$p.SaveAs($env:PG_PDF, 32); $p.Close(); $pp.Quit()"
 )
+_PPT_TIMEOUT_S = 300
 
 
 def _has_powerpoint() -> bool:
@@ -384,18 +386,24 @@ async def _to_pdf(data: bytes) -> bytes:
     with tempfile.TemporaryDirectory(prefix="pg-a11y-") as tmp:
         src, out = Path(tmp) / "deck.pptx", Path(tmp) / "deck.pdf"
         src.write_bytes(data)
-        await asyncio.to_thread(
-            subprocess.run,
-            # Пути из tempfile, без кавычек внутри.
-            [
-                "powershell",
-                "-NoProfile",
-                "-Command",
-                f"& {{{_PPT_PDF}}} '{src}' '{out}'",
-            ],
-            check=True,
-            timeout=300,
+        # Пути — через окружение, а не в текст команды: PowerShell их не разбирает.
+        proc = await asyncio.create_subprocess_exec(
+            "powershell",
+            "-NoProfile",
+            "-Command",
+            _PPT_PDF,
+            env={**os.environ, "PG_PPTX": str(src), "PG_PDF": str(out)},
         )
+        try:
+            async with asyncio.timeout(_PPT_TIMEOUT_S):
+                await proc.wait()
+        except TimeoutError:
+            proc.kill()
+            await proc.wait()
+            raise
+        if proc.returncode != 0:
+            msg = f"PowerPoint завершился с кодом {proc.returncode}"
+            raise RuntimeError(msg)
         return out.read_bytes()
 
 
