@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react'
-import type { Item, Segment, Slide } from '../api/types'
+import type { Item, Slide } from '../api/types'
 import { chartHorizontal, parseNumber, plain } from '../lib/ops'
 import { comparisonStyle } from '../lib/slideTypography'
 import { ItemTools } from './ItemTools'
-import { field, plainLen, type Actions, type KindProps } from './slideParts'
+import { Table } from './SlideTable'
+import { Blocks, Checklist, Chevrons, Insights, Line, Quote } from './slideVisualsMore'
+import { field, itemFields, plainLen, type KindProps } from './slideParts'
 
 // Виды слайдов, которые рисуются в области содержимого: диаграмма, доли, было → стало, шкала, этапы,
 // блоки, главная цифра и текст в колонках.
@@ -25,23 +27,6 @@ function share(it: Item, top: number) {
 
 /** CSS-переменные раскладки (число колонок, высота столбца). */
 const cssVars = (vars: Record<string, number>) => vars as React.CSSProperties
-
-/** Поля пункта визуального вида: значение (цифра, дата, заголовок блока) и текст (подпись, описание). */
-function itemFields(editing: boolean, actions: Actions) {
-  const value = (it: Item, i: number, label: string, placeholder: string, className: string) =>
-    field(editing, it.value, (v) => { actions.setItem(i, { value: v }) }, `${label} ${i + 1}`, placeholder, className, { tag: 'b' })
-  const caption = (it: Item, i: number, label: string, placeholder: string, className: string, enter = false) =>
-    field(editing, it.text, (v) => { actions.setItem(i, { text: v }) }, `${label} ${i + 1}`, placeholder, className, {
-      // Пункт целиком удаляем, только если пусто и значение: иначе Backspace в пустой подписи стёр бы и цифру.
-      onBackspaceEmpty: () => {
-        if (!plainLen(it.value)) {
-          actions.removeItem(i)
-        }
-      },
-      ...(enter ? { onEnter: (segs: Segment[]) => { actions.addItemAfter(i, segs) } } : {}),
-    })
-  return { value, caption }
-}
 
 function Chart({ slide, editing, actions }: KindProps) {
   const { value, caption } = itemFields(editing, actions)
@@ -244,6 +229,13 @@ const VISUALS: Partial<Record<Slide['kind'], (p: KindProps) => ReactNode>> = {
   cards: Cards,
   focus: Focus,
   columns: Columns,
+  table: Table,
+  line: Line,
+  checklist: Checklist,
+  chevrons: Chevrons,
+  blocks: Blocks,
+  insights: Insights,
+  quote: Quote,
 }
 
 

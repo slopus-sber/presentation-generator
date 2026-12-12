@@ -118,6 +118,50 @@ function steps(heads: string[]) {
   return { head, 'head-height': headHeight, body: MIN_PT }
 }
 
+/** Кегль таблицы, как в render_pptx._table: с 22 pt, пока строки не поместятся по высоте. */
+function table(slide: Slide) {
+  const rows = slide.items.map((it) => [slideText(it.value), ...(it.cells ?? []).map((c) => slideText(c))])
+  const cols = Math.max(1, ...rows.map((r) => r.length))
+  const longest = Array.from({ length: cols }, (_, c) => Math.max(0, ...rows.map((r) => lengthOf(r[c] ?? ''))))
+  const share = cols === 1 ? 1 : Math.max(0.22, Math.min(0.4, (longest[0] ?? 0) / Math.max(1, longest.reduce((a, b) => a + b, 0))))
+  const widths = [WIDTH * share, ...Array.from({ length: cols - 1 }, () => (WIDTH * (1 - share)) / (cols - 1))].map((w) => w - cm(0.6))
+  const rowHeight = (row: string[], size: number) =>
+    Math.max(cm(1.25), Math.max(...row.map((t, c) => lines(t || ' ', widths[c] ?? WIDTH, size) * size * LINE)) + cm(0.4))
+  let size = 22
+  while (size > MIN_PT && rows.reduce((h, r) => h + rowHeight(r, size), 0) > HEIGHT) {
+    size--
+  }
+  const row = Math.max(cm(1.25), Math.min(cm(1.7), HEIGHT / Math.max(1, rows.length)))
+  return { body: size, 'first-col': share * WIDTH, row }
+}
+
+/** Кегли видов из слайдов-образцов шаблона (render_pptx._table, _marked_rows, _blocks, _quote). */
+function templateSizes(slide: Slide, heads: string[], texts: string[]): Record<string, number> {
+  const n = heads.length
+  const kind = slide.kind
+  if (kind === 'table') {
+    return table(slide)
+  }
+  if (kind === 'checklist' || kind === 'chevrons') {
+    const row = Math.min(cm(3.2), HEIGHT / n)
+    const width = WIDTH - cm(2)
+    return { head: fit(heads, width, row * 0.45, 24), body: fit(texts, width, row * 0.5, 20) }
+  }
+  if (kind === 'blocks') {
+    const values = heads.filter(Boolean)
+    return { head: fit(values, WIDTH * 0.38 - cm(1.2), (HEIGHT / Math.max(1, values.length)) * 0.5, 40, 24), body: 20, point: 24 }
+  }
+  if (kind === 'quote') {
+    return {
+      head: fit(texts.slice(0, 1).map((t) => `«${t}»`), cm(27.5), cm(9), 36, 24),
+      body: 20,
+      title: fit([slideText(slide.title)], cm(26.1), cm(3), 32, 24, 1),
+    }
+  }
+  // график и диаграмма с выводами: подписи значений и осей — 18–20 pt, как в _line и _bar_chart
+  return { head: kind === 'insights' ? 20 : MIN_PT, body: MIN_PT, point: 20 }
+}
+
 function sizes(slide: Slide): Record<string, number> {
   const heads = slide.items.map((it) => slideText(it.value))
   const texts = slide.items.map((it) => slideText(it.text))
@@ -145,6 +189,13 @@ function sizes(slide: Slide): Record<string, number> {
       body: fit(texts.slice(0, 1), cm(9.5), HEIGHT * 0.45 - cm(1), 22),
       point: fit(texts.slice(1, 5), WIDTH - cm(13.6), HEIGHT / Math.max(1, Math.min(n - 1, 4)) - cm(0.3), 22),
     }
+    case 'table':
+    case 'line':
+    case 'checklist':
+    case 'chevrons':
+    case 'blocks':
+    case 'insights':
+    case 'quote': return templateSizes(slide, heads, texts)
     case 'title':
     case 'closing':
     case 'section':
@@ -169,7 +220,7 @@ export function comparisonStyle(item: Item) {
 
 export function slideStyle(slide: Slide) {
   const values = sizes(slide)
-  if (!['title', 'closing', 'section', 'statement'].includes(slide.kind)) {
+  if (!['title', 'closing', 'section', 'statement', 'quote'].includes(slide.kind)) {
     values['title'] = fit([slideText(slide.title)], 738.619 - cm(0.5), 104.375 - cm(0.26), 44, 24, 1)
   }
   return variables(values)

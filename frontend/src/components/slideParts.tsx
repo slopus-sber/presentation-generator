@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Item, Segment, Slide } from '../api/types'
-import { blankItem, KIND_ITEMS, plain } from '../lib/ops'
+import { blankItem, blankNote, isNote, KIND_ITEMS, MIXED_KINDS, plain } from '../lib/ops'
 import { slideText } from '../lib/slideTypography'
 import { EditableText } from './EditableText'
 
@@ -30,8 +30,24 @@ export function field(editing: boolean, segs: Segment[], set: (v: Segment[]) => 
   )
 }
 
+/** Новый пункт слайда: у строки таблицы столько пустых ячеек, сколько столбцов в шапке. */
+function blankFor(slide: Slide, after?: Item): Item {
+  const item = blankItem()
+  if (MIXED_KINDS.has(slide.kind) && after && isNote(after)) {
+    return blankNote()
+  }
+  if (slide.kind !== 'table') {
+    return item
+  }
+  return { ...item, cells: (slide.items[0]?.cells ?? [[]]).map(() => []) }
+}
+
 /** Правка пунктов и карточек: Enter добавляет следующий, Backspace в пустом удаляет. */
 export function itemActions(slide: Slide, edit: EditProps | undefined) {
+  // Все пункты разом: столбцы таблицы меняют каждую строку
+  const setItems = (items: Item[]) => {
+    edit?.onChange({ ...slide, items })
+  }
   const setItem = (i: number, patch: Partial<Item>) => {
     edit?.onChange({ ...slide, items: slide.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) })
   }
@@ -44,7 +60,7 @@ export function itemActions(slide: Slide, edit: EditProps | undefined) {
       edit.onChange({ ...slide, items })
       return
     }
-    const item = blankItem()
+    const item = blankFor(slide, slide.items[i])
     items.splice(i + 1, 0, item)
     edit.onChange({ ...slide, items })
     focusItem(item.id)
@@ -54,7 +70,7 @@ export function itemActions(slide: Slide, edit: EditProps | undefined) {
     if (!edit || slide.items.length >= (KIND_ITEMS[slide.kind]?.max ?? 1)) {
       return
     }
-    const item = blankItem()
+    const item = blankFor(slide, slide.items[i])
     edit.onChange({ ...slide, items: slide.items.toSpliced(i + 1, 0, item) })
     focusItem(item.id)
   }
@@ -68,7 +84,24 @@ export function itemActions(slide: Slide, edit: EditProps | undefined) {
       focusItem(prev.id)
     }
   }
-  return { setItem, addItemAfter, insertAfter, removeItem }
+  return { setItem, setItems, addItemAfter, insertAfter, removeItem }
+}
+
+/** Поля пункта визуального вида: значение (цифра, дата, заголовок блока) и текст (подпись, описание). */
+export function itemFields(editing: boolean, actions: Actions) {
+  const value = (it: Item, i: number, label: string, placeholder: string, className: string) =>
+    field(editing, it.value, (v) => { actions.setItem(i, { value: v }) }, `${label} ${i + 1}`, placeholder, className, { tag: 'b' })
+  const caption = (it: Item, i: number, label: string, placeholder: string, className: string, enter = false) =>
+    field(editing, it.text, (v) => { actions.setItem(i, { text: v }) }, `${label} ${i + 1}`, placeholder, className, {
+      // Пункт целиком удаляем, только если пусто и значение: иначе Backspace в пустой подписи стёр бы и цифру.
+      onBackspaceEmpty: () => {
+        if (!plainLen(it.value)) {
+          actions.removeItem(i)
+        }
+      },
+      ...(enter ? { onEnter: (segs: Segment[]) => { actions.addItemAfter(i, segs) } } : {}),
+    })
+  return { value, caption }
 }
 
 export type Actions = ReturnType<typeof itemActions>

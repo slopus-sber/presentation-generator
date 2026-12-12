@@ -131,7 +131,7 @@ export function SlideView({ slide, n, edit }: { slide: Slide; n?: number; edit?:
   const dark = slide.kind === 'statement'
   const full = slide.kind === 'title' || slide.kind === 'closing' || slide.kind === 'section'
   // Логотип макета: полный — на титуле и разделе, знак — на контентных, белый знак — на заливке
-  const logo = dark ? '/brand/sign-white.png' : full ? '/brand/logo-color.svg' : '/brand/sign-color.png'
+  const logo = dark || slide.kind === 'quote' ? '/brand/sign-white.png' : full ? '/brand/logo-color.svg' : '/brand/sign-color.png'
   const { frame, canvas } = useCanvas()
   const actions = itemActions(slide, edit)
   const editing = edit !== undefined

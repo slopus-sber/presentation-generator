@@ -1258,6 +1258,66 @@ textarea {
     var(--white);
 }
 
+.kind-ico.k-table {
+  background:
+    linear-gradient(#006ca2, #006ca2) 0 0 / 100% 4px no-repeat,
+    repeating-linear-gradient(180deg, transparent 0 3px, var(--line) 3px 4px) 0 4px / 100% 100% no-repeat,
+    linear-gradient(90deg, transparent 0 40%, var(--line) 40% calc(40% + 1px), transparent 0) 0 0 / 100% 100% no-repeat,
+    var(--white);
+}
+
+.kind-ico.k-line {
+  background:
+    linear-gradient(160deg, transparent 0 46%, var(--teal) 46% 56%, transparent 56%) 0 6px / 15px 10px no-repeat,
+    linear-gradient(20deg, transparent 0 46%, var(--teal) 46% 56%, transparent 56%) 0 2px / 100% 10px no-repeat,
+    var(--white);
+}
+
+.kind-ico.k-checklist {
+  background:
+    linear-gradient(var(--teal), var(--teal)) 3px 3px / 4px 4px no-repeat,
+    linear-gradient(var(--teal), var(--teal)) 3px 10px / 4px 4px no-repeat,
+    linear-gradient(var(--line), var(--line)) 10px 4px / 15px 2px no-repeat,
+    linear-gradient(var(--line), var(--line)) 10px 11px / 15px 2px no-repeat,
+    var(--white);
+}
+
+.kind-ico.k-chevrons {
+  background:
+    conic-gradient(from -135deg at 70% 50%, var(--blue) 0 90deg, transparent 0) 2px 2px / 6px 5px no-repeat,
+    conic-gradient(from -135deg at 70% 50%, #006ca2 0 90deg, transparent 0) 2px 9px / 6px 5px no-repeat,
+    linear-gradient(var(--line), var(--line)) 10px 4px / 15px 2px no-repeat,
+    linear-gradient(var(--line), var(--line)) 10px 11px / 15px 2px no-repeat,
+    var(--white);
+}
+
+.kind-ico.k-blocks {
+  background:
+    linear-gradient(var(--light), var(--light)) 2px 2px / 9px 5px no-repeat,
+    linear-gradient(var(--light), var(--light)) 2px 9px / 9px 5px no-repeat,
+    repeating-linear-gradient(180deg, transparent 0 3px, var(--line) 3px 4px) 14px 2px / 12px 12px no-repeat,
+    var(--white);
+}
+
+.kind-ico.k-insights {
+  background:
+    linear-gradient(0deg, var(--blue) 0 50%, transparent 50%) 3px 100% / 4px 100% no-repeat,
+    linear-gradient(0deg, var(--blue) 0 80%, transparent 80%) 9px 100% / 4px 100% no-repeat,
+    linear-gradient(var(--teal), var(--teal)) 17px 4px / 3px 3px no-repeat,
+    linear-gradient(var(--teal), var(--teal)) 17px 10px / 3px 3px no-repeat,
+    linear-gradient(var(--line), var(--line)) 22px 5px / 5px 1.5px no-repeat,
+    linear-gradient(var(--line), var(--line)) 22px 11px / 5px 1.5px no-repeat,
+    var(--white);
+}
+
+.kind-ico.k-quote {
+  background:
+    linear-gradient(var(--white), var(--white)) 4px 5px / 8px 1.5px no-repeat,
+    repeating-linear-gradient(180deg, transparent 0 2px, rgb(255 255 255 / 70%) 2px 3.5px) 4px 8px / 20px 6px no-repeat,
+    var(--blue);
+  border-color: var(--blue);
+}
+
 .menu.kinds {
   min-width: 250px;
   gap: 4px;

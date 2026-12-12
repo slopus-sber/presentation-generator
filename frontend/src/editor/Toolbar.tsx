@@ -3,12 +3,12 @@ import type { Slide, SlideKind, Transition } from '../api/types'
 import { KIND_LABEL } from '../lib/ops'
 import { useDismiss } from '../lib/useDismiss'
 
-const TEXT_KINDS: SlideKind[] = ['bullets', 'columns', 'statement', 'section']
-const VISUAL_KINDS: SlideKind[] = ['kpi', 'chart', 'pie', 'progress', 'compare', 'focus', 'timeline', 'process', 'cards']
-// Меню «+ Слайд»: текстовые виды и схемы
+// Меню «+ Слайд»: виды по назначению
 const KIND_GROUPS: [string, SlideKind[]][] = [
-  ['Текст', TEXT_KINDS],
-  ['Схемы и диаграммы', VISUAL_KINDS],
+  ['Текст', ['bullets', 'checklist', 'chevrons', 'columns', 'statement', 'quote', 'section']],
+  ['Цифры', ['kpi', 'blocks', 'focus', 'compare', 'progress', 'table']],
+  ['Диаграммы', ['chart', 'line', 'pie', 'insights']],
+  ['Схемы', ['timeline', 'process', 'cards']],
 ]
 const TRANSITIONS: [Transition, string][] = [
   ['none', 'Без эффекта'],

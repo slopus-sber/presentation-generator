@@ -1,7 +1,8 @@
 // Типы повторяют pg_core.models и ответы pg_api.
 
 export type Segment = { text: string; fact?: string | null }
-export type Item = { id: string; text: Segment[]; value: Segment[] }
+// cells — ячейки строки таблицы после первого столбца; у других видов их нет
+export type Item = { id: string; text: Segment[]; value: Segment[]; cells?: Segment[][] }
 export type SlideKind =
   | 'title'
   | 'section'
@@ -18,6 +19,13 @@ export type SlideKind =
   | 'cards'
   | 'focus'
   | 'columns'
+  | 'table'
+  | 'line'
+  | 'checklist'
+  | 'chevrons'
+  | 'blocks'
+  | 'insights'
+  | 'quote'
 export type Transition = 'none' | 'fade' | 'cover' | 'wipe'
 export type Slide = { id: string; kind: SlideKind; title: Segment[]; subtitle: Segment[]; items: Item[]; notes: string; transition?: Transition }
 export type Fact = { id: string; raw: string; value: number | null; ref: { source: string; block: number }; context: string }

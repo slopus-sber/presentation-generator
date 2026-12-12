@@ -109,6 +109,13 @@ export const KIND_LABEL: Record<SlideKind, string> = {
   cards: 'Смысловые блоки',
   focus: 'Главная цифра',
   columns: 'Текст в колонках',
+  table: 'Таблица',
+  line: 'График',
+  checklist: 'Пункты с галочками',
+  chevrons: 'Пункты со стрелками',
+  blocks: 'Цифры и пояснения',
+  insights: 'Диаграмма с выводами',
+  quote: 'Цитата',
 }
 
 /**
@@ -127,6 +134,14 @@ export const KIND_ITEMS: Partial<Record<SlideKind, { min: number; max: number; a
   cards: { min: 3, max: 6, add: 'Добавить блок' },
   focus: { min: 2, max: 5, add: 'Добавить пояснение' },
   columns: { min: 2, max: 3, add: 'Добавить колонку' },
+  // первый пункт таблицы — шапка, строк данных 2–7
+  table: { min: 3, max: 8, add: 'Добавить строку' },
+  line: { min: 3, max: 12, add: 'Добавить точку' },
+  checklist: { min: 2, max: 5, add: 'Добавить пункт' },
+  chevrons: { min: 2, max: 4, add: 'Добавить пункт' },
+  blocks: { min: 2, max: 7, add: 'Добавить блок' },
+  insights: { min: 3, max: 9, add: 'Добавить пункт' },
+  quote: { min: 1, max: 1, add: 'Добавить цитату' },
 }
 
 /** Новый пустой пункт: поля показывают подсказки, заглушек вроде «0» нет. */
@@ -148,7 +163,32 @@ export function parseNumber(raw: string): number | null {
 }
 
 // Сколько заполненных пунктов нужно, чтобы экспорт нарисовал вид, а не список (render_pptx.MIN_ITEMS).
-const EXPORT_MIN: Partial<Record<SlideKind, number>> = { chart: 2, pie: 2, progress: 1, compare: 2, timeline: 2, process: 2, cards: 1, focus: 1, kpi: 1, columns: 1 }
+const EXPORT_MIN: Partial<Record<SlideKind, number>> = { chart: 2, pie: 2, progress: 1, compare: 2, timeline: 2, process: 2, cards: 1, focus: 1, kpi: 1, columns: 1, table: 2, line: 2, checklist: 1, chevrons: 1, blocks: 1, insights: 2, quote: 1 }
+
+/** Виды, где пункты с цифрой рисуются, а пункты без цифры — пояснения рядом (render_pptx.MIXED). */
+export const MIXED_KINDS: ReadonlySet<SlideKind> = new Set(['blocks', 'insights'])
+
+/**
+ * Пояснение на слайде «цифры и пояснения» или «диаграмма с выводами»: пункт без цифры с подписью.
+ * Новое пустое пояснение отличается от пустой цифры тем, что у него есть пустой фрагмент текста.
+ */
+export const isNote = (i: Item) => !plain(i.value).trim() && i.text.length > 0
+
+/** Новый пустой пункт-пояснение (см. isNote). */
+export const blankNote = (): Item => ({ ...blankItem(), text: [{ text: '' }] })
+
+/** Номера пунктов-цифр и пунктов-пояснений в порядке слайда. */
+export function splitMixed(items: Item[]) {
+  const numbers: number[] = []
+  const notes: number[] = []
+  items.forEach((it, i) => {
+    ;(isNote(it) ? notes : numbers).push(i)
+  })
+  return { numbers, notes }
+}
+
+/** Есть ли в пункте хоть какой-то текст, включая ячейки таблицы. */
+const filled = (i: Item) => [i.value, i.text, ...(i.cells ?? [])].some((p) => plain(p).trim())
 
 /** Почему слайд в PPTX выйдет обычным списком (как решает render_pptx._visual_ok); null — выйдет как в редакторе. */
 export function exportFallback(slide: Slide): string | null {
@@ -156,17 +196,26 @@ export function exportFallback(slide: Slide): string | null {
   if (min === undefined) {
     return null
   }
-  const items = slide.items.filter((i) => plain(i.value).trim() || plain(i.text).trim())
+  let items = slide.items.filter(filled)
+  if (MIXED_KINDS.has(slide.kind)) {
+    items = items.filter((i) => plain(i.value).trim())
+  }
+  if (slide.kind === 'quote') {
+    items = items.filter((i) => plain(i.text).trim())
+  }
   if (items.length < min) {
     return 'В скачанной презентации этот слайд станет обычным списком: заполните больше пунктов.'
   }
-  if (slide.kind === 'chart' || slide.kind === 'pie' || slide.kind === 'progress') {
+  if (slide.kind === 'table') {
+    return (items[0]?.cells ?? []).some((c) => plain(c).trim()) ? null : 'В скачанной презентации этот слайд станет обычным списком: впишите названия столбцов в шапку таблицы.'
+  }
+  if (slide.kind === 'chart' || slide.kind === 'pie' || slide.kind === 'progress' || slide.kind === 'line' || slide.kind === 'insights') {
     const bad = items.find((i) => parseNumber(plain(i.value).trim()) === null)
     if (bad) {
       return `В скачанной презентации этот слайд станет обычным списком: значение «${plain(bad.value).trim() || 'пусто'}» — не число. Начните значение с цифры.`
     }
   }
-  if (slide.kind === 'chart' && new Set(items.map((i) => unitKey(plain(i.value)))).size > 1) {
+  if ((slide.kind === 'chart' || slide.kind === 'line' || slide.kind === 'insights') && new Set(items.map((i) => unitKey(plain(i.value)))).size > 1) {
     return 'В скачанной презентации этот слайд станет обычным списком: у столбцов разные единицы измерения. Приведите значения к одной единице.'
   }
   if (slide.kind === 'pie' && new Set(items.map((i) => unitKey(plain(i.value)))).size > 1) {
@@ -208,6 +257,13 @@ export function chartHorizontal(items: Item[]) {
 export function blankSlide(kind: SlideKind): Slide {
   // Пустые поля показывают подсказки и не попадают в файл: заглушек вроде «0» на слайде нет
   const spec = KIND_ITEMS[kind]
-  const count = spec ? Math.max(spec.min, 2) : 0
-  return { id: newId(), kind, title: [], subtitle: [], items: Array.from({ length: count }, () => blankItem()), notes: '' }
+  const count = spec ? Math.max(spec.min, kind === 'quote' ? 1 : 2) : 0
+  const items = Array.from({ length: count }, () => blankItem())
+  // У таблицы сразу два столбца после первого: шапка и строки с пустыми ячейками
+  let shaped = kind === 'table' ? items.map((it) => ({ ...it, cells: [[], []] })) : items
+  if (MIXED_KINDS.has(kind)) {
+    // последний пункт — пояснение, остальные — цифры
+    shaped = [...items.slice(0, -1), blankNote()]
+  }
+  return { id: newId(), kind, title: [], subtitle: [], items: shaped, notes: '' }
 }
