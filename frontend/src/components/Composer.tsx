@@ -134,7 +134,7 @@ export function Composer({ value, onChange, onSubmit, busy, error }: Props) {
           </button>
         )}
         <button className="btn primary send" type="submit" disabled={busy}>
-          {busy ? 'Создаём…' : 'Создать презентацию'}
+          {busy ? 'Создаём…' : 'Создать'}
         </button>
       </div>
       {(fileError || error || emptyHint) && (
