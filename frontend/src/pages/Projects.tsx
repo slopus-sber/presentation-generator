@@ -63,8 +63,7 @@ function EmptyList({ text }: { text: string }) {
       <h2>{text}</h2>
       <p>Напишите тему или прикрепите доклад — первые слайды будут готовы через пару минут.</p>
       <Link to="/" className="btn primary">
-        <span className="ico plus" aria-hidden="true" />
-        Создать презентацию
+        <span className="ico plus" aria-hidden="true" /> Создать презентацию
       </Link>
     </div>
   )
@@ -128,8 +127,7 @@ function ProjectsPage() {
             <p className="hint">Нажмите на карточку, чтобы открыть презентацию и продолжить работу.</p>
           </div>
           <Link to="/" className="btn primary">
-            <span className="ico plus" aria-hidden="true" />
-            Новая презентация
+            <span className="ico plus" aria-hidden="true" /> Новая презентация
           </Link>
         </div>
         {moved > 0 && <p className="note-box">Презентации, созданные без входа, теперь в вашем аккаунте: {moved}.</p>}
