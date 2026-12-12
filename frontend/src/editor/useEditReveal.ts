@@ -18,92 +18,110 @@ type AiChange = { at: number; before: Deck } | null
 
 const presenting = () => document.querySelector('dialog.slideshow[open]') !== null
 
-function useBudget(plan: EditStep[] | null, onEnd: () => void) {
+/** Показ правки сейчас уместен: анимации не отключены, вкладка видна, не идёт слайд-шоу. */
+const canReveal = () => !reducedMotion() && !document.hidden && !presenting()
+
+/** Непустой список или undefined: пустой план показывать нечего. */
+function nonEmpty<T>(list: T[]): T[] | undefined {
+  if (list.length === 0) {
+    return undefined
+  }
+  return list
+}
+
+const noCleanup = () => {
+  // Показа нет: таймер не заведён, убирать нечего.
+}
+
+function useBudget(plan: EditStep[] | undefined, onEnd: () => void) {
   // Бюджет помнит, к какому показу он относится: новый показ начинается с нуля.
-  const [budget, setBudget] = useState<{ plan: EditStep[] | null; value: number }>({ plan: null, value: 0 })
-  const endRef = useRef(onEnd)
+  const [budget, setBudget] = useState<{ plan: EditStep[] | undefined; value: number }>({ plan: undefined, value: 0 })
+  const endReference = useRef(onEnd)
   useLayoutEffect(() => {
-    endRef.current = onEnd
+    endReference.current = onEnd
   })
   useEffect(() => {
-    if (plan === null) {
-      return () => null
+    if (plan === undefined) {
+      return noCleanup
     }
     const total = planCost(plan)
     const speed = Math.max(BASE_CPS, total / TARGET_SECONDS)
     let value = 0
     let last = performance.now()
     // Таймер, а не requestAnimationFrame: в фоновой вкладке rAF не тикает.
-    const timer = window.setInterval(() => {
+    const timer = globalThis.setInterval(() => {
       const now = performance.now()
       const dt = Math.min(MAX_STEP_SECONDS, (now - last) / 1000)
       last = now
+      value += speed * dt
       // Вкладку скрыли — показ никто не видит: заканчиваем.
-      value = document.hidden ? total : value + speed * dt
-      if (value >= total) {
-        endRef.current()
+      if (document.hidden || value >= total) {
+        endReference.current()
         return
       }
       setBudget({ plan, value: Math.floor(value) })
     }, FRAME_MS)
     return () => {
-      window.clearInterval(timer)
+      globalThis.clearInterval(timer)
     }
   }, [plan])
-  return budget.plan === plan ? budget.value : 0
+  if (budget.plan !== plan) {
+    return 0
+  }
+  return budget.value
 }
 
 export function useEditReveal(aiChange: AiChange, deck: Deck | null) {
-  const [plan, setPlan] = useState<EditStep[] | null>(null)
-  const shownDeck = useRef<Deck | null>(null)
-  const deckRef = useRef(deck)
+  const [plan, setPlan] = useState<EditStep[] | undefined>()
+  const shownDeck = useRef<Deck | null | undefined>(undefined)
+  const deckReference = useRef(deck)
   useLayoutEffect(() => {
-    deckRef.current = deck
+    deckReference.current = deck
   })
   const at = aiChange?.at
   const before = aiChange?.before
   useEffect(() => {
-    const after = deckRef.current
-    if (at === undefined || !before || !after || reducedMotion() || document.hidden || presenting()) {
+    const after = deckReference.current
+    if (at === undefined || !before || !after || !canReveal()) {
       return
     }
     const steps = planEdit(before, after)
     shownDeck.current = after
-    setPlan(steps.length > 0 ? steps : null)
+    setPlan(nonEmpty(steps))
   }, [at, before])
   // Документ поменялся ещё раз (отмена, ручная правка, соавтор) — показывать уже нечего.
   useEffect(() => {
     if (deck !== shownDeck.current) {
-      setPlan(null)
+      setPlan(undefined)
     }
   }, [deck])
   const skip = useCallback(() => {
-    setPlan(null)
+    setPlan(undefined)
   }, [])
   const budget = useBudget(plan, skip)
-  const frame: EditFrame | null = plan ? editFrame(plan, budget) : null
+  const frame: EditFrame | undefined = plan && editFrame(plan, budget)
   return { frame, skip }
 }
 
 export type EditReveal = ReturnType<typeof useEditReveal>
 
-type AgentState = { aiChange: AiChange; deck: Deck | null; run: RunInfo | null }
+interface AgentState { aiChange: AiChange; deck: Deck | null; run: RunInfo | null }
 
 /** Ассистент на сцене: думает над правкой или показывает её; редактор открывает показываемый слайд. */
-export function useAgentView({ aiChange, deck, run }: AgentState, slides: Slide[], setCurrent: (i: number) => void) {
+export function useAgentView({ aiChange, deck, run }: AgentState, slides: Slide[], setCurrent: (index: number) => void) {
   const { frame, skip } = useEditReveal(aiChange, deck)
   const slideId = frame?.slideId
   useEffect(() => {
-    const i = slideId === undefined ? -1 : slides.findIndex((s) => s.id === slideId)
-    if (i >= 0) {
-      setCurrent(i)
+    const index = slides.findIndex(s => s.id === slideId)
+    if (slideId !== undefined && index !== -1) {
+      setCurrent(index)
     }
   }, [slideId, slides, setCurrent])
-  const thinking = run?.kind === 'edit' && frame === null
+  const thinking = run?.kind === 'edit' && frame === undefined
   const select = useCallback(
-    (i: number) => {
+    (index: number) => {
       skip()
-      setCurrent(i)
+      setCurrent(index)
     },
     [skip, setCurrent],
   )

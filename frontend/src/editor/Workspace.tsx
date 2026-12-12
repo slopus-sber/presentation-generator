@@ -55,11 +55,11 @@ type Props = {
 }
 
 // select — выбор слайда пользователем: прекращает показ правки.
-type AgentView = { frame: { slideId: string; slide: Slide; typing: boolean } | null; thinking: boolean; skip: () => void; select: (i: number) => void }
+type AgentView = { frame: { slideId: string; slide: Slide; typing: boolean } | undefined; thinking: boolean; skip: () => void; select: (i: number) => void }
 
 // Что видно на сцене: слайд как есть или кадр показа правки, и курсор ассистента над ним.
 function stageView(slide: Slide | null, n: number, agent: AgentView) {
-  const frame = agent.frame !== null && slide !== null && agent.frame.slideId === slide.id ? agent.frame : null
+  const frame = agent.frame !== undefined && slide !== null && agent.frame.slideId === slide.id ? agent.frame : null
   if (frame) {
     return { shown: frame.slide, revealing: true, cursor: { label: `Правлю слайд ${String(n)}`, typing: frame.typing } }
   }
