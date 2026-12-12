@@ -119,7 +119,7 @@ export function Slideshow(props: Props) {
   return (
     <>
       <button type="button" className="btn ghost small" onClick={start} title="Показ с текущего слайда">
-        <span aria-hidden="true">▶</span> Показ
+        <span className="ico play" aria-hidden="true" /> Показ
       </button>
       <dialog className="slideshow" ref={dialog} onClose={stop} aria-label="Показ слайдов">
         <div ref={screen} className="show-screen">
