@@ -32,7 +32,7 @@ const msg = (id: string): ChatMessage => ({ id, role: 'user', text: 't', meta: {
 const report = (revision: number): CheckReport => ({ revision, has_report: true, entries: [] })
 const titleOp = (title: string): Op => ({ type: 'set_title', title })
 
-const apply = (actions: Action[], from: EditorState = initial) => actions.reduce(reducer, from)
+const apply = (actions: Action[], from: EditorState = initial) => actions.reduce((state, action) => reducer(state, action), from)
 const loaded = (over: Partial<Project> = {}) => apply([{ type: 'loaded', project: project(over) }])
 
 describe('loaded', () => {
@@ -108,9 +108,9 @@ describe('local, undo, redo', () => {
   })
 })
 
-describe('ack, dropPending, deck, reset', () => {
-  const pushed = () => apply([{ type: 'local', ops: [titleOp('Новое')], cid: 'c1', label: 'l', history: 'push' }], loaded())
+const pushed = () => apply([{ type: 'local', ops: [titleOp('Новое')], cid: 'c1', label: 'l', history: 'push' }], loaded())
 
+describe('ack, dropPending, deck, reset', () => {
   it('ack подтверждает правку и не уменьшает ревизию', () => {
     const s = reducer(pushed(), { type: 'ack', cid: 'c1', revision: 2 })
     expect(s.pending).toEqual([])
