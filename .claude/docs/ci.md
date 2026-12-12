@@ -1,14 +1,14 @@
 # CI: зеркало в GitHub и сборка Docker-образов
 
-Репозиторий живёт на GitVerse (`gitverse.ru/yakovlev05/presentation-generator-slopus`) — туда пушим и там ведём историю. Собирать образы в GitVerse CI неудобно: облачный раннер без docker.sock (только kaniko), без кэша, медленная сеть до внешних реестров и лимит на объём пакетов. Поэтому GitVerse только зеркалирует `master` в GitHub (`github.com/slopus-sber/presentation-generator`), а образы собирает GitHub Actions.
+Репозиторий живёт на GitVerse (`gitverse.ru/yakovlev05/presentation-generator-slopus`) — туда пушим и там ведём историю. Собирать образы в GitVerse CI неудобно: облачный раннер без docker.sock (только kaniko), без кэша, медленная сеть до внешних реестров и лимит на объём пакетов. Поэтому GitVerse только зеркалирует `master` в ветку `main` на GitHub (`github.com/slopus-sber/presentation-generator`, основная ветка там — `main`), а образы собирает GitHub Actions.
 
 ## Workflow
 
 | Файл | Где | Когда | Что делает |
 |---|---|---|---|
-| `.gitverse/workflows/mirror-github.yaml` | GitVerse | любой push в `master`, или вручную | `git push --force` текущего `master` в GitHub |
-| `.github/workflows/backend-image.yml` | GitHub | push в `master` с изменениями в `backend/**`, или вручную | образы `presentation-generator-api`, `presentation-generator-generator` |
-| `.github/workflows/frontend-image.yml` | GitHub | push в `master` с изменениями в `frontend/**`, или вручную | образ `presentation-generator-frontend` |
+| `.gitverse/workflows/mirror-github.yaml` | GitVerse | любой push в `master`, или вручную | `git push --force` текущего `master` в `main` на GitHub |
+| `.github/workflows/backend-image.yml` | GitHub | push в `main` с изменениями в `backend/**`, или вручную | образы `presentation-generator-api`, `presentation-generator-generator` |
+| `.github/workflows/frontend-image.yml` | GitHub | push в `main` с изменениями в `frontend/**`, или вручную | образ `presentation-generator-frontend` |
 
 Push из зеркала сделан персональным токеном, а не `GITHUB_TOKEN`, поэтому `on: push` в GitHub срабатывает как обычно.
 

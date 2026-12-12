@@ -1,4 +1,4 @@
-# Зеркалирование master в GitHub: там CI собирает Docker-образы (.github/workflows/).
+# Зеркалирование master из GitVerse в ветку main на GitHub: там CI собирает Docker-образы (.github/workflows/).
 # Нужен секрет репозитория MIRROR_TOKEN — fine-grained PAT GitHub
 # с правами Contents: write и Workflows: write на slopus-sber/presentation-generator.
 name: Mirror to GitHub
@@ -33,4 +33,4 @@ jobs:
           # Источник правды — GitVerse, поэтому зеркало перезаписываем.
           git push --force \
             "https://x-access-token:${token}@github.com/slopus-sber/presentation-generator.git" \
-            HEAD:refs/heads/master
+            HEAD:refs/heads/main
