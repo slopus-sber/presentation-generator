@@ -8,7 +8,8 @@
 |---|---|---|
 | Лендинг | `/` | Поле запроса в центре: тема одной фразой, текст доклада или файлы с пожеланиями; число слайдов, докладчик. `POST /api/projects` → переход в проект |
 | Проект | `/p/:id` | Пока нет документа — прогресс генерации (этапы) и чат. Потом — редактор |
-| Кабинет | `/projects` | Проекты владельца с обложками; удаление |
+| Кабинет | `/projects` | Проекты владельца с обложками; удаление; ниже — доступные по ссылке |
+| Ссылка-приглашение | `/s/:token` | Добавляет посетителя в участники и открывает проект (см. [sharing.md](sharing.md)) |
 | Вход | `/login` | Вход и регистрация; проекты гостя переходят в аккаунт |
 
 Редактор (`frontend/src/pages/ProjectPage.tsx`): шапка (название — поле ввода, статус сохранения, «Чат», «Скачать PPTX»), панель инструментов (`editor/Toolbar.tsx`), миниатюры (`editor/Thumbs.tsx`, перетаскивание и стрелки), слайд с правкой текста на месте (`components/SlideView.tsx`, `components/EditableText.tsx`), заметки докладчика, скрываемый чат (`editor/ChatPanel.tsx`, видимость в `localStorage`). Состояние — `editor/useEditor.ts`.
@@ -17,14 +18,14 @@
 
 ## Сервисы и данные
 
-- **api** (`backend/services/api`): FastAPI. Единственный, кто пишет в PostgreSQL. Таблицы: `users`, `principals` (гость или пользователь), `projects`, `sources`, `messages`, `runs`, `decks` (документ JSONB + ревизия), `deck_ops` (журнал правок, автор user/assistant), `exports`. Миграции Alembic применяются при старте (`pg_api.migrate`). Сессия — подписанная cookie `pg_sid` с id владельца; пароли — argon2.
+- **api** (`backend/services/api`): FastAPI. Единственный, кто пишет в PostgreSQL. Таблицы: `users`, `principals` (гость или пользователь), `projects`, `sources`, `messages`, `runs`, `decks` (документ JSONB + ревизия), `deck_ops` (журнал правок, автор user/assistant), `exports`, `project_members` (кто открыл проект по ссылке). Миграции Alembic применяются при старте (`pg_api.migrate`). Сессия — подписанная cookie `pg_sid` с id владельца; пароли — argon2.
 - **generator** (`backend/services/generator`): забирает задания из Redis `pg:jobs` (`GenerateJob`, `EditJob`, `ExportJob`), публикует прогресс (`RunEvent`) в канал проекта `pg:project:{id}`, итог (`JobResult`) кладёт в `pg:results`. Контекст проекта (обезличенный текст с метками фактов, реестр фактов, карта ПДн, зашифрованная Fernet-ключом из `PII_KEY`) хранит в S3: `projects/{id}/context.json`.
 - **core** (`backend/libs/core`): модель документа (`Deck`, `Slide`, `Item`, `Segment`, `Fact`), операции (`ops.apply_op`, зеркало на фронтенде — `src/lib/ops.ts`), контракты сообщений (`CONTRACT_VERSION`), ключи Redis, клиент S3 (`storage.Storage`).
 - **RustFS** (S3): исходные файлы `projects/{id}/sources/…`, контекст, экспорт `projects/{id}/exports/{run}.pptx`.
 
 ## Реальное время
 
-WebSocket `/api/ws/projects/{id}` (`pg_api/ws.py`), авторизация по cookie.
+WebSocket `/api/ws/projects/{id}` (`pg_api/ws.py`), авторизация по cookie: владелец или участник по ссылке. Роли, присутствие и смена доступа — в [sharing.md](sharing.md).
 
 - Клиент → `{"t":"ops","cid","base","ops":[…]}`; сервер применяет под блокировкой строки `decks`, отвечает `ack` с новой ревизией и рассылает `ops` всем подписчикам канала (клиент пропускает свои по `cid`). Ошибка → `reject` с актуальным документом.
 - Через тот же канал приходят `run` (прогресс), `message` (чат), `deck` (готовый документ), `export` (готовый PPTX).

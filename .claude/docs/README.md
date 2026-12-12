@@ -18,4 +18,5 @@
 - [legacy-artifacts.md](legacy-artifacts.md) — дефекты трёх ИИ-презентаций как требования + чек-лист валидатора.
 - [architecture.md](architecture.md) — общая архитектура, принятые решения и открытые вопросы.
 - [system.md](system.md) — как устроен сервис: страницы и сценарий, api / generator / core, данные, WebSocket, генерация и правки, ограничения.
+- [sharing.md](sharing.md) — совместный доступ по ссылке: режимы, роли, API, события WebSocket, ограничения.
 - [work-plan.md](work-plan.md) — план работ по полному сценарию «лендинг → генерация → редактор → PPTX».

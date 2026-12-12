@@ -23,6 +23,10 @@ export type Op =
   | { type: 'set_title'; title: string }
   | { type: 'replace_slides'; slides: Slide[]; facts?: Record<string, Fact> }
 
+// Совместный доступ: режим ссылки задаёт владелец, роль посетителя из него вытекает.
+export type AccessMode = 'private' | 'view' | 'edit'
+export type Role = 'owner' | 'editor' | 'viewer'
+
 export type ProjectBrief = {
   id: string
   title: string
@@ -31,7 +35,14 @@ export type ProjectBrief = {
   created_at: string
   updated_at: string
   cover?: Slide
+  role?: Role
+  access?: AccessMode
 }
+
+export type Sharing = { role: Role; access: AccessMode; share_token?: string | null }
+
+// Кто сейчас в редакторе (одна запись — одна вкладка)
+export type PresenceUser = { conn: string; principal: string; name: string; role: Role }
 
 export type ChatMessage = {
   id: string
@@ -50,7 +61,7 @@ export type RunInfo = {
   message: string
 }
 
-export type Project = ProjectBrief & {
+export type Project = ProjectBrief & Sharing & {
   deck: Deck | null
   revision: number
   messages: ChatMessage[]
@@ -64,7 +75,10 @@ export type User = { id: string; email: string; name: string }
 export type ServerEvent =
   | { t: 'ack'; cid: string; revision: number }
   | { t: 'reject'; cid?: string; error: string; revision?: number; deck?: Deck | null }
-  | { t: 'ops'; revision: number; ops: Op[]; author: 'user' | 'assistant'; cid?: string }
+  | { t: 'ops'; revision: number; ops: Op[]; author: 'user' | 'assistant'; cid?: string; by?: string }
+  | { t: 'hello'; conn: string; principal: string; role: Role }
+  | { t: 'presence'; users: PresenceUser[] }
+  | { t: 'access'; role: Role | null; access: AccessMode }
   | ({ t: 'run' } & RunInfo)
   | { t: 'message'; message: ChatMessage }
   | { t: 'deck'; revision: number; deck: Deck; project: ProjectBrief }

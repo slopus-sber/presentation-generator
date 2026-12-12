@@ -7,6 +7,7 @@ import { Auth } from './pages/Auth'
 import { Landing } from './pages/Landing'
 import { ProjectPage } from './pages/ProjectPage'
 import { Projects } from './pages/Projects'
+import { SharedLink } from './pages/SharedLink'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -15,6 +16,7 @@ createRoot(document.getElementById('root')!).render(
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/p/:id" element={<ProjectPage />} />
+          <Route path="/s/:token" element={<SharedLink />} />
           <Route path="/projects" element={<Projects />} />
           <Route path="/login" element={<Auth />} />
           <Route path="*" element={<Landing />} />

@@ -52,8 +52,19 @@ class Project(Base):
     title: Mapped[str] = mapped_column(String(300), default="Новая презентация")
     status: Mapped[str] = mapped_column(String(20), default="generating")  # generating | ready | error
     slide_count: Mapped[int] = mapped_column(Integer, default=0)
+    access: Mapped[str] = mapped_column(String(10), default="private")  # private | view | edit — доступ по ссылке
+    share_token: Mapped[str | None] = mapped_column(String(64), unique=True)  # секрет ссылки; новый токен отзывает старую
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())  # ставится в коде
+
+
+class ProjectMember(Base):
+    """Кто открыл проект по ссылке. Права берутся из текущего Project.access, а не хранятся здесь."""
+
+    __tablename__ = "project_members"
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    principal_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("principals.id", ondelete="CASCADE"), primary_key=True, index=True)
+    joined_at: Mapped[datetime] = _created()
 
 
 class Source(Base):

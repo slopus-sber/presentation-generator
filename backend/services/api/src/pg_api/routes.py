@@ -1,4 +1,4 @@
-"""HTTP API: сессия и аккаунты, проекты, сообщения чата, экспорт."""
+"""HTTP API: сессия и аккаунты, проекты, совместный доступ, сообщения чата, экспорт."""
 
 import re
 import uuid
@@ -15,8 +15,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import auth, bus, service
-from .db import DeckRow, Export, Message, Principal, Project, Run, Session, Source, User
+from . import access, auth, bus, service
+from .db import DeckRow, Export, Message, Principal, Project, ProjectMember, Run, Session, Source, User
 
 ALLOWED = {".docx", ".pdf", ".pptx", ".txt", ".md"}
 MAX_FILE_MB = 30
@@ -43,15 +43,31 @@ async def me(request: Request, response: Response, db: Db) -> Principal:
 Me = Annotated[Principal, Depends(me)]
 
 
-async def _own(db: AsyncSession, principal: Principal, project_id: str) -> Project:
+NOT_FOUND = "Презентация не найдена или доступ к ней закрыт"
+READ_ONLY = "У вас доступ только на просмотр — попросите владельца открыть доступ на редактирование"
+
+
+async def _open(db: AsyncSession, principal: Principal, project_id: str, need: access.Role) -> tuple[Project, access.Role]:
+    """Проект и роль посетителя. Нет доступа — 404 (не выдаём, что проект существует); мало прав — 403."""
     try:
         pid = uuid.UUID(project_id)
     except ValueError:
-        raise HTTPException(404, "Презентация не найдена") from None
+        raise HTTPException(404, NOT_FOUND) from None
     project = await db.get(Project, pid)
-    if project is None or project.owner_id != principal.id:
-        raise HTTPException(404, "Презентация не найдена")
-    return project
+    role = await access.resolve(db, project, principal.id) if project is not None else None
+    if project is None or role is None:
+        raise HTTPException(404, NOT_FOUND)
+    if not access.allows(role, need):
+        raise HTTPException(403, "Это может сделать только владелец презентации" if need == "owner" else READ_ONLY)
+    return project, role
+
+
+def _sharing_view(project: Project, role: access.Role) -> dict[str, Any]:
+    """Режим доступа; токен ссылки видит только владелец — участник не может переслать отозванную ссылку."""
+    view: dict[str, Any] = {"role": role, "access": project.access}
+    if role == "owner":
+        view["share_token"] = project.share_token
+    return view
 
 
 def _safe_name(name: str) -> str:
@@ -138,7 +154,15 @@ async def logout(response: Response, db: Db) -> dict[str, Any]:
 
 @router.get("/projects")
 async def list_projects(db: Db, principal: Me) -> list[dict[str, Any]]:
-    rows = (await db.execute(select(Project).where(Project.owner_id == principal.id).order_by(Project.updated_at.desc()))).scalars()
+    """Свои проекты и проекты, открытые по ссылке (пока ссылка действует)."""
+    shared = select(ProjectMember.project_id).where(ProjectMember.principal_id == principal.id)
+    rows = (
+        await db.execute(
+            select(Project)
+            .where((Project.owner_id == principal.id) | (Project.id.in_(shared) & (Project.access != "private")))
+            .order_by(Project.updated_at.desc())
+        )
+    ).scalars()
     projects = list(rows)
     decks = {
         d.project_id: d
@@ -147,6 +171,8 @@ async def list_projects(db: Db, principal: Me) -> list[dict[str, Any]]:
     out = []
     for p in projects:
         view = service.project_brief(p)
+        view["role"] = access.role_for(p, principal.id, True)
+        view["access"] = p.access
         d = decks.get(p.id)
         if d and d.document.get("slides"):
             view["cover"] = d.document["slides"][0]  # титульный слайд для миниатюры
@@ -197,17 +223,18 @@ async def create_project(
     await bus.enqueue(
         GenerateJob(run_id=str(run.id), project_id=str(project.id), prompt=prompt, sources=sources, slides=slides, speaker=speaker.strip())
     )
-    return service.project_brief(project)
+    return {**service.project_brief(project), "role": "owner", "access": project.access}
 
 
 @router.get("/projects/{project_id}")
 async def get_project(project_id: str, db: Db, principal: Me) -> dict[str, Any]:
-    project = await _own(db, principal, project_id)
+    project, role = await _open(db, principal, project_id, "viewer")
     deck = await db.get(DeckRow, project.id)
     messages = (await db.execute(select(Message).where(Message.project_id == project.id).order_by(Message.created_at))).scalars()
     sources = (await db.execute(select(Source).where(Source.project_id == project.id).order_by(Source.created_at))).scalars()
     return {
         **service.project_brief(project),
+        **_sharing_view(project, role),
         "deck": deck.document if deck else None,
         "revision": deck.revision if deck else 0,
         "messages": [service.message_view(m) for m in messages],
@@ -218,11 +245,52 @@ async def get_project(project_id: str, db: Db, principal: Me) -> dict[str, Any]:
 
 @router.delete("/projects/{project_id}", status_code=204)
 async def delete_project(project_id: str, db: Db, principal: Me) -> Response:
-    project = await _own(db, principal, project_id)
+    project, _ = await _open(db, principal, project_id, "owner")
     await db.execute(delete(Project).where(Project.id == project.id))
     await db.commit()
     await storage.delete_prefix(f"projects/{project.id}/")
     return Response(status_code=204)
+
+
+# --- Совместный доступ ---
+
+
+class AccessIn(BaseModel):
+    access: access.Access
+
+
+@router.put("/projects/{project_id}/access")
+async def set_access(project_id: str, body: AccessIn, db: Db, principal: Me) -> dict[str, Any]:
+    """Владелец меняет режим ссылки: private — только владелец, view — просмотр, edit — правка."""
+    project, role = await _open(db, principal, project_id, "owner")
+    project.access = body.access
+    if body.access != "private" and not project.share_token:
+        project.share_token = access.new_token()
+    await db.commit()
+    await access.notify(project.id)
+    return _sharing_view(project, role)
+
+
+@router.post("/projects/{project_id}/access/reset")
+async def reset_link(project_id: str, db: Db, principal: Me) -> dict[str, Any]:
+    """Новая ссылка: старая перестаёт работать, все, кто открыл её, теряют доступ."""
+    project, role = await _open(db, principal, project_id, "owner")
+    project.share_token = access.new_token()
+    await db.execute(delete(ProjectMember).where(ProjectMember.project_id == project.id))
+    await db.commit()
+    await access.notify(project.id)
+    return _sharing_view(project, role)
+
+
+@router.post("/shared/{token}")
+async def open_shared(token: str, db: Db, principal: Me) -> dict[str, Any]:
+    """Посетитель открыл ссылку-приглашение: добавляем его в участники и отдаём id проекта."""
+    project = (await db.execute(select(Project).where(Project.share_token == token[:64]))).scalar_one_or_none() if token else None
+    role = await access.join(db, project, principal.id) if project is not None else None
+    if project is None or role is None:
+        raise HTTPException(404, "Ссылка недействительна: владелец закрыл доступ или выдал новую ссылку")
+    await db.commit()
+    return {"id": str(project.id), "role": role}
 
 
 class MessageIn(BaseModel):
@@ -233,7 +301,7 @@ class MessageIn(BaseModel):
 @router.post("/projects/{project_id}/messages", status_code=201)
 async def post_message(project_id: str, body: MessageIn, db: Db, principal: Me) -> dict[str, Any]:
     """Сообщение в чат: правка готовой презентации словами или повтор генерации, если её ещё нет."""
-    project = await _own(db, principal, project_id)
+    project, _ = await _open(db, principal, project_id, "editor")
     if await service.active_run(db, project.id):
         raise HTTPException(409, "Дождитесь, пока закончится предыдущий запрос")
     msg = await service.add_message(db, project.id, "user", body.text.strip())
@@ -276,7 +344,7 @@ async def post_message(project_id: str, body: MessageIn, db: Db, principal: Me) 
 @router.post("/projects/{project_id}/exports")
 async def request_export(project_id: str, db: Db, principal: Me) -> dict[str, Any]:
     """Готовый PPTX для текущей ревизии или запуск сборки; о готовности сообщит WebSocket (событие export)."""
-    project = await _own(db, principal, project_id)
+    project, _ = await _open(db, principal, project_id, "viewer")
     deck_row = await db.get(DeckRow, project.id)
     if deck_row is None:
         raise HTTPException(409, "Презентация ещё не готова")
@@ -302,7 +370,7 @@ async def download_export(export_id: str, db: Db, principal: Me) -> StreamingRes
         export = None
     if export is None:
         raise HTTPException(404, "Файл не найден")
-    project = await _own(db, principal, str(export.project_id))
+    project, _ = await _open(db, principal, str(export.project_id), "viewer")
     data = await storage.get(export.s3_key)
     filename = _safe_name(project.title)[:80] or "Презентация"
     return StreamingResponse(

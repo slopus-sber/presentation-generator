@@ -8,6 +8,8 @@ import { plural } from '../lib/plural'
 import { useSession } from '../lib/sessionContext'
 
 const fmt = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+const ROLE_LABEL = { editor: 'можно редактировать', viewer: 'только просмотр' } as const
+const isMine = (p: ProjectBrief) => !p.role || p.role === 'owner'
 
 export function Projects() {
   const { user, ready } = useSession()
@@ -64,36 +66,63 @@ export function Projects() {
             </Link>
           </div>
         ) : (
-          <ul className="grid">
-            {items.map((p) => (
-              <li key={p.id} className="pcard">
-                <Link to={`/p/${p.id}`} className="pcover" tabIndex={-1} aria-hidden="true">
-                  {p.cover ? <SlideView slide={p.cover} n={1} /> : <div className="slide placeholder">{p.status === 'error' ? 'Не получилось' : 'Готовим…'}</div>}
+          <>
+            {!items.some(isMine) && (
+              <div className="empty-list">
+                <p>Своих презентаций пока нет.</p>
+                <Link to="/" className="btn primary">
+                  Создать первую
                 </Link>
-                <div className="pmeta">
-                  <Link to={`/p/${p.id}`} className="ptitle stretched">
-                    {p.title}
-                  </Link>
-                  <span className="pdate">
-                    {fmt.format(new Date(p.updated_at))}
-                    {p.slide_count > 0 && ` · ${p.slide_count} ${plural(p.slide_count, ['слайд', 'слайда', 'слайдов'])}`}
-                    {p.status === 'generating' && ' · готовится'}
-                    {p.status === 'error' && ' · ошибка'}
-                  </span>
-                </div>
-                <div className="pactions">
-                  <Link to={`/p/${p.id}`} className="btn primary small">
-                    Открыть
-                  </Link>
-                  <button type="button" className="icon-btn danger" onClick={() => remove(p)} aria-label={`Удалить «${p.title}»`} title="Удалить">
-                    <span className="ico trash" aria-hidden="true" />
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
+              </div>
+            )}
+            <ProjectGrid items={items.filter(isMine)} onRemove={remove} />
+            {items.some((p) => !isMine(p)) && (
+              <>
+                <h2 className="section-title">Доступные по ссылке</h2>
+                <ProjectGrid items={items.filter((p) => !isMine(p))} />
+              </>
+            )}
+          </>
         )}
       </main>
     </div>
+  )
+}
+
+function ProjectGrid({ items, onRemove }: { items: ProjectBrief[]; onRemove?: (p: ProjectBrief) => void }) {
+  if (!items.length) return null
+  return (
+    <ul className="grid">
+      {items.map((p) => (
+        <li key={p.id} className="pcard">
+          <Link to={`/p/${p.id}`} className="pcover" tabIndex={-1} aria-hidden="true">
+            {p.cover ? <SlideView slide={p.cover} n={1} /> : <div className="slide placeholder">{p.status === 'error' ? 'Не получилось' : 'Готовим…'}</div>}
+          </Link>
+          <div className="pmeta">
+            <Link to={`/p/${p.id}`} className="ptitle stretched">
+              {p.title}
+            </Link>
+            <span className="pdate">
+              {fmt.format(new Date(p.updated_at))}
+              {p.slide_count > 0 && ` · ${p.slide_count} ${plural(p.slide_count, ['слайд', 'слайда', 'слайдов'])}`}
+              {p.status === 'generating' && ' · готовится'}
+              {p.status === 'error' && ' · ошибка'}
+              {p.role && p.role !== 'owner' && ` · ${ROLE_LABEL[p.role]}`}
+              {p.role === 'owner' && p.access && p.access !== 'private' && ' · открыт доступ по ссылке'}
+            </span>
+          </div>
+          <div className="pactions">
+            <Link to={`/p/${p.id}`} className="btn primary small">
+              Открыть
+            </Link>
+            {onRemove && (
+              <button type="button" className="icon-btn danger" onClick={() => onRemove(p)} aria-label={`Удалить «${p.title}»`} title="Удалить">
+                <span className="ico trash" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
   )
 }

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef } from 'react'
 import { api } from '../api/http'
 import { ProjectSocket, type SocketStatus } from '../api/socket'
-import type { ChatMessage, Deck, Op, Project, RunInfo, ServerEvent } from '../api/types'
+import type { ChatMessage, Deck, Op, PresenceUser, Project, RunInfo, ServerEvent, Sharing } from '../api/types'
 import { applyOp, inverseOp, newId } from '../lib/ops'
 
 // Состояние редактора: документ с ревизией сервера, неподтверждённые правки, стеки отмены и повтора,
 // чат и текущий запуск генерации или правки. Правки применяются локально сразу и уходят по WebSocket.
+// Проект могут открыть несколько человек (доступ по ссылке): их правки приходят событием ops, список
+// присутствующих — событием presence, смена прав владельцем — событием access.
 
 type Step = { ops: Op[]; inverse: Op[]; label: string }
 type Pending = { cid: string; ops: Op[] }
@@ -24,6 +26,9 @@ export type EditorState = {
   notice: string | null
   exporting: boolean
   aiChange: { slideId: string | null; at: number } | null // последняя правка ассистента — к ней переходит редактор
+  me: { conn: string; principal: string } | null // это соединение — чтобы не показывать себя среди соавторов
+  presence: PresenceUser[]
+  revoked: boolean // владелец закрыл доступ, пока проект был открыт
 }
 
 type Action =
@@ -39,6 +44,10 @@ type Action =
   | { type: 'error'; error: string | null }
   | { type: 'notice'; notice: string | null }
   | { type: 'exporting'; value: boolean }
+  | { type: 'me'; conn: string; principal: string }
+  | { type: 'presence'; users: PresenceUser[] }
+  | { type: 'sharing'; sharing: Sharing }
+  | { type: 'revoked' }
 
 const initial: EditorState = {
   project: null,
@@ -54,6 +63,9 @@ const initial: EditorState = {
   notice: null,
   exporting: false,
   aiChange: null,
+  me: null,
+  presence: [],
+  revoked: false,
 }
 
 function applyAll(deck: Deck, ops: Op[]): { deck: Deck; inverse: Op[] } {
@@ -124,6 +136,14 @@ function reducer(s: EditorState, a: Action): EditorState {
       return { ...s, notice: a.notice }
     case 'exporting':
       return { ...s, exporting: a.value }
+    case 'me':
+      return { ...s, me: { conn: a.conn, principal: a.principal } }
+    case 'presence':
+      return { ...s, presence: a.users }
+    case 'sharing':
+      return s.project ? { ...s, project: { ...s.project, ...a.sharing } } : s
+    case 'revoked':
+      return { ...s, revoked: true, pending: [], presence: [] }
   }
 }
 
@@ -186,6 +206,16 @@ export function useEditor(projectId: string) {
           }
           dispatch({ type: 'run', run: e.status === 'done' || e.status === 'error' ? null : e })
           break
+        case 'hello':
+          dispatch({ type: 'me', conn: e.conn, principal: e.principal })
+          break
+        case 'presence':
+          dispatch({ type: 'presence', users: e.users })
+          break
+        case 'access':
+          if (e.role === null) dispatch({ type: 'revoked' })
+          else load() // роль или режим ссылки изменились — перечитываем проект с новыми правами
+          break
         case 'export':
           if (!waitingExport.current) break
           waitingExport.current = false
@@ -195,12 +225,17 @@ export function useEditor(projectId: string) {
           break
       }
     }
-    socket.current = new ProjectSocket(projectId, onEvent, (status) => dispatch({ type: 'socket', status }), load)
+    const onStatus = (status: SocketStatus) => {
+      dispatch({ type: 'socket', status })
+      if (status === 'denied' && stateRef.current.project) dispatch({ type: 'revoked' })
+    }
+    socket.current = new ProjectSocket(projectId, onEvent, onStatus, load)
     return () => socket.current?.close()
   }, [projectId, load, download])
 
   const commit = useCallback((ops: Op[], label: string, history: 'push' | 'undo' | 'redo' = 'push') => {
-    if (!ops.length || !stateRef.current.deck) return
+    const s = stateRef.current
+    if (!ops.length || !s.deck || s.revoked || s.project?.role === 'viewer') return
     const cid = newId()
     myCids.current.add(cid)
     dispatch({ type: 'local', ops, cid, label, history })
@@ -248,5 +283,7 @@ export function useEditor(projectId: string) {
     }
   }, [projectId, download])
 
-  return { state, commit, undo, redo, send, exportPptx, dismissNotice: () => dispatch({ type: 'notice', notice: null }) }
+  const setSharing = useCallback((sharing: Sharing) => dispatch({ type: 'sharing', sharing }), [])
+
+  return { state, commit, undo, redo, send, exportPptx, setSharing, dismissNotice: () => dispatch({ type: 'notice', notice: null }) }
 }

@@ -14,6 +14,7 @@ from itsdangerous import BadSignature, URLSafeSerializer
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from . import access
 from .db import Principal, Project, User
 
 COOKIE = "pg_sid"
@@ -71,10 +72,11 @@ def check_password(hash_: str, password: str) -> bool:
 
 
 async def claim(db: AsyncSession, guest: Principal | None, owner: Principal) -> int:
-    """Переносит проекты гостя к пользователю. Возвращает число перенесённых проектов."""
+    """Переносит проекты гостя (и его участие в чужих проектах) к пользователю. Возвращает число перенесённых проектов."""
     if guest is None or guest.user_id is not None or guest.id == owner.id:
         return 0
     result = await db.execute(update(Project).where(Project.owner_id == guest.id).values(owner_id=owner.id))
+    await access.claim_memberships(db, guest.id, owner.id)
     return result.rowcount or 0
 
 
