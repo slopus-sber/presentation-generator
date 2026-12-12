@@ -30,7 +30,7 @@ type Props = {
   // Выделение для ассистента; нет — только просмотр.
   sel: Targets | undefined
   // Курсор ассистента над слайдом: думает над правкой или печатает её.
-  agent: { label: string; typing: boolean } | null
+  agent: { label: string; typing: boolean } | undefined
 }
 
 // Открытый слайд с правкой на месте и курсорами других участников поверх него.
