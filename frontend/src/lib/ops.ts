@@ -101,6 +101,7 @@ export const KIND_LABEL: Record<SlideKind, string> = {
   statement: 'Крупная фраза',
   closing: 'Финальный',
   chart: 'Диаграмма',
+  pie: 'Круговая диаграмма',
   progress: 'Доли в процентах',
   compare: 'Было → стало',
   timeline: 'Шкала времени',
@@ -118,6 +119,7 @@ export const KIND_ITEMS: Partial<Record<SlideKind, { min: number; max: number; a
   bullets: { min: 1, max: 5, add: 'Добавить пункт' },
   kpi: { min: 2, max: 4, add: 'Добавить цифру' },
   chart: { min: 2, max: 8, add: 'Добавить столбец' },
+  pie: { min: 2, max: 6, add: 'Добавить часть' },
   progress: { min: 2, max: 5, add: 'Добавить долю' },
   compare: { min: 2, max: 2, add: 'Добавить значение' },
   timeline: { min: 3, max: 5, add: 'Добавить событие' },
@@ -146,7 +148,7 @@ export function parseNumber(raw: string): number | null {
 }
 
 // Сколько заполненных пунктов нужно, чтобы экспорт нарисовал вид, а не список (render_pptx.MIN_ITEMS).
-const EXPORT_MIN: Partial<Record<SlideKind, number>> = { chart: 2, progress: 1, compare: 2, timeline: 2, process: 2, cards: 1, focus: 1, kpi: 1, columns: 1 }
+const EXPORT_MIN: Partial<Record<SlideKind, number>> = { chart: 2, pie: 2, progress: 1, compare: 2, timeline: 2, process: 2, cards: 1, focus: 1, kpi: 1, columns: 1 }
 
 /** Почему слайд в PPTX выйдет обычным списком (как решает render_pptx._visual_ok); null — выйдет как в редакторе. */
 export function exportFallback(slide: Slide): string | null {
@@ -158,7 +160,7 @@ export function exportFallback(slide: Slide): string | null {
   if (items.length < min) {
     return 'В PPTX этот слайд выйдет списком: заполните больше пунктов.'
   }
-  if (slide.kind === 'chart' || slide.kind === 'progress') {
+  if (slide.kind === 'chart' || slide.kind === 'pie' || slide.kind === 'progress') {
     const bad = items.find((i) => parseNumber(plain(i.value).trim()) === null)
     if (bad) {
       return `В PPTX этот слайд выйдет списком: значение «${plain(bad.value).trim() || 'пусто'}» — не число. Начните значение с цифры.`
@@ -166,6 +168,12 @@ export function exportFallback(slide: Slide): string | null {
   }
   if (slide.kind === 'chart' && new Set(items.map((i) => unitKey(plain(i.value)))).size > 1) {
     return 'В PPTX этот слайд выйдет списком: у столбцов разные единицы измерения. Приведите значения к одной единице.'
+  }
+  if (slide.kind === 'pie' && new Set(items.map((i) => unitKey(plain(i.value)))).size > 1) {
+    return 'В PPTX этот слайд выйдет списком: у частей разные единицы измерения. Приведите значения к одной единице.'
+  }
+  if (slide.kind === 'pie' && items.some((i) => (parseNumber(plain(i.value).trim()) ?? 0) <= 0)) {
+    return 'В PPTX этот слайд выйдет списком: у каждой части круга должно быть положительное значение.'
   }
   if (slide.kind === 'focus' && !plain(items[0]?.value ?? []).trim()) {
     return 'В PPTX этот слайд выйдет списком: впишите главную цифру.'

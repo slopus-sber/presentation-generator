@@ -207,6 +207,11 @@ def test_render_all_kinds(tmp_path: Path) -> None:
             item("64,8", "Математика"),
             item("58,1", "Физика"),
         ],
+        "pie": [
+            item("47 %", "областной бюджет"),
+            item("38 %", "федеральный бюджет"),
+            item("15 %", "другие источники"),
+        ],
         "progress": [item("98,7 %", "получили аттестат"), item("6,3 %", "с медалью")],
         "compare": [item("187", "в 2024 году"), item("214", "в 2025 году")],
         "timeline": [
@@ -266,7 +271,7 @@ def test_render_all_kinds(tmp_path: Path) -> None:
             if sh.has_text_frame:
                 for p in sh.text_frame.paragraphs:
                     for r in p.runs:
-                        assert r.font.size is None or Emu(r.font.size).pt >= 14, (
+                        assert r.font.size is None or Emu(r.font.size).pt >= 18, (
                             sh.name,
                             r.text,
                         )

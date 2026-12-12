@@ -28,6 +28,7 @@ from pptx.dml.color import RGBColor
 from pptx.enum.chart import (
     XL_CHART_TYPE,
     XL_LABEL_POSITION,
+    XL_LEGEND_POSITION,
     XL_TICK_LABEL_POSITION,
     XL_TICK_MARK,
 )
@@ -76,8 +77,9 @@ CARD = RGBColor(0xE1, 0xED, 0xFF)  # type: ignore[no-untyped-call]
 PALE = RGBColor(0xEF, 0xF6, 0xF8)  # type: ignore[no-untyped-call]
 WHITE = RGBColor(0xFF, 0xFF, 0xFF)  # type: ignore[no-untyped-call]
 NAVY = RGBColor(0x00, 0x5A, 0x89)  # type: ignore[no-untyped-call]
-# Этапы схемы: от тёмно-синего к бирюзовому; белый текст читается на всех.
-STEPS = [NAVY, DEEP, BLUE, TEAL_BLUE]
+# Заливки под белым текстом: контраст не ниже 4,5:1 (WCAG AA для любого кегля).
+# У BLUE (4,1:1) и TEAL (2,4:1) белый текст не проходит.
+STEPS = [NAVY, DEEP]
 
 # Одинаковое скругление у всех блоков.
 RADIUS = Cm(0.45)
@@ -95,9 +97,10 @@ TITLE_SLIDE_LONG_CHARS = 70
 STATEMENT_LONG_CHARS = 60
 STATEMENT_LONG_PT = 36
 
-# Кегли текста: обычный минимум по брендбуку и крайний, если иначе не влезает.
-MIN_PT = 16
-LAST_PT = 14
+# Кегли текста: обычный минимум и крайний, если иначе не влезает. Основной
+# текст слайдов — не меньше 18 pt (доступность, см. .claude/docs/accessibility.md).
+MIN_PT = 18
+LAST_PT = 18
 # Плотная раскладка: больше пунктов — мельче шрифт.
 FEW_ITEMS = 3
 LONG_VALUE_CHARS = 8
@@ -105,6 +108,13 @@ LONG_VALUE_CHARS = 8
 LINE = 1.2
 
 NBSP = "\u00a0"
+# Мягкий перенос: невидим, пока слово не разорвано; PowerPoint и LibreOffice
+# переносят по нему с дефисом.
+SHY = "\u00ad"
+_LETTERS = re.compile(r"[^\W\d_]+")
+_VOWELS = frozenset("аеёиоуыэюяaeiouy")
+# После «й», «ь», «ъ» перенос можно, перед ними — нельзя.
+_SIGNS = frozenset("йьъ")
 _SHORT_WORD = re.compile(r"(?<![\w-])([\w«(]{1,2}) (?=\S)")
 # Управляющие символы (вставка из Word, PDF) python-pptx записал бы как «_x0001_».
 # Одиночные суррогаты и U+FFFE/U+FFFF недопустимы в XML и роняют сборку.
@@ -226,7 +236,12 @@ def _title_size(s: Slide) -> int | None:
 
 
 def _fill_title(
-    slide: SlideType, text: str, size: int | None = None, *, fit: bool = False
+    slide: SlideType,
+    text: str,
+    size: int | None = None,
+    *,
+    fit: bool = False,
+    color: RGBColor | None = None,
 ) -> None:
     """Заголовок в плейсхолдер макета; size — кегль вместо кегля макета.
 
@@ -248,9 +263,11 @@ def _fill_title(
         area = (ph.width - Cm(0.5), ph.height - Cm(0.26))
         fitted = fit_size(text, area, TITLE_SIZE, min_size=TITLE_MIN_SIZE, line=1.0)
         size = int(fitted) if fitted < TITLE_SIZE else size
-    if size:
-        for r in ph.text_frame.paragraphs[0].runs:
+    for r in ph.text_frame.paragraphs[0].runs:
+        if size:
             r.font.size = Pt(size)
+        if color is not None:
+            r.font.color.rgb = color
 
 
 def _body_size(lines: list[str], area: tuple[int, int], size: int) -> int:
@@ -291,8 +308,12 @@ def _fill_body(
 
 
 def _bullets_size(lines: list[str]) -> int:
-    """Исходный кегль списка до подгонки под область."""
-    return 24 if len(lines) <= FEW_ITEMS else 20
+    """Исходный кегль списка до подгонки под область.
+
+    Пункты короткие (тезисы, не пересказ речи): по шаблону — 24 pt,
+    у трёх и меньше — крупнее.
+    """
+    return 28 if len(lines) <= FEW_ITEMS else 24
 
 
 def _take_area(slide: SlideType) -> Box:
@@ -328,11 +349,68 @@ def text_lines(text: str, width: int, size: float) -> int:
         for word in re.split(r"[ \t]+", part.strip()):
             w = len(word)
             if used and used + 1 + w > per_line:
-                n, used = n + 1, float(w)
+                n, used = n + 1, 0.0
+            if w > per_line:
+                # Слово шире строки переносится по слогам (_hyphenate_long_words).
+                extra = math.ceil(w / per_line) - 1
+                n, used = n + extra, w - extra * per_line
             else:
                 used += (1 if used else 0) + w
         lines += n
     return lines
+
+
+def _can_break(low: str, i: int) -> bool:
+    """Можно ли перенести слово между low[i - 1] и low[i].
+
+    Упрощённые правила русского переноса: в каждой части не меньше двух букв
+    и есть гласная; «гласная-согласная+гласная», «гласная+согласная-согласная+гласная»,
+    после «й», «ь», «ъ».
+    """
+    left, right = low[:i], low[i:]
+    if len(left) < 2 or len(right) < 2 or right[0] in _SIGNS:  # noqa: PLR2004 — две буквы
+        return False
+    if not (_VOWELS & set(left) and _VOWELS & set(right)):
+        return False
+    if left[-1] in _SIGNS:
+        return True
+    consonant_vowel = right[0] not in _VOWELS and right[1] in _VOWELS
+    if left[-1] in _VOWELS:
+        return consonant_vowel
+    return consonant_vowel and left[-2] in _VOWELS
+
+
+def hyphenate(word: str) -> str:
+    """Слово с мягкими переносами между слогами."""
+    low = word.lower()
+    return "".join(
+        (SHY if i and _can_break(low, i) else "") + ch for i, ch in enumerate(word)
+    )
+
+
+def _hyphenate_long_words(slide: SlideType) -> None:
+    """Мягкие переносы в словах, которые не помещаются в ширину надписи.
+
+    Иначе PowerPoint рвёт такое слово на любой букве («общеобразовател/ьных»):
+    кегль основного текста ниже 18 pt не опускаем, а узкие колонки бывают.
+    """
+    for shape in slide.shapes:
+        if not shape.has_text_frame:
+            continue
+        tf = cast("Shape", shape).text_frame
+        margins = (tf.margin_left or 0) + (tf.margin_right or 0)
+        width = Emu((shape.width or 0) - margins).pt
+        for p in tf.paragraphs:
+            for r in p.runs:
+                if r.font.size is None:
+                    continue
+                limit = width / (r.font.size.pt * WORD_W)
+
+                def split(m: re.Match[str], limit: float = limit) -> str:
+                    word = m.group()
+                    return hyphenate(word) if len(word) > limit else word
+
+                r.text = _LETTERS.sub(split, r.text)
 
 
 def fit_size(
@@ -482,7 +560,7 @@ def _kpi_cards(slide: SlideType, s: Slide) -> None:
         tf.margin_left = tf.margin_right = Cm(0.5)
         p = tf.paragraphs[0]
         p.alignment = PP_ALIGN.LEFT
-        _run(p, values[i], TextStyle(v_size, BLUE, bold=True))
+        _run(p, values[i], TextStyle(v_size, DEEP, bold=True))
         p2 = tf.add_paragraph()
         p2.alignment = PP_ALIGN.LEFT
         p2.space_before = Pt(6)
@@ -644,6 +722,72 @@ def _style_chart(
         cat.reverse_order = True
 
 
+# Цвета секторов круговой диаграммы: соседние заметно различаются,
+# все из фирменной палитры.
+PIE_COLORS = (BLUE, TEAL, NAVY, SOFT_BLUE, TEAL_BLUE, DEEP)
+PIE_LINE_PT = 2
+PIE_LEGEND_PT = 20
+
+
+def _pie(slide: SlideType, s: Slide) -> None:
+    """Круговая диаграмма: части одного целого, легенда справа.
+
+    Нативная диаграмма: данные во встроенной таблице, подписи долей
+    привязаны к ним так же, как у столбцов.
+    """
+    area = _take_area(slide)
+    items = [(i, v) for i in s.items if (v := _number(i.value)) is not None]
+    # У CategoryChartData в python-pptx нет аннотаций типов.
+    data = CategoryChartData(  # type: ignore[no-untyped-call]
+        number_format=number_format([_text(i.value) for i, _ in items])
+    )
+    data.categories = [_text(i.text) or _text(i.value) for i, _ in items]
+    data.add_series(  # type: ignore[no-untyped-call]
+        _text(s.title) or "Доля", [v for _, v in items]
+    )
+    frame = slide.shapes.add_chart(
+        XL_CHART_TYPE.PIE,
+        Emu(area.x),
+        Emu(area.y),
+        Emu(area.w),
+        Emu(area.h),
+        cast("ChartData", data),
+    )
+    # Аннотация python-pptx неверна: add_chart возвращает рамку с диаграммой.
+    chart = cast("GraphicFrame", frame).chart
+    chart.has_title = False
+    chart.font.size = Pt(MIN_PT)
+    chart.font.color.rgb = INK
+    chart.has_legend = True
+    chart.legend.position = XL_LEGEND_POSITION.RIGHT
+    chart.legend.include_in_layout = False
+    chart.legend.font.size = Pt(PIE_LEGEND_PT)
+
+    plot = chart.plots[0]
+    plot.vary_by_categories = True
+    for k, point in enumerate(plot.series[0].points):
+        if k >= len(items):
+            break
+        point.format.fill.solid()
+        point.format.fill.fore_color.rgb = PIE_COLORS[k % len(PIE_COLORS)]
+        point.format.line.color.rgb = WHITE
+        point.format.line.width = Pt(PIE_LINE_PT)
+
+    plot.has_data_labels = True
+    labels_fmt = plot.data_labels
+    labels_fmt.number_format = data.number_format
+    labels_fmt.number_format_is_linked = False
+    labels_fmt.show_value = True
+    labels_fmt.position = XL_LABEL_POSITION.OUTSIDE_END
+    labels_fmt.font.size = Pt(CHART_VALUE_PT)
+    labels_fmt.font.bold = True
+    labels_fmt.font.color.rgb = DEEP
+    # Подпись доли не переносится на вторую строку (см. _style_chart).
+    body = labels_fmt._element.get_or_add_txPr().find(qn("a:bodyPr"))  # noqa: SLF001
+    if body is not None:
+        body.set("wrap", "none")
+
+
 PERCENT_MAX = 100
 
 
@@ -715,7 +859,7 @@ def _compare(slide: SlideType, s: Slide) -> None:
     for k, item in enumerate(s.items[:2]):
         x = left + k * (card_w + arrow_gap)
         after = k == 1
-        look = Look(fill=BLUE) if after else Look(fill=CARD)
+        look = Look(fill=DEEP) if after else Look(fill=CARD)
         _block(slide, Box(x, y, card_w, card_h), look)
         _textbox(
             slide,
@@ -835,11 +979,10 @@ def _process(slide: SlideType, s: Slide) -> None:
     lay = _process_layout(s, area, heads)
     card_w, card_h, y, pad = lay.card.w, lay.card.h, lay.card.y, lay.pad
     inner = card_w - 2 * pad
-    colors = STEPS[-n:] if n <= len(STEPS) else STEPS
     white_head = TextStyle(28, WHITE, bold=True, heading=True, min_size=20)
     for k, item in enumerate(s.items):
         x = area.x + k * (card_w + gap)
-        _block(slide, Box(x, y, card_w, card_h), Look(fill=colors[k % len(colors)]))
+        _block(slide, Box(x, y, card_w, card_h), Look(fill=STEPS[k % len(STEPS)]))
         _textbox(
             slide, Box(x + pad, y + pad, inner, Cm(1.3)), f"{k + 1:02d}", white_head
         )
@@ -930,7 +1073,7 @@ def _cards_grid(s: Slide, area: Box) -> _Grid:
 
 def _badge(slide: SlideType, x: int, y: int, k: int) -> None:
     """Кружок с номером карточки."""
-    look = Look(fill=BLUE if k % 2 == 0 else TEAL, radius=None)
+    look = Look(fill=STEPS[k % len(STEPS)], radius=None)
     circle = _shape(slide, MSO_SHAPE.OVAL, Box(x, y, BADGE, BADGE), look)
     tf = circle.text_frame
     _no_margins(tf)
@@ -984,11 +1127,7 @@ def _focus(slide: SlideType, s: Slide) -> None:
     left, top, width, height = _take_area(slide)
     main, points = s.items[0], s.items[1 : 1 + FOCUS_POINTS]
     big_w = Cm(11.5)
-    _block(
-        slide,
-        Box(left, top, big_w, height),
-        Look(fill=BLUE),
-    )
+    _block(slide, Box(left, top, big_w, height), Look(fill=DEEP))
     pad = Cm(1.0)
     mid = top + int(height * 0.55)
     _textbox(
@@ -1082,6 +1221,7 @@ def _columns(slide: SlideType, s: Slide) -> None:
 VISUALS: dict[str, Callable[[SlideType, Slide], None]] = {
     "kpi": _kpi_cards,
     "chart": _chart,
+    "pie": _pie,
     "progress": _progress,
     "compare": _compare,
     "timeline": _timeline,
@@ -1092,6 +1232,7 @@ VISUALS: dict[str, Callable[[SlideType, Slide], None]] = {
 }
 MIN_ITEMS = {
     "chart": 2,
+    "pie": 2,
     "progress": 1,
     "compare": 2,
     "timeline": 2,
@@ -1108,10 +1249,15 @@ def _visual_ok(s: Slide) -> bool:
     items = [i for i in s.items if _text(i.value) or _text(i.text)]
     if len(items) < MIN_ITEMS[s.kind]:
         return False
-    if s.kind in {"chart", "progress"} and any(_number(i.value) is None for i in items):
+    numbers = [_number(i.value) for i in items]
+    if s.kind in {"chart", "pie", "progress"} and None in numbers:
         return False
-    if s.kind == "chart" and len({unit_key(_text(i.value)) for i in items}) > 1:
-        # Разные единицы на одной оси.
+    units = {unit_key(_text(i.value)) for i in items}
+    if s.kind in {"chart", "pie"} and len(units) > 1:
+        # Разные единицы на одной оси или в одном круге.
+        return False
+    if s.kind == "pie" and any(v is not None and v <= 0 for v in numbers):
+        # Отрицательную или нулевую часть целого в круге не нарисовать.
         return False
     # Главной цифры нет — показывать нечего.
     return not (s.kind == "focus" and not _text(items[0].value))
@@ -1153,7 +1299,15 @@ def _add(prs: PresentationType, s: Slide, *, number: bool) -> None:
     slide = prs.slides.add_slide(prs.slide_layouts[layout])
     if s.transition != "none":
         _transition(slide, s.transition)
-    _fill_title(slide, _text(s.title), _title_size(s), fit=layout == CONTENT_LAYOUT)
+    # В макете «Крупная фраза» заголовок белый на голубом фоне — контраст 2,2:1.
+    color = INK if s.kind == "statement" else None
+    _fill_title(
+        slide,
+        _text(s.title),
+        _title_size(s),
+        fit=layout == CONTENT_LAYOUT,
+        color=color,
+    )
     if s.kind in {"title", "closing", "section"}:
         _fill_body(slide, BODY_IDX, [_text(s.subtitle)] if _text(s.subtitle) else [])
     elif s.kind in VISUALS:
@@ -1166,6 +1320,7 @@ def _add(prs: PresentationType, s: Slide, *, number: bool) -> None:
     elif s.kind == "bullets":
         lines = [_text(i.text) for i in s.items if _text(i.text)]
         _fill_body(slide, BODY_IDX, lines, size=_bullets_size(lines))
+    _hyphenate_long_words(slide)
     if s.notes:
         slide.notes_slide.notes_text_frame.text = _clean(s.notes)
     if number:

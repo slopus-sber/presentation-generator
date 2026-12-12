@@ -1,11 +1,12 @@
 import type { Item, Segment, Slide } from '../api/types'
-import { chartHorizontal, plain } from './ops'
+import { plain } from './ops'
 
 // Холст 960 × 540: 1 px до масштабирования соответствует 1 pt в render_pptx.py.
 // Рамка содержимого макета 5. Все размеры ниже в пунктах, без округления до пикселей.
 const WIDTH = 828
 const HEIGHT = 342.625
 const LINE = 1.2
+const MIN_PT = 18
 const cm = (value: number) => value * 72 / 2.54
 const lengthOf = (text: string) => Array.from(text).length
 
@@ -24,7 +25,12 @@ function lines(text: string, width: number, size: number) {
       const chars = lengthOf(word)
       if (used > 0 && used + 1 + chars > capacity) {
         count++
-        used = chars
+        used = 0
+      }
+      if (chars > capacity) {
+        const extra = Math.ceil(chars / capacity) - 1
+        count += extra
+        used = chars - extra * capacity
       } else {
         used += (used > 0 ? 1 : 0) + chars
       }
@@ -34,7 +40,7 @@ function lines(text: string, width: number, size: number) {
 }
 
 /** Как fit_size и common_size: в группе выбираем кегль по самому тесному полю. */
-function fit(texts: string[], width: number, height: number, start: number, min = 16, line = LINE) {
+function fit(texts: string[], width: number, height: number, start: number, min = MIN_PT, line = LINE) {
   let size = start
   for (const text of texts) {
     if (!text) {
@@ -54,8 +60,8 @@ function tallest(texts: string[], width: number, size: number) {
 
 function bullets(texts: string[]) {
   const items = texts.filter(Boolean)
-  let size = items.length <= 3 ? 24 : 20
-  while (size > 14) {
+  let size = items.length <= 3 ? 28 : 24
+  while (size > MIN_PT) {
     let rows = 0
     for (const text of items) {
       rows += lines(text, WIDTH - cm(1.3), size)
@@ -85,8 +91,7 @@ function kpi(heads: string[], texts: string[]) {
   const few = n <= 3
   const long = heads.some((value) => lengthOf(value) > 8)
   const head = fit(heads, width, cm(2.6), long ? (few ? 32 : 26) : (few ? 44 : 34), 20)
-  const room = HEIGHT - cm(1.7) - head * LINE - 6
-  const body = fit(texts, width, room, few ? 18 : 16, 14)
+  const body = MIN_PT
   const need = cm(1.4) + head * LINE + 6 + tallest(texts, width, body)
   const cardHeight = Math.max(cm(7.5), Math.min(HEIGHT - cm(0.5), need))
   return { head, body, 'card-height': cardHeight, top: cm(0.5) + Math.max(0, (HEIGHT - cardHeight) / 2 - cm(1)) }
@@ -102,16 +107,15 @@ function cards(heads: string[], texts: string[]) {
   const width = (WIDTH - gap * (cols - 1)) / cols - 2 * pad
   const height = Math.min((HEIGHT - gap * (rows - 1)) / rows, cm(8)) - 2 * pad
   const head = fit(heads, width - cm(1.3) - badgeGap, cm(1.5), 22)
-  const body = fit(texts, width, height - cm(1.3) - badgeGap, heads.some(Boolean) ? 18 : 20, 14)
+  const body = fit(texts, width, height - cm(1.3) - badgeGap, heads.some(Boolean) ? 18 : 20)
   return { head, body, pad, gap, 'badge-gap': badgeGap }
 }
 
-function steps(heads: string[], texts: string[]) {
+function steps(heads: string[]) {
   const width = (WIDTH - cm(heads.length - 1)) / heads.length - cm(1)
   const head = fit(heads, width, cm(2.4), 22)
   const headHeight = tallest(heads, width, head)
-  const room = cm(9.5 - 1 - 1.6) - (headHeight > 0 ? headHeight + cm(0.4) : 0)
-  return { head, 'head-height': headHeight, body: fit(texts, width, room, 18, 14) }
+  return { head, 'head-height': headHeight, body: MIN_PT }
 }
 
 function sizes(slide: Slide): Record<string, number> {
@@ -126,15 +130,15 @@ function sizes(slide: Slide): Record<string, number> {
     case 'kpi': return kpi(heads, texts)
     case 'bullets': return bullets(texts)
     case 'cards': return cards(heads, texts)
-    case 'process': return steps(heads, texts)
-    case 'chart': return { head: n > 5 ? 16 : 20, body: chartHorizontal(slide.items) || n <= 4 ? 16 : 14 }
+    case 'process': return steps(heads)
+    case 'chart': return { head: n > 5 ? MIN_PT : 20, body: MIN_PT }
     case 'progress': return {
       head: fit(heads, cm(5), cm(2), 32, 20),
       body: fit(texts, WIDTH - cm(5.6), Math.min(cm(3), HEIGHT / n) - cm(1.45), 20),
     }
     case 'timeline': return {
       head: fit(heads, WIDTH / n - cm(0.5), HEIGHT * 0.42 - cm(0.9), 28, 18),
-      body: fit(texts, WIDTH / n - cm(0.5), HEIGHT * 0.58 - cm(1), 20, 14),
+      body: fit(texts, WIDTH / n - cm(0.5), HEIGHT * 0.58 - cm(1), 20),
     }
     case 'focus': return {
       head: fit(heads.slice(0, 1), cm(9.5), HEIGHT * 0.55 - cm(1), 72, 32),
@@ -145,6 +149,7 @@ function sizes(slide: Slide): Record<string, number> {
     case 'closing':
     case 'section':
     case 'statement':
+    case 'pie':
     case 'compare': break
   }
   return {}

@@ -94,7 +94,7 @@ export function EditorTop({ state, project, readOnly, slides, index, chatOpen, d
         <Presence users={state.presence} me={state.me?.principal ?? null} />
         {slides.length > 0 && !state.revoked && <Slideshow slides={slides} index={index} onSelect={onSelect} />}
         {project?.role === 'owner' && <ShareButton project={project} onSharing={onSharing} />}
-        <button type="button" className={`btn ghost small${chatOpen ? ' on' : ''}`} onClick={onToggleChat} aria-pressed={chatOpen}>
+        <button id="chat-toggle" type="button" className={`btn ghost small${chatOpen ? ' on' : ''}`} onClick={onToggleChat} aria-pressed={chatOpen}>
           <span className="ico i-chat" aria-hidden="true" /> Чат
         </button>
         <ExportMenu exporting={state.exporting} disabled={!deck || state.revoked || state.pending.length > 0} disk={disk} onExport={onExport} onDisk={onDisk} onDiskDisconnect={onDiskDisconnect} />

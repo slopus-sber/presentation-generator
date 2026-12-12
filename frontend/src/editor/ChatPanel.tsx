@@ -117,18 +117,20 @@ function ChatForm({ text, busy, hasDeck, onText, onSubmit }: { text: string; bus
       <label className="sr" htmlFor="chat-input">
         Сообщение ассистенту
       </label>
-      <textarea
-        id="chat-input"
-        value={text}
-        onChange={change}
-        onKeyDown={keyDown}
-        placeholder={hasDeck ? 'Что изменить? Например: «сократи этот слайд»' : 'Опишите, что поправить в задании'}
-        rows={2}
-        maxLength={4000}
-      />
-      <button type="submit" className="btn primary send-ico" disabled={busy || text.trim() === ''} aria-label="Отправить">
-        <span className="ico send" aria-hidden="true" />
-      </button>
+      <div className="chat-field">
+        <textarea
+          id="chat-input"
+          value={text}
+          onChange={change}
+          onKeyDown={keyDown}
+          placeholder={hasDeck ? 'Что изменить? Например: «сократи этот слайд»' : 'Опишите, что поправить в задании'}
+          rows={2}
+          maxLength={4000}
+        />
+        <button type="submit" className="btn primary send-ico" disabled={busy || text.trim() === ''} aria-label="Отправить">
+          <span className="ico send" aria-hidden="true" />
+        </button>
+      </div>
     </form>
   )
 }

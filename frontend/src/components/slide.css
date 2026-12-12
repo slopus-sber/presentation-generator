@@ -35,8 +35,9 @@
   color: var(--ink);
 }
 
+/* Как в экспорте: белый на голубом фоне фразы даёт контраст 2,2:1 */
 .dark .scanvas {
-  color: var(--white);
+  color: var(--ink);
 }
 
 /* Логотип: знак справа сверху на контентных макетах (5), полный — на титуле и разделе (9, 10),
@@ -154,7 +155,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: calc(var(--slide-body, 24px) * var(--fit, 1));
+  font-size: max(18px, var(--slide-body, 24px) * var(--fit, 1));
   line-height: 1.08;
 }
 
@@ -214,7 +215,7 @@
 .skpi .kval {
   font-size: var(--slide-head);
   font-weight: 700;
-  color: var(--blue);
+  color: #006ca2;
   line-height: 1.08;
   overflow-wrap: anywhere;
 }
@@ -395,6 +396,77 @@
   padding: 0;
 }
 
+/* Круговая диаграмма: круг слева, легенда с долями справа */
+.spie {
+  flex: 1;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 4cqi;
+  padding: 0 2cqi;
+}
+
+.spie .disc {
+  width: 24cqi;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+
+.spie .legend {
+  display: grid;
+  gap: 1.2cqi;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.spie .part {
+  display: grid;
+  grid-template-columns: 1.4cqi 7cqi 1fr;
+  align-items: center;
+  gap: 1cqi;
+}
+
+.spie .mark {
+  width: 1.4cqi;
+  height: 1.4cqi;
+  border-radius: 0.3cqi;
+}
+
+.spie .mark.c0 {
+  background: #0083c7;
+}
+
+.spie .mark.c1 {
+  background: #2cb6b8;
+}
+
+.spie .mark.c2 {
+  background: #005a89;
+}
+
+.spie .mark.c3 {
+  background: #81b2fc;
+}
+
+.spie .mark.c4 {
+  background: #179dc1;
+}
+
+.spie .mark.c5 {
+  background: #006ca2;
+}
+
+.spie .pval {
+  font-size: 20px;
+  font-weight: 700;
+  color: #006ca2;
+}
+
+.spie .plabel {
+  font-size: 20px;
+}
+
 /* Было → стало */
 .scompare {
   margin: auto 0;
@@ -416,7 +488,7 @@
 }
 
 .scompare .side.after {
-  background: var(--blue);
+  background: #006ca2;
   color: var(--white);
 }
 
@@ -529,20 +601,15 @@
   gap: 0.8cqi;
 }
 
-.sprocess .s0 {
-  background: #006ca2;
-}
-
-.sprocess .s1 {
-  background: var(--blue);
-}
-
+/* Под белым текстом — только заливки с контрастом от 4,5:1, как в экспорте */
+.sprocess .s0,
 .sprocess .s2 {
-  background: var(--sea);
+  background: var(--blue-dark);
 }
 
+.sprocess .s1,
 .sprocess .s3 {
-  background: var(--teal);
+  background: #006ca2;
 }
 
 .sprocess .s4 {
@@ -629,7 +696,7 @@
   width: 3.8cqi;
   height: 3.8cqi;
   border-radius: 50%;
-  background: var(--blue);
+  background: var(--blue-dark);
   color: var(--white);
   display: grid;
   place-items: center;
@@ -638,7 +705,7 @@
 }
 
 .scards .badge.alt {
-  background: var(--teal);
+  background: #006ca2;
 }
 
 .scards .bhead {
@@ -666,7 +733,7 @@
 
 .sfocus .main {
   border-radius: 1.4cqi;
-  background: var(--blue);
+  background: #006ca2;
   color: var(--white);
   padding: 3cqi;
   display: flex;
