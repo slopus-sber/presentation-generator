@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChatPanel } from './ChatPanel'
 import { EditorTop } from './EditorTop'
 import { NoDeck } from './GenerationProgress'
@@ -15,8 +15,8 @@ function useChat(editor: Editor, index: number) {
   const { send } = editor
   const hasDeck = editor.state.deck !== null
   const toggleChat = useCallback(() => {
-    setChatOpen((v) => !v)
-  }, [setChatOpen])
+    setChatOpen(!chatOpen)
+  }, [setChatOpen, chatOpen])
   const openChat = useCallback(() => {
     setChatOpen(true)
   }, [setChatOpen])
@@ -35,14 +35,21 @@ function useWorkspace(editor: Editor) {
   const index = Math.min(current, Math.max(0, slides.length - 1))
   const slide = slides[index] ?? null
   const [toast, setToast] = useToast()
-  const actions = useSlideActions({ slide, slides, index, commit, setCurrent, setToast })
+  // Глубина стека отмены сразу после смены вида: «Отменить» в тосте отменяет только её.
+  const toastStepRef = useRef(0)
+  const undoDepth = state.undo.length
+  const actions = useSlideActions({ slide, slides, index, commit, setCurrent, setToast, undoDepth, toastStepRef })
   const readOnly = state.project?.role === 'viewer' || state.revoked
   useUndoKeys(undo, redo, readOnly)
   useLeaveWarning(state.pending.length > 0 && !state.revoked)
+  const topLabel = state.undo.at(-1)?.label
   const undoToast = useCallback(() => {
-    undo()
+    // Отменяем только смену вида, если после неё не было других правок.
+    if (undoDepth === toastStepRef.current && topLabel === 'смена вида слайда') {
+      undo()
+    }
     setToast(null)
-  }, [undo, setToast])
+  }, [undo, setToast, undoDepth, topLabel])
   return { slides, slide, index, setCurrent, actions, readOnly, toast, undoToast }
 }
 
@@ -65,7 +72,11 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
       <EditorTop state={state} project={project} readOnly={readOnly} slides={slides} index={index} chatOpen={chatOpen} disk={disk} commit={commit} onSelect={setCurrent} onSharing={setSharing} onToggleChat={toggleChat} onExport={exportDeck} onDisk={exportToDisk} onDiskDisconnect={disconnect} />
       {state.revoked && (
         <div className="notice" role="alert">
-          <span>Владелец закрыл доступ к презентации. Правки больше не сохраняются.</span>
+          <span>
+            {project?.role === 'owner'
+              ? 'Презентация недоступна: её удалили или вы вошли под другим аккаунтом. Правки не сохраняются — обновите страницу.'
+              : 'Владелец закрыл доступ к презентации. Правки больше не сохраняются.'}
+          </span>
         </div>
       )}
       {deck && !readOnly && <EditorToolbar state={state} slide={slide} index={index} count={slides.length} actions={actions} undo={undo} redo={redo} />}

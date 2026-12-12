@@ -14,6 +14,9 @@ type EventContext = {
   dispatch: Dispatch<Action>
   load: () => void
   myCidsRef: RefObject<Set<string>>
+  stateRef: RefObject<EditorState>
+  // Сколько событий run пришло: send не затрёт более свежее состояние.
+  runEventsRef: RefObject<number>
   exports: Exports
 }
 
@@ -38,11 +41,27 @@ function onRun(e: Extract<ServerEvent, { t: 'run' }>, ctx: EventContext) {
     }
     return
   }
-  ctx.dispatch({ type: 'run', run: e.status === 'done' || e.status === 'error' ? null : e })
-  // Генерация не удалась: перечитываем проект, чтобы показать ошибку и причину.
-  if (e.kind === 'generate' && e.status === 'error') {
+  ctx.runEventsRef.current += 1
+  const finished = e.status === 'done' || e.status === 'error'
+  ctx.dispatch({ type: 'run', run: finished ? null : e })
+  // Генерация не удалась или закончилась без документа (событие deck не придёт):
+  // перечитываем проект, чтобы показать результат, ошибку и причину.
+  if (finished && (!ctx.stateRef.current.deck || (e.kind === 'generate' && e.status === 'error'))) {
     ctx.load()
   }
+}
+
+function onOps(e: Extract<ServerEvent, { t: 'ops' }>, ctx: EventContext) {
+  // Своя правка уже применена локально.
+  if (e.cid !== undefined && ctx.myCidsRef.current.has(e.cid)) {
+    return
+  }
+  // Рассылка пришла позже подтверждения более новой правки: применять поверх нельзя — перечитываем документ.
+  if (e.revision <= ctx.stateRef.current.revision) {
+    ctx.load()
+    return
+  }
+  ctx.dispatch({ type: 'remote', ops: e.ops, revision: e.revision, author: e.author })
 }
 
 // События канала проекта: подтверждения и отказы, чужие правки, чат, запуски, присутствие, права.
@@ -56,10 +75,7 @@ function handleEvent(e: ServerEvent, ctx: EventContext) {
       onReject(e, ctx)
       break
     case 'ops':
-      // Своя правка уже применена локально.
-      if (e.cid === undefined || !ctx.myCidsRef.current.has(e.cid)) {
-        dispatch({ type: 'remote', ops: e.ops, revision: e.revision, author: e.author })
-      }
+      onOps(e, ctx)
       break
     case 'deck':
       dispatch({ type: 'deck', deck: e.deck, revision: e.revision })
@@ -181,25 +197,27 @@ function useHistory(dispatch: Dispatch<Action>, stateRef: RefObject<EditorState>
 }
 
 // Сообщение ассистенту из чата.
-function useSend(projectId: string, dispatch: Dispatch<Action>, stateRef: RefObject<EditorState>) {
+function useSend(projectId: string, dispatch: Dispatch<Action>, stateRef: RefObject<EditorState>, runEventsRef: RefObject<number>) {
   return useCallback(
     async (text: string, slide?: number) => {
       // Ставим «в очереди» до запроса: событие о завершении может прийти раньше ответа HTTP.
       const kind = stateRef.current.deck ? 'edit' : 'generate'
       dispatch({ type: 'run', run: { run_id: '', kind, status: 'queued', stage: 0, message: '' } })
+      const before = runEventsRef.current
       try {
         const msg = await api.sendMessage(projectId, text, slide)
         dispatch({ type: 'message', message: msg })
         return true
       } catch (e) {
-        if (stateRef.current.run?.run_id === '') {
+        // Снимаем только свою отметку «в очереди»: пришедшее событие run свежее её.
+        if (runEventsRef.current === before && stateRef.current.run?.run_id === '') {
           dispatch({ type: 'run', run: null })
         }
         dispatch({ type: 'notice', notice: errorText(e) })
         return false
       }
     },
-    [projectId, dispatch, stateRef],
+    [projectId, dispatch, stateRef, runEventsRef],
   )
 }
 
@@ -211,12 +229,13 @@ export function useEditor(projectId: string) {
     stateRef.current = state
   }, [state])
   const myCidsRef = useRef(new Set<string>())
+  const runEventsRef = useRef(0)
   const load = useLoad(projectId, dispatch, stateRef, socketRef)
   const exports = useExports(projectId, dispatch)
-  useProjectSocket(projectId, { dispatch, load, myCidsRef, exports }, stateRef, socketRef)
+  useProjectSocket(projectId, { dispatch, load, myCidsRef, stateRef, runEventsRef, exports }, stateRef, socketRef)
 
   const { commit, undo, redo } = useHistory(dispatch, stateRef, socketRef, myCidsRef)
-  const send = useSend(projectId, dispatch, stateRef)
+  const send = useSend(projectId, dispatch, stateRef, runEventsRef)
   const setSharing = useCallback((sharing: Sharing) => {
     dispatch({ type: 'sharing', sharing })
   }, [])

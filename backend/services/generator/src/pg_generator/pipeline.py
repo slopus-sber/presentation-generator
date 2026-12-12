@@ -4,12 +4,16 @@ generate: материалы → документ, edit: правка слова
 """
 
 import logging
+import re
 import tempfile
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from pg_core.models import (
+    STAGES,
+    TOPIC_MAX_CHARS,
+    TOPIC_STAGES_THIRD,
     Deck,
     DeckMode,
     EditJob,
@@ -27,10 +31,9 @@ from .llm import LLMProvider
 
 log = logging.getLogger(__name__)
 
-Progress = Callable[[int, str], Awaitable[None]]
+# (stage, message, *, stages=None)
+Progress = Callable[..., Awaitable[None]]
 
-# Короче этого (и без файлов) текст считается темой, а не докладом.
-TOPIC_MAX_CHARS = 600
 # Содержательных слайдов: от 3 до 18 (плюс титульный и финальный).
 MIN_CONTENT_SLIDES = 3
 MAX_CONTENT_SLIDES = 18
@@ -53,6 +56,25 @@ class Deps:
 def _n(n: int, one: str, few: str, many: str) -> str:
     """Число со словом в нужной форме: 3 упоминания, 5 упоминаний."""
     return f"{n} {plural(n, one, few, many)}"
+
+
+_SPEAKER_RE = re.compile(
+    r"^[ \t]*Доклад(?:чик|ывает)[ \t]*[:\u2014\u2013-][ \t]*(.{3,150}?)[ \t.]*$",
+    re.MULTILINE,
+)
+
+
+def find_speaker(texts: list[str]) -> str:
+    """Докладчик из строки «Докладчик: ФИО, должность» в начале материалов.
+
+    Берётся из исходного текста на нашей стороне и в LLM не уходит:
+    на титульном слайде нужны настоящие ФИО, а модель видит только метки.
+    """
+    for text in texts:
+        m = _SPEAKER_RE.search(text[:3000])
+        if m:
+            return m.group(1).strip()
+    return ""
 
 
 def _used_facts(slides: list[Slide]) -> set[str]:
@@ -89,14 +111,25 @@ def _fallback_title(job: GenerateJob) -> str:
     return first[:MAX_TITLE_CHARS].strip() or "Презентация"
 
 
-async def _read_materials(job: GenerateJob, deps: Deps) -> Materials:
-    """Режим «по документу», блоки текста материалов и просьба пользователя."""
+def _long_prompt(job: GenerateJob) -> bool:
+    """Текст запроса — доклад, а не тема.
+
+    Повтор генерации по теме (job.topic) остаётся темой, даже если с
+    уточнением текст стал длиннее. Короткая справка с цифрами — тоже
+    документ: её цифры надо проверять.
+    """
     prompt = job.prompt.strip()
-    # Короткая справка с цифрами — тоже документ: её цифры надо проверять.
-    long_prompt = len(prompt) > TOPIC_MAX_CHARS or (
+    if job.topic:
+        return False
+    return len(prompt) > TOPIC_MAX_CHARS or (
         len(prompt) >= MIN_SOURCE_CHARS
         and len(find_numbers(prompt)) >= MIN_NUMBERS_FOR_DOCUMENT
     )
+
+
+async def _read_materials(job: GenerateJob, deps: Deps) -> Materials:
+    """Режим «по документу», блоки текста материалов и просьба пользователя."""
+    long_prompt = _long_prompt(job)
     if not (job.sources or long_prompt):
         if not job.prompt.strip():
             msg = "Напишите тему презентации или прикрепите доклад"
@@ -127,11 +160,20 @@ async def _read_materials(job: GenerateJob, deps: Deps) -> Materials:
     return Materials(grounded=True, blocks=blocks, request=request, truncated=truncated)
 
 
-async def generate(job: GenerateJob, deps: Deps, progress: Progress) -> Deck:
+async def generate(job: GenerateJob, deps: Deps, progress_raw: Progress) -> Deck:
     """Документ презентации из материалов или темы."""
+    grounded_hint = bool(job.sources) or _long_prompt(job)
+    # По теме третий этап — не поиск цифр, а продумывание структуры.
+    stages = STAGES if grounded_hint else [*STAGES[:2], TOPIC_STAGES_THIRD, *STAGES[3:]]
+
+    async def progress(stage: int, message: str) -> None:
+        await progress_raw(stage, message, stages=stages)
+
     await progress(0, "Читаем материалы")
     materials = await _read_materials(job, deps)
     grounded, blocks, request = materials.grounded, materials.blocks, materials.request
+    # Докладчик — из формы или строки «Докладчик: …» в материалах; в LLM не уходит.
+    speaker = job.speaker or find_speaker([b.text for b in blocks])
 
     pii = privacy.PiiMap()
     await progress(1, "Скрываем ФИО и контакты")
@@ -139,7 +181,8 @@ async def generate(job: GenerateJob, deps: Deps, progress: Progress) -> Deck:
     request_anon = privacy.anonymize(request, pii)
 
     hidden = _n(len(pii.by_label), "упоминание", "упоминания", "упоминаний")
-    await progress(2, f"Скрыли {hidden} ФИО и контактов. Ищем цифры и даты")
+    after = "Ищем цифры и даты" if grounded else "Продумываем структуру"
+    await progress(2, f"Скрыли {hidden} ФИО и контактов. {after}")
     registry, text = facts.extract(anon_blocks) if grounded else ({}, "")
 
     mode: DeckMode = "grounded" if grounded else "topic"
@@ -172,14 +215,14 @@ async def generate(job: GenerateJob, deps: Deps, progress: Progress) -> Deck:
     await progress(4, "Проверяем слайды")
     # Цифры в названии тоже привязываем к фактам источника,
     # иначе они выглядят непроверенными.
-    title_segs = composer.Checker(registry, pii, mode).segments(
+    title_segs = composer.Checker(registry, pii, mode, source=text).segments(
         pii.hide_known(title), "название"
     ) or [Segment(text=title)]
     all_slides = [
         Slide(
             kind="title",
             title=title_segs,
-            subtitle=[Segment(text=job.speaker)] if job.speaker else [],
+            subtitle=[Segment(text=speaker)] if speaker else [],
         ),
         *slides,
         Slide(kind="closing", title=[Segment(text="Спасибо за внимание!")]),
@@ -233,6 +276,7 @@ async def edit(job: EditJob, deps: Deps, progress: Progress) -> tuple[Deck, str]
     await progress(3, "Выполняем просьбу")
     ctx = await context.load(deps.storage, job.project_id)
     pii = ctx.pii if ctx else privacy.PiiMap()
+    known = len(pii.by_label)
     registry = ctx.facts if ctx else dict(job.deck.facts)
     text = ctx.text if ctx else ""
     instruction = privacy.anonymize(job.instruction, pii)
@@ -243,25 +287,38 @@ async def edit(job: EditJob, deps: Deps, progress: Progress) -> tuple[Deck, str]
         composer.Source(text, registry, pii),
         job.focus_slide,
     )
-    # Карта ПДн могла пополниться: пользователь вписал новые ФИО или контакты.
-    await context.save(
-        deps.storage,
-        job.project_id,
-        context.ProjectContext(
-            mode=job.deck.mode,
-            request=ctx.request if ctx else "",
-            text=text,
-            facts=registry,
-            pii_encrypted=context.ProjectContext.encrypt(pii),
-        ),
-    )
+    # Карта ПДн пополнилась: пользователь вписал новые ФИО или контакты —
+    # их метки нужны и следующим правкам.
+    if ctx is None or len(pii.by_label) > known:
+        await context.save(
+            deps.storage,
+            job.project_id,
+            context.ProjectContext(
+                mode=job.deck.mode,
+                request=ctx.request if ctx else "",
+                text=text,
+                facts=registry,
+                pii_encrypted=context.ProjectContext.encrypt(pii),
+            ),
+        )
 
     new_slides = _keep_service_slides(job.deck.slides, slides)
     if title != job.deck.title:
-        # Новое название — на титульный слайд, где бы он ни стоял.
+        # Новое название — на титульный слайд, где бы он ни стоял; его цифры
+        # тоже привязываются к фактам источника.
+        checker = composer.Checker(
+            registry,
+            pii,
+            job.deck.mode,
+            composer.manual_numbers(job.deck),
+            source=text,
+        )
+        segs = checker.segments(pii.hide_known(title), "название")
         for i, s in enumerate(new_slides):
             if s.kind == "title":
-                new_slides[i] = s.model_copy(update={"title": [Segment(text=title)]})
+                new_slides[i] = s.model_copy(
+                    update={"title": segs or [Segment(text=title)]}
+                )
                 break
     transitions = {s.id: s.transition for s in job.deck.slides}
     for slide in slides:

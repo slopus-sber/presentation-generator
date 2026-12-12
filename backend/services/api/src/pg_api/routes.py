@@ -22,6 +22,7 @@ from fastapi import (
 )
 from fastapi.responses import RedirectResponse, StreamingResponse
 from pg_core.models import (
+    TOPIC_MAX_CHARS,
     Deck,
     EditJob,
     ExportFormat,
@@ -32,6 +33,7 @@ from pg_core.models import (
 from pg_core.storage import EXPORT_MIME, Storage
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import access, auth, bus, disk, service, yandex
@@ -132,9 +134,14 @@ def _sharing_view(project: Project, role: access.Role) -> dict[str, Any]:
 
 
 def _safe_name(name: str) -> str:
-    """Имя файла без каталогов и служебных символов."""
-    name = Path(name or "file").name
-    return re.sub(r"[^\w.\- ()]+", "_", name)[:120] or "file"
+    """Имя файла без каталогов и служебных символов.
+
+    Длинное имя обрезается по основе, расширение сохраняется.
+    """
+    p = Path(Path(name or "file").name)
+    stem = re.sub(r"[^\w.\- ()]+", "_", p.stem)[:100] or "file"
+    suffix = re.sub(r"[^\w.]+", "", p.suffix)[:10]
+    return stem + suffix
 
 
 # --- Сессия и аккаунты ---
@@ -218,7 +225,11 @@ async def register(
         password_hash=auth.hash_password(body.password),
     )
     db.add(user)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:  # та же почта зарегистрирована параллельным запросом
+        await db.rollback()
+        raise HTTPException(409, "Аккаунт с такой почтой уже есть — войдите") from None
     owner = await auth.principal_of(db, user)
     moved = await auth.claim(db, guest, owner)
     await db.commit()
@@ -563,10 +574,16 @@ async def post_message(
         # Генерация не удалась раньше: повторяем с исходными материалами —
         # файлами, вставленным текстом доклада, числом слайдов и докладчиком —
         # и дописываем к ним новую просьбу.
-        srcs = (
-            await db.execute(select(Source).where(Source.project_id == project.id))
-        ).scalars()
+        srcs = list(
+            (
+                await db.execute(select(Source).where(Source.project_id == project.id))
+            ).scalars()
+        )
         prompt, slides, speaker = _retry_settings(first, body.text)
+        # Короткий запрос без файлов — тема: уточнение не должно переводить
+        # повтор в режим «по документу», даже если текст стал длиннее.
+        original = first.text.strip() if first else ""
+        topic = not srcs and len(original) <= TOPIC_MAX_CHARS
         run = Run(project_id=project.id, kind="generate", status="queued")
         db.add(run)
         project.status = "generating"
@@ -579,6 +596,7 @@ async def post_message(
                 sources=[SourceFile(key=s.s3_key, name=s.name) for s in srcs],
                 slides=slides,
                 speaker=speaker,
+                topic=topic,
             )
         )
     else:

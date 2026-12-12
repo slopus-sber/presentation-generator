@@ -82,6 +82,8 @@ def test_edit_sends_manually_typed_pii_anonymized() -> None:
         title="Отчёт",
         slides=[
             Slide(
+                # id задан: случайный мог содержать «912».
+                id="s1",
                 kind="bullets",
                 title=[Segment(text="Контакты")],
                 items=[

@@ -94,6 +94,16 @@ function ThumbItem({ slide, index, count, on, flash, drag, dropTarget, draggable
   )
 }
 
+/**
+ * Куда встанет перетащенный слайд. Метка рисуется над целью: слайд встаёт перед ней,
+ * а после изъятия слайда сверху цель сдвигается на 1. null — слайд остаётся на месте.
+ */
+function dropIndex(slides: Slide[], id: string | null, target: number): number | null {
+  const from = slides.findIndex((x) => x.id === id)
+  const to = from < target ? target - 1 : target
+  return from < 0 || to === from ? null : to
+}
+
 // Миниатюры слайдов: выбор, перетаскивание, стрелки клавиатуры.
 export function Thumbs({ slides, current, onSelect, onMove, flash }: Props) {
   const [drag, setDrag] = useState<string | null>(null)
@@ -104,12 +114,13 @@ export function Thumbs({ slides, current, onSelect, onMove, flash }: Props) {
   }, [])
   const drop = useCallback(
     (i: number) => {
-      if (drag !== null) {
-        onMove?.(drag, i)
+      const to = dropIndex(slides, drag, i)
+      if (drag !== null && to !== null) {
+        onMove?.(drag, to)
       }
       end()
     },
-    [drag, onMove, end],
+    [drag, slides, onMove, end],
   )
   return (
     <ol className="thumbs" aria-label="Слайды">

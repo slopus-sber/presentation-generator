@@ -107,12 +107,15 @@ async def _generated(db: AsyncSession, res: JobResult, project: Project) -> list
 
 async def _merge_user_ops(
     db: AsyncSession, project: Project, deck: Deck, since: int | None
-) -> tuple[Deck, bool]:
+) -> tuple[Deck, int, int]:
     """Накладывает на ответ ассистента правки людей, сделанные, пока он работал.
 
     Ассистент правил снимок документа с ревизией since. Всё, что люди изменили
     после, применяется поверх его результата: ручная правка слайда важнее.
-    Второе значение — были ли такие правки.
+
+    Returns:
+        Документ, число наложенных правок и число правок, которые применить
+        не удалось (слайд, который правил человек, ассистент удалил).
     """
     row = (
         await db.execute(
@@ -120,7 +123,7 @@ async def _merge_user_ops(
         )
     ).scalar_one()
     if since is None or row.revision == since:
-        return deck, False
+        return deck, 0, 0
     later = (
         await db.execute(
             select(DeckOp)
@@ -128,14 +131,15 @@ async def _merge_user_ops(
             .order_by(DeckOp.revision)
         )
     ).scalars()
+    merged = lost = 0
     for entry in later:
+        merged += 1
         try:
             op = OpEnvelope.model_validate({"op": entry.op}).op
             deck = apply_op(deck, op, trusted=entry.author == "assistant")
         except (OpError, ValueError):
-            # Слайд, который правил человек, ассистент удалил — правка не нужна.
-            continue
-    return deck, True
+            lost += 1
+    return deck, merged, lost
 
 
 async def _edited(db: AsyncSession, res: JobResult, project: Project) -> list[Event]:
@@ -150,13 +154,13 @@ async def _edited(db: AsyncSession, res: JobResult, project: Project) -> list[Ev
             {"run_id": res.run_id, "error": True},
         )
         return [{"t": "message", "message": service.message_view(msg)}]
-    deck, merged = await _merge_user_ops(db, project, res.deck, res.revision)
+    deck, merged, lost = await _merge_user_ops(db, project, res.deck, res.revision)
     ops: list[Op] = [
         ReplaceSlides(slides=deck.slides, facts=deck.facts),
         SetTitle(title=deck.title),
     ]
     reply = res.reply
-    if merged:
+    if merged > lost:
         reply += " Ваши правки, сделанные за это время, сохранены."
     try:
         revision, _ = await service.apply_ops(db, project.id, ops, "assistant")
@@ -169,6 +173,17 @@ async def _edited(db: AsyncSession, res: JobResult, project: Project) -> list[Ev
             {"run_id": res.run_id, "error": True},
         )
         return [{"t": "message", "message": service.message_view(msg)}]
+    if lost:
+        reply += (
+            f" {lost} "
+            + plural(
+                lost,
+                "ручная правка не применилась",
+                "ручные правки не применились",
+                "ручных правок не применились",
+            )
+            + ": ассистент убрал слайды, к которым они относились."
+        )
     msg = await service.add_message(
         db,
         project.id,
@@ -235,6 +250,16 @@ async def handle(res: JobResult) -> None:
         # (с зашифрованной картой ПДн) и файлы уже после удаления — убираем их.
         if project is None:
             await disk.storage.delete_prefix(f"projects/{res.project_id}/")
+            return
+        closed = await db.get(Run, uuid.UUID(res.run_id))
+        if closed is not None and closed.status not in {"queued", "running"}:
+            # Запуск уже закрыт как потерянный (reap), пользователь мог начать
+            # новый — итог устарел.
+            log.warning(
+                "Итог %s %s пришёл после закрытия запуска — пропускаем",
+                res.kind,
+                res.run_id,
+            )
             return
         run = await _finish(db, res)
         project.updated_at = datetime.now(UTC)

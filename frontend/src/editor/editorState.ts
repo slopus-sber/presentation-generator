@@ -150,7 +150,12 @@ function onRemote(s: EditorState, a: Extract<Action, { type: 'remote' }>): Edito
   if (!s.deck) {
     return s
   }
-  const { deck, inverse } = applyAll(s.deck, a.ops)
+  const applied = applyAll(s.deck, a.ops)
+  const { inverse } = applied
+  // Замена всех слайдов стирает и неподтверждённые локальные правки. Сервер применит их после неё,
+  // поэтому и здесь накладываем их заново — иначе редактор разойдётся с сервером.
+  const replaced = s.pending.length > 0 && a.ops.some((op) => op.type === 'replace_slides')
+  const deck = replaced ? replay(applied.deck, s.pending) : applied.deck
   // Правку ассистента можно отменить так же, как свою.
   if (a.author !== 'assistant') {
     return { ...s, deck, revision: Math.max(s.revision, a.revision) }

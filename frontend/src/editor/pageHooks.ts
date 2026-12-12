@@ -6,24 +6,29 @@ import type { Slide, YandexStatus } from '../api/types'
 const CHAT_KEY = 'pg.chat.open'
 
 function readChatOpen() {
+  // На узком экране чат открывается поверх слайда, поэтому там он по умолчанию свёрнут.
+  const wide = window.matchMedia('(min-width: 1101px)').matches
   try {
-    return localStorage.getItem(CHAT_KEY) !== '0'
+    const saved = localStorage.getItem(CHAT_KEY)
+    return saved === null ? wide : saved === '1' && wide
   } catch {
-    return true
+    return wide
   }
 }
 
-// Чат открыт или скрыт — запоминаем между визитами.
+// Чат открыт или скрыт — запоминаем между визитами только выбор пользователя,
+// а не значение по умолчанию для узкого экрана.
 export function useChatOpen() {
   const [chatOpen, setChatOpen] = useState(readChatOpen)
-  useEffect(() => {
+  const choose = useCallback((open: boolean) => {
+    setChatOpen(open)
     try {
-      localStorage.setItem(CHAT_KEY, chatOpen ? '1' : '0')
+      localStorage.setItem(CHAT_KEY, open ? '1' : '0')
     } catch {
       // Хранилище недоступно.
     }
-  }, [chatOpen])
-  return [chatOpen, setChatOpen] as const
+  }, [])
+  return [chatOpen, choose] as const
 }
 
 // Подсказка внизу экрана исчезает сама через 6 секунд.
@@ -114,7 +119,9 @@ export function useAiFlash(aiChange: { slideId: string | null; at: number } | nu
   useEffect(() => {
     let t: number | undefined
     if (at !== undefined) {
-      const typing = isTyping(document.activeElement)
+      // Поле чата не в счёт: человек ждёт правку, которую сам попросил.
+      const active = document.activeElement
+      const typing = isTyping(active) && !(active instanceof HTMLElement && active.closest('.chat') !== null)
       const presenting = document.querySelector('dialog.slideshow[open]') !== null
       // После отрисовки нового документа.
       t = window.setTimeout(() => {

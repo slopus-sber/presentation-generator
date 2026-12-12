@@ -113,7 +113,10 @@ class OpenAICompatProvider:
             "model": self.model,
             "messages": messages,
             "temperature": 0.2,
-            "max_tokens": 12000,
+            # Предел длины ответа. max_tokens провайдер (Cloud.ru) вместе с
+            # json_schema не соблюдает, и зациклившаяся модель писала до 40 тыс.
+            # токенов за несколько минут; max_completion_tokens соблюдается.
+            "max_completion_tokens": 12000,
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {"name": name, "strict": True, "schema": schema},
@@ -127,6 +130,15 @@ class OpenAICompatProvider:
                         headers={"Authorization": f"Bearer {self.api_key}"},
                         json=body,
                     )
+                except httpx.TimeoutException as e:
+                    # Модель молчала дольше self.timeout: повтор занял бы столько
+                    # же, а задание ограничено по времени.
+                    log.warning("LLM не ответила за %s с: %s", self.timeout, e)
+                    msg = (
+                        "Нейросеть отвечает слишком долго. "
+                        "Попробуйте ещё раз чуть позже."
+                    )
+                    raise LLMError(msg) from e
                 except httpx.TransportError as e:
                     log.warning("LLM недоступна (попытка %s): %s", attempt + 1, e)
                     await _pause(attempt)

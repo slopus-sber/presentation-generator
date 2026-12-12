@@ -6,15 +6,40 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 # Версия контракта сообщений очереди. Меняется при несовместимых правках моделей ниже.
-CONTRACT_VERSION = 2
+CONTRACT_VERSION = 3
 
-SlideKind = Literal["title", "section", "bullets", "kpi", "statement", "closing"]
+SlideKind = Literal[
+    "title",
+    "section",
+    "bullets",
+    "kpi",
+    "statement",
+    "closing",
+    # Визуальные слайды: схемы и диаграммы из фигур и нативных диаграмм
+    # PowerPoint (что лежит в items[].value и text — см. slide-kinds.md).
+    # Столбчатая диаграмма: value — число, text — подпись категории.
+    "chart",
+    # Доли полосами прогресса: value — процент, text — что измерено.
+    "progress",
+    # Было → стало: ровно два пункта, крупные цифры и стрелка между ними.
+    "compare",
+    # Шкала времени: value — дата или период, text — событие.
+    "timeline",
+    # Схема этапов со стрелками: value — название этапа, text — описание.
+    "process",
+    # Сетка смысловых блоков: value — заголовок блока, text — описание.
+    "cards",
+    # Одна главная цифра (первый пункт) и пояснения к ней (остальные).
+    "focus",
+]
 DeckMode = Literal["grounded", "topic"]
 RunKind = Literal["generate", "edit", "export"]
 ExportFormat = Literal["pptx", "pdf"]
 RunStatus = Literal["queued", "running", "done", "error"]
 
 # Этапы генерации в порядке выполнения; индекс этапа уходит в событие прогресса.
+# В режиме «по теме» цифры из источника не ищутся: третий этап называется иначе.
+TOPIC_STAGES_THIRD = "Продумываем структуру"
 STAGES: list[str] = [
     "Читаем материалы",
     "Скрываем персональные данные",
@@ -60,7 +85,11 @@ class Segment(BaseModel):
 
 
 class Item(BaseModel):
-    """Пункт слайда. Для kpi: value — крупная цифра, text — подпись."""
+    """Пункт слайда.
+
+    value — крупная цифра, дата или заголовок блока (смысл зависит от вида
+    слайда), text — подпись.
+    """
 
     id: str = Field(default_factory=new_id)
     text: list[Segment] = Field(default_factory=list)
@@ -165,6 +194,10 @@ class SourceFile(BaseModel):
     name: str
 
 
+# Короче этого (и без файлов) текст задания считается темой, а не докладом.
+TOPIC_MAX_CHARS = 600
+
+
 class GenerateJob(BaseModel):
     """Задание на генерацию презентации."""
 
@@ -177,6 +210,9 @@ class GenerateJob(BaseModel):
     slides: int = 10
     # Идёт на титул напрямую и никогда не уходит в LLM.
     speaker: str = ""
+    # Режим «по теме», даже если текст задания длиннее TOPIC_MAX_CHARS
+    # (повтор с уточнением).
+    topic: bool = False
 
 
 class EditJob(BaseModel):

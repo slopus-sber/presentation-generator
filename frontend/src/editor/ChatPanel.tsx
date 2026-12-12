@@ -23,7 +23,8 @@ type Props = {
 type BubbleProps = { m: ChatMessage; actions: boolean } & Pick<Props, 'canUndoAi' | 'onUndoAi' | 'onShowAi'>
 
 function Bubble({ m, actions, canUndoAi, onUndoAi, onShowAi }: BubbleProps) {
-  const files = m.meta.files ?? []
+  // одинаковые имена вложений показываем один раз (они же — ключи списка)
+  const files = [...new Set(m.meta.files ?? [])]
   return (
     <li className={`bubble ${m.role}${m.meta.error === true ? ' err' : ''}`}>
       {m.text !== '' && <p>{m.text}</p>}
@@ -141,7 +142,7 @@ function hintText(busy: boolean, hasDeck: boolean) {
   return hasDeck ? 'Ассистент работает — можно продолжать править вручную' : 'Ассистент готовит презентацию'
 }
 
-// Отправка сообщения: поле очищается, только если сервер принял просьбу.
+// Отправка сообщения: поле очищается, только если сервер принял просьбу и отправлен набранный текст.
 function useSend(onSend: Props['onSend'], blocked: boolean) {
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
@@ -155,8 +156,9 @@ function useSend(onSend: Props['onSend'], blocked: boolean) {
         setSending(true)
         const ok = await onSend(t)
         setSending(false)
+        // Пример просьбы не стирает набранный текст: поле очищаем, только если в нём отправленный текст
         if (ok) {
-          setText('')
+          setText((current) => (current === value ? '' : current))
         }
       })()
     },

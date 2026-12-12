@@ -95,7 +95,7 @@ class ExportTracker {
   // Сборка упала до события export: кнопку не держим, если не ждём Диск.
   onRunError = () => {
     if (!this.disk) {
-      this.dispatch({ type: 'exporting', value: null })
+      this.stop()
     }
   }
 

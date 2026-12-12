@@ -1,14 +1,15 @@
 import { useLayoutEffect, useRef } from 'react'
-import type { ReactNode } from 'react'
-import type { Item, Segment, Slide } from '../api/types'
-import { EditableText } from './EditableText'
-import { MAX_ITEMS, newId, plain } from '../lib/ops'
+import type { Item, Slide } from '../api/types'
+import { plain } from '../lib/ops'
+import { field, itemActions, plainLen, type EditProps, type KindProps } from './slideParts'
+import { SlideVisual } from './slideVisuals'
 import './slide.css'
 
 // Слайд в фирменном стиле. Один компонент рисует миниатюры, обложки в кабинете и редактируемый слайд.
 // Слайд вёрстается на холсте 960×540 (1 px = 1 pt слайда PPTX 33,87 × 19,05 см) с геометрией и кеглями
 // из макетов шаблона и render_pptx.py, а затем масштабируется под ширину контейнера. Так миниатюра —
 // уменьшенная копия слайда: браузер не поднимает мелкий шрифт до минимального кегля и не ломает переносы.
+// Визуальные виды (диаграмма, доли, шкала и т. п.) повторяют вёрстку экспорта, чтобы в PowerPoint было то же, что в редакторе.
 
 const CANVAS_WIDTH = 960
 // Пороги кеглей — те же, что в backend/services/generator/src/pg_generator/render_pptx.py
@@ -19,9 +20,6 @@ const TITLE_SLIDE_LONG_CHARS = 70
 const STATEMENT_LONG_CHARS = 60
 const MIN_FIT = 0.5
 const FIT_STEP = 0.05
-const FOCUS_DELAY_MS = 30
-
-const plainLen = (segs: Segment[]) => plain(segs).trim().length
 
 /** Класс кегля заголовка, если генератор PPTX задаёт его сам; иначе кегль макета. */
 function titleSizeClass(slide: Slide): string {
@@ -93,61 +91,7 @@ function useCanvas() {
   return { frame, canvas }
 }
 
-type EditProps = {
-  onChange: (s: Slide) => void
-}
-
-type FieldExtra = Partial<React.ComponentProps<typeof EditableText>>
-
-/** Фокус на пункт после перерисовки. */
-function focusItem(id: string) {
-  window.setTimeout(() => document.querySelector<HTMLElement>(`[data-item="${id}"] .edit`)?.focus(), FOCUS_DELAY_MS)
-}
-
-/** Поле слайда: при правке — редактируемое, иначе — просто текст. */
-function field(editing: boolean, segs: Segment[], set: (v: Segment[]) => void, label: string, placeholder: string, className: string, extra?: FieldExtra): ReactNode {
-  return editing ? (
-    <EditableText segs={segs} onCommit={set} label={label} placeholder={placeholder} className={className} {...extra} />
-  ) : (
-    <div className={className}>{plain(segs)}</div>
-  )
-}
-
-/** Правка пунктов и карточек: Enter добавляет следующий, Backspace в пустом удаляет. */
-function itemActions(slide: Slide, edit: EditProps | undefined) {
-  const setItem = (i: number, patch: Partial<Item>) => {
-    edit?.onChange({ ...slide, items: slide.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) })
-  }
-  const addItemAfter = (i: number, current: Segment[]) => {
-    if (!edit) {
-      return
-    }
-    const items = slide.items.map((it, j) => (j === i ? { ...it, text: current } : it))
-    if (items.length >= (slide.kind === 'kpi' ? MAX_ITEMS.kpi : MAX_ITEMS.bullets)) {
-      edit.onChange({ ...slide, items })
-      return
-    }
-    const item: Item = { id: newId(), text: [], value: [] }
-    items.splice(i + 1, 0, item)
-    edit.onChange({ ...slide, items })
-    focusItem(item.id)
-  }
-  const removeItem = (i: number) => {
-    if (!edit || slide.items.length <= 1) {
-      return
-    }
-    const prev = slide.items[i - 1]
-    edit.onChange({ ...slide, items: slide.items.filter((_, j) => j !== i) })
-    if (prev) {
-      focusItem(prev.id)
-    }
-  }
-  return { setItem, addItemAfter, removeItem }
-}
-
-type Actions = ReturnType<typeof itemActions>
-
-function Bullets({ slide, editing, actions }: { slide: Slide; editing: boolean; actions: Actions }) {
+function Bullets({ slide, editing, actions }: KindProps) {
   return (
     <div className={`sbody-box ${bulletsSizeClass(slide.items)}`} data-fit="">
       <ul className="sbullets">
@@ -164,7 +108,7 @@ function Bullets({ slide, editing, actions }: { slide: Slide; editing: boolean; 
   )
 }
 
-function Kpi({ slide, editing, actions }: { slide: Slide; editing: boolean; actions: Actions }) {
+function Kpi({ slide, editing, actions }: KindProps) {
   // Раскладка и кегли — как в _kpi_cards генератора: больше трёх карточек — мельче шрифт
   const n = slide.items.length
   return (
@@ -209,6 +153,7 @@ export function SlideView({ slide, n, edit }: { slide: Slide; n?: number; edit?:
         )}
         {slide.kind === 'bullets' && <Bullets slide={slide} editing={editing} actions={actions} />}
         {slide.kind === 'kpi' && <Kpi slide={slide} editing={editing} actions={actions} />}
+        <SlideVisual slide={slide} editing={editing} actions={actions} />
         {n !== undefined && n > 1 && <span className="snum">{n}</span>}
       </div>
     </div>

@@ -3,6 +3,10 @@
 Тот же набор операций реализован на фронтенде (frontend/src/lib/ops.ts).
 """
 
+from typing import Any
+
+from pydantic import ValidationError
+
 from .models import (
     Deck,
     DeleteSlide,
@@ -10,6 +14,7 @@ from .models import (
     InsertSlide,
     MoveSlide,
     Op,
+    OpEnvelope,
     ReplaceSlides,
     Segment,
     SetTitle,
@@ -92,6 +97,23 @@ def apply_op(deck: Deck, op: Op, *, trusted: bool = True) -> Deck:
         case ReplaceSlides():
             _replace(d, op, trusted=trusted)
     return d
+
+
+def replay(deck: Deck, ops: list[dict[str, Any]]) -> tuple[Deck, int]:
+    """Накладывает записанные правки пользователя на другой документ.
+
+    Returns:
+        Документ и число операций, которые не удалось применить.
+    """
+    lost = 0
+    for raw in ops:
+        try:
+            deck = apply_op(
+                deck, OpEnvelope.model_validate({"op": raw}).op, trusted=False
+            )
+        except (OpError, ValidationError):
+            lost += 1
+    return deck, lost
 
 
 def _replace(d: Deck, op: ReplaceSlides, *, trusted: bool) -> None:

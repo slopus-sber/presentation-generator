@@ -14,14 +14,59 @@ from importlib import resources
 from typing import Any
 
 from pg_core.models import Deck, DeckMode, Fact, Item, Segment, Slide, SlideKind
-from pg_core.numbers import DIGIT_RE, NUMBER_RE
+from pg_core.numbers import DIGIT_RE, NUMBER_RE, parse_value, unit_key
 
 from .facts import FACT_TOKEN_RE
 from .llm import LLMProvider
 from .privacy import PiiMap, anonymize
 
-CONTENT_KINDS = ["section", "bullets", "kpi", "statement"]
+
+@dataclass(frozen=True)
+class KindSpec:
+    """Сколько пунктов на слайде и что лежит в items[].value.
+
+    value: "none" — пусто, "number" — число (в «по документу» — ссылка на факт),
+    "required" — непустое, "label" — по желанию, "focus" — число у первого
+    пункта, пусто у остальных. numbers_in_text — можно ли ссылаться на факты
+    в подписи (года на оси диаграммы).
+    """
+
+    min_items: int
+    max_items: int
+    value: str
+    numbers_in_text: bool = False
+
+
+# Брендбук: не больше 5 пунктов на слайде.
+SPECS: dict[str, KindSpec] = {
+    "bullets": KindSpec(1, 5, "none"),
+    "kpi": KindSpec(2, 4, "number"),
+    "chart": KindSpec(2, 8, "number", numbers_in_text=True),
+    "progress": KindSpec(2, 5, "number"),
+    "compare": KindSpec(2, 2, "number", numbers_in_text=True),
+    "timeline": KindSpec(3, 5, "required"),
+    "process": KindSpec(3, 4, "label"),
+    "cards": KindSpec(3, 5, "label"),
+    "focus": KindSpec(2, 5, "focus"),
+    "section": KindSpec(0, 0, "none"),
+    "statement": KindSpec(0, 0, "none"),
+}
+CONTENT_KINDS = list(SPECS)
 PII_RE = re.compile(r"\[[A-ZА-ЯЁ]+_\d+\]")
+# Обозначения, где цифры приклеены к буквам: «3D», «5G», «10а», «COVID-19».
+# Это не величины, и фактами они не размечаются; на слайде допустимы,
+# если такие же есть в источнике или в документе.
+GLUED_RE = re.compile(r"(?<![\w])(?=[\w-]*\d)(?=[\w-]*[^\W\d_])[\w]+(?:-[\w]+)*")
+
+
+def glued_key(token: str) -> str:
+    """Ключ обозначения без хвоста-слова.
+
+    «3D-принтеры» и «3D-принтеров» → «3d», «COVID-19» → «covid-19».
+    """
+    parts = token.split("-")
+    last = max(i for i, p in enumerate(parts) if DIGIT_RE.search(p))
+    return "-".join(parts[: last + 1]).lower()
 
 
 def _schema(*, with_reply: bool) -> dict[str, Any]:
@@ -126,6 +171,8 @@ def _stems(text: str) -> set[str]:
 
 
 _DASH = Segment(text=" — ")
+# Название презентации длиннее не сохраняется (так же режет редактор).
+MAX_TITLE = 200
 
 
 @dataclass(frozen=True)
@@ -146,12 +193,19 @@ class Checker:
         pii: PiiMap,
         mode: DeckMode,
         allowed_numbers: set[str] | None = None,
+        source: str = "",
     ) -> None:
-        """Готовит проверку; allowed_numbers — цифры, вписанные пользователем."""
+        """Готовит проверку.
+
+        allowed_numbers — цифры, вписанные пользователем; source — текст
+        источника, из него берутся допустимые обозначения вроде «3D».
+        """
         self.facts = facts
         self.pii = pii
         self.mode = mode
         self.allowed = allowed_numbers or set()
+        self.glued = {glued_key(m.group()) for m in GLUED_RE.finditer(source)}
+        self.glued |= self.allowed
         self.errors: list[str] = []
         self._by_raw: dict[str, list[str]] = {}
         for f in facts.values():
@@ -224,6 +278,7 @@ class Checker:
     def _check_numbers(self, plain: str, where: str) -> bool:
         """В режиме «по документу» цифры допустимы только ссылками на факты."""
         ok = True
+        plain = GLUED_RE.sub(self._drop_known_glued, plain)
         for m in NUMBER_RE.finditer(plain):
             if norm(m.group()) not in self.allowed:
                 self.errors.append(
@@ -231,10 +286,14 @@ class Checker:
                     "или его нет в источнике"
                 )
                 ok = False
-        if not NUMBER_RE.search(plain) and DIGIT_RE.search(plain):
+        if DIGIT_RE.search(NUMBER_RE.sub("", plain)):
             self.errors.append(f"{where}: цифры без ссылки на факт")
             ok = False
         return ok
+
+    def _drop_known_glued(self, m: re.Match[str]) -> str:
+        """Известное обозначение («3D» из источника) не проверяется как число."""
+        return " " if glued_key(m.group()) in self.glued else m.group()
 
     def _check_labels(self, text: str, where: str) -> bool:
         """Метки ПДн должны существовать; на слайд выносятся только ФИО."""
@@ -274,61 +333,102 @@ def _joined(segs: list[Segment]) -> str:
     return "".join(s.text for s in segs)
 
 
-def _kpi_item(it: dict[str, Any], where: str, k: int, ch: Checker) -> Item | None:
-    """Цифра kpi: ровно одно число в value и подпись без чисел."""
-    text = ch.segments(it.get("text", ""), f"{where}, пункт {k}")
-    value = ch.segments(it.get("value", ""), f"{where}, цифра {k}")
-    if value is None or text is None or not _joined(value).strip():
-        return None
-    if any(s.fact for s in text):
-        ch.errors.append(
-            f"{where}, подпись {k}: в подписи к цифре не должно быть чисел "
-            "— число уже в value"
-        )
-        return None
-    if ch.mode == "grounded" and not any(s.fact for s in value):
-        ch.errors.append(
-            f"{where}, цифра {k}: в value нужна ровно одна ссылка вида {{F-n}}"
-        )
-        return None
-    return Item(value=value, text=text)
+def _s(v: object) -> str:
+    """Строка из поля ответа модели: провайдер может вернуть null или число."""
+    if isinstance(v, str):
+        return v
+    return "" if v is None else str(v)
 
 
-def _bullet_item(it: dict[str, Any], where: str, k: int, ch: Checker) -> Item | None:
-    """Пункт списка; число, положенное моделью в value, переносим в начало текста."""
-    text = ch.segments(it.get("text", ""), f"{where}, пункт {k}")
-    if text is None:
-        return None
-    value = ch.segments(it.get("value", ""), f"{where}, пункт {k}") or []
-    if _joined(value).strip():
-        text = [*value, _DASH, *text] if text else value
-    return Item(text=text) if text else None
+def _merge(item: Item) -> Item:
+    """Пункт для текстового слайда: значение переносится в начало текста."""
+    if not _joined(item.value).strip():
+        return Item(id=item.id, text=item.text)
+    if not _joined(item.text).strip():
+        return Item(id=item.id, text=item.value)
+    return Item(id=item.id, text=[*item.value, _DASH, *item.text])
 
 
 def _as_item(it: object) -> dict[str, Any]:
     """Пункт из ответа LLM; модель иногда присылает строку вместо объекта."""
     if isinstance(it, dict):
         return it
-    return {"text": str(it), "value": ""}
+    return {"text": _s(it), "value": ""}
+
+
+def _number_ok(kind: str, spec: KindSpec, item: Item, where: str, ch: Checker) -> bool:
+    """Пункт с цифрой: ссылка на факт в value и подпись без чисел."""
+    if not spec.numbers_in_text and any(s.fact for s in item.text):
+        ch.errors.append(
+            f"{where}: в подписи к цифре не должно быть чисел — число уже в value"
+        )
+        return False
+    if ch.mode == "grounded" and not any(s.fact for s in item.value):
+        ch.errors.append(f"{where}: в value нужна ровно одна ссылка вида {{F-n}}")
+        return False
+    if (
+        kind in {"chart", "progress"}
+        and parse_value(_joined(item.value).strip()) is None
+    ):
+        ch.errors.append(f"{where}: для диаграммы нужно число, а не дата")
+        return False
+    return True
+
+
+def _item(
+    kind: str, k: int, it: dict[str, Any], where: str, ch: Checker
+) -> Item | None:
+    """Пункт слайда по правилам вида; None — пункт с ошибкой (она в ch.errors)."""
+    spec = SPECS[kind]
+    text = ch.segments(_s(it.get("text")), f"{where}, пункт {k}")
+    value = ch.segments(_s(it.get("value")), f"{where}, значение {k}")
+    if text is None or value is None:
+        return None
+    item = Item(value=value, text=text)
+    rule = spec.value
+    if rule == "focus":
+        rule = "number" if k == 1 else "none"
+    if rule == "none":
+        item = _merge(item)
+        return item if _joined(item.text).strip() else None
+    if rule == "label":
+        return item if _joined(text).strip() or _joined(value).strip() else None
+    if not _joined(value).strip():
+        ch.errors.append(f"{where}, пункт {k}: нужно значение в value")
+        return None
+    if rule == "number" and not _number_ok(kind, spec, item, f"{where}, цифра {k}", ch):
+        return None
+    return item
 
 
 def _items(
     raw: dict[str, Any], kind: SlideKind, where: str, ch: Checker
 ) -> tuple[SlideKind, list[Item]]:
-    """Пункты слайда и итоговый тип: kpi без цифр становится списком."""
-    if kind not in {"bullets", "kpi"}:
+    """Пункты слайда и итоговый вид.
+
+    Если данных на визуальный вид не хватило, то, что есть, показывается
+    обычным списком.
+    """
+    spec = SPECS[kind]
+    if not spec.max_items:
         return kind, []
-    make = _kpi_item if kind == "kpi" else _bullet_item
+    raw_items = raw.get("items") or []
     items = [
         item
-        for k, it in enumerate(raw.get("items", []), 1)
-        if (item := make(_as_item(it), where, k, ch)) is not None
-    ]
-    if kind == "bullets":
-        return kind, items[:_BULLETS_MAX]
-    items = items[:_KPI_MAX]
-    if len(items) < _KPI_MIN:
-        return "bullets", [Item(text=[*i.value, _DASH, *i.text]) for i in items]
+        for k, it in enumerate(raw_items if isinstance(raw_items, list) else [], 1)
+        if (item := _item(kind, k, _as_item(it), where, ch)) is not None
+    ][: spec.max_items]
+    if len(items) < spec.min_items or (
+        kind == "focus" and not _joined(items[0].value).strip()
+    ):
+        return "bullets", [_merge(i) for i in items][: SPECS["bullets"].max_items]
+    if kind == "chart" and len({unit_key(_joined(i.value)) for i in items}) > 1:
+        # «1,4 млрд» и «900 млн» на одной оси дали бы столбцы 1,4 и 900.
+        ch.errors.append(
+            f"{where}: в диаграмме разные единицы измерения — "
+            "нужна одна единица у всех столбцов"
+        )
+        return "bullets", [_merge(i) for i in items][: SPECS["bullets"].max_items]
     return kind, items
 
 
@@ -342,14 +442,14 @@ def _slide_from(
     """Слайд из ответа LLM; известный id сохраняется (один id — один слайд)."""
     where = f"слайд {n}"
     kind: SlideKind = raw["kind"] if raw.get("kind") in CONTENT_KINDS else "bullets"
-    title = ch.segments(raw.get("title", ""), f"{where}, заголовок") or [
+    title = ch.segments(_s(raw.get("title")), f"{where}, заголовок") or [
         Segment(text="")
     ]
     sub: list[Segment] = []
     if kind == "section":
-        sub = ch.segments(raw.get("subtitle", ""), f"{where}, подзаголовок") or []
+        sub = ch.segments(_s(raw.get("subtitle")), f"{where}, подзаголовок") or []
     kind, items = _items(raw, kind, where, ch)
-    notes_segs = ch.segments(raw.get("notes", ""), f"{where}, заметки")
+    notes_segs = ch.segments(_s(raw.get("notes")), f"{where}, заметки")
     prev = old.get(raw.get("id") or "")
     # Заметки не прошли проверку — у существующего слайда оставляем прежние.
     notes = _joined(notes_segs) if notes_segs is not None else ""
@@ -373,10 +473,11 @@ def _slides_from(
 
     Название с ошибкой не заменяет прежнее: остаётся fallback_title.
     """
-    title_segs = ch.segments(data.get("title", ""), "название") or []
-    title = _joined(title_segs).strip() or fallback_title
+    title_segs = ch.segments(_s(data.get("title")), "название") or []
+    title = _joined(title_segs).strip()[:MAX_TITLE] or fallback_title
     slides: list[Slide] = []
-    for n, raw in enumerate(data.get("slides", []), 1):
+    raw_slides = data.get("slides") or []
+    for n, raw in enumerate(raw_slides if isinstance(raw_slides, list) else [], 1):
         if isinstance(raw, dict):
             slides.append(_slide_from(raw, n, ch, keep_ids, old or {}))
         else:
@@ -439,12 +540,18 @@ async def generate(
     ]
 
     def build(data: dict[str, Any]) -> tuple[tuple[str, list[Slide]], Checker]:
-        ch = Checker(source.facts, source.pii, mode)
+        ch = Checker(source.facts, source.pii, mode, source=source.text)
         return _slides_from(data, ch, set(), ""), ch
 
     _, (title, slides), warnings = await _ask(
         llm, messages, _schema(with_reply=False), build
     )
+    if not slides:
+        msg = (
+            "Нейросеть не составила ни одного слайда. "
+            "Попробуйте ещё раз или опишите задание подробнее"
+        )
+        raise ValueError(msg)
     # Объём задаёт пользователь: лишнее убираем, последний слайд с выводами сохраняем.
     if len(slides) > n_slides:
         slides = [*slides[: n_slides - 1], slides[-1]]
@@ -502,7 +609,9 @@ def manual_numbers(deck: Deck) -> set[str]:
             *(i.value for i in s.items),
         ):
             texts.extend(seg.text for seg in part if seg.fact is None)
-    return {norm(m.group()) for t in texts for m in NUMBER_RE.finditer(t)}
+    out = {norm(m.group()) for t in texts for m in NUMBER_RE.finditer(t)}
+    out |= {glued_key(m.group()) for t in texts for m in GLUED_RE.finditer(t)}
+    return out
 
 
 async def edit(
@@ -540,11 +649,22 @@ async def edit(
     allowed = manual_numbers(deck)
 
     def build(data: dict[str, Any]) -> tuple[tuple[str, list[Slide]], Checker]:
-        ch = Checker(source.facts, source.pii, mode, allowed)
+        ch = Checker(source.facts, source.pii, mode, allowed, source=source.text)
         return _slides_from(data, ch, set(keep), deck.title, old), ch
 
     data, (title, slides), warnings = await _ask(
         llm, messages, _schema(with_reply=True), build
     )
-    reply = source.pii.restore(str(data.get("reply", ""))).strip() or "Готово."
+    if not slides and any(s.kind in CONTENT_KINDS for s in deck.slides):
+        msg = (
+            "Нейросеть вернула пустую презентацию. "
+            "Попробуйте сформулировать просьбу иначе"
+        )
+        raise ValueError(msg)
+    # В ответе чата ссылки на факты показываем числами источника, неизвестные убираем.
+    reply = FACT_TOKEN_RE.sub(
+        lambda m: source.facts[m.group(1)].raw if m.group(1) in source.facts else "",
+        _s(data.get("reply")),
+    )
+    reply = source.pii.restore(reply).strip() or "Готово."
     return title, slides, reply, warnings

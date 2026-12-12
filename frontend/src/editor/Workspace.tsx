@@ -1,4 +1,5 @@
 import type { Slide } from '../api/types'
+import { exportFallback } from '../lib/ops'
 import { SlideView } from '../components/SlideView'
 import type { EditorState } from './editorState'
 import { NotesField } from './NotesField'
@@ -46,6 +47,8 @@ type Props = {
 
 // Миниатюры, текущий слайд с правкой на месте и заметки докладчика.
 export function Workspace({ slides, slide, index, readOnly, edited, flash, actions, onSelect }: Props) {
+  // Почему слайд в PPTX выйдет обычным списком.
+  const fallback = slide ? exportFallback(slide) : null
   return (
     <>
       <Thumbs slides={slides} current={index} onSelect={onSelect} flash={flash} onMove={readOnly ? undefined : actions.onThumbMove} />
@@ -55,6 +58,7 @@ export function Workspace({ slides, slide, index, readOnly, edited, flash, actio
             <SlideView key={slide.id} slide={slide} n={index + 1} edit={readOnly ? undefined : actions.edit} />
           </div>
         )}
+        {fallback !== null && <p className="edit-hint warn">{fallback}</p>}
         {readOnly && <p className="edit-hint">У вас доступ только на просмотр. Скачать PPTX можно кнопкой сверху.</p>}
         {!readOnly && !edited && <p className="edit-hint">Нажмите на текст, чтобы изменить его. Enter в пункте — новый пункт.</p>}
         {slide && <NotesField key={slide.id} notes={slide.notes} readOnly={readOnly} onCommit={actions.onNotes} />}

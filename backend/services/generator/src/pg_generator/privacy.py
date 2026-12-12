@@ -45,6 +45,9 @@ _FIRST_NAMES = (
 )
 _FIRST = rf"(?:{_FIRST_NAMES})[{_LO}]{{0,3}}"
 
+# Метка места в PATTERNS, где выполняется проход по упоминаниям с инициалами.
+_INITIALS_PASS = re.compile(r"(?!)")
+
 PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("EMAIL", re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")),
     # Документы — только с ключевым словом: иначе любое длинное число — «номер».
@@ -78,8 +81,8 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
             rf"\s+[{_UP}]*(?:ВИЧ|ИЧ|ВН|ЧН)[{_UP}]{{0,3}}{_NE}"
         ),
     ),
-    ("ФИО", re.compile(rf"{_NB}{_SURNAME}\s?{_INIT}")),
-    ("ФИО", re.compile(rf"{_INIT}\s?{_SURNAME}{_NE}")),
+    # «Фамилия И. О.» и «И. О. Фамилия» — особым проходом, см. _initials_spans.
+    ("ФИО", _INITIALS_PASS),
     ("ФИО", re.compile(rf"{_NB}{_SURNAME_TYPED}\s[{_UP}]\.(?!\s?[{_UP}]\.)")),
     ("ФИО", re.compile(rf"{_NB}[{_UP}]\.\s?{_SURNAME_TYPED}{_NE}")),
     ("ФИО", re.compile(rf"{_NB}{_FIRST}\s+{_SURNAME_TYPED}{_NE}")),
@@ -161,9 +164,47 @@ def _label(pii: PiiMap, kind: str, m: re.Match[str]) -> str:
     return pii.label_for(kind, m.group())
 
 
+# «Фамилия И. О.» и «И. О. Фамилия». Ищутся вместе: в «Директор И. В. Смирнов»
+# первый шаблон принял бы за фамилию «Директор», и настоящая фамилия ушла бы в LLM.
+_SURNAME_INITS = re.compile(rf"{_NB}(?P<s>{_SURNAME})\s?{_INIT}")
+_INITS_SURNAME = re.compile(rf"{_INIT}\s?(?P<s>{_SURNAME}){_NE}")
+_SURNAME_LIKE = re.compile(_SURNAME_TYPED)
+
+
+def _initials_spans(text: str) -> list[tuple[int, int]]:
+    """Упоминания с инициалами без пересечений.
+
+    При споре выигрывает вариант, где слово рядом с инициалами похоже на фамилию.
+    """
+    cands = [
+        (m.start(), m.end(), _SURNAME_LIKE.fullmatch(m.group("s")) is not None)
+        for p in (_SURNAME_INITS, _INITS_SURNAME)
+        for m in p.finditer(text)
+    ]
+    cands.sort(key=lambda c: (not c[2], c[0]))
+    taken: list[tuple[int, int]] = []
+    for start, end, _ in cands:
+        if all(end <= a or start >= b for a, b in taken):
+            taken.append((start, end))
+    return sorted(taken)
+
+
 def anonymize(text: str, pii: PiiMap) -> str:
     """Текст с метками вместо ФИО и контактов; карта пополняется."""
     text = pii.hide_known(text)
     for kind, pattern in PATTERNS:
-        text = pattern.sub(partial(_label, pii, kind), text)
+        if pattern is _INITIALS_PASS:
+            text = _hide_initials(text, pii)
+        else:
+            text = pattern.sub(partial(_label, pii, kind), text)
     return text
+
+
+def _hide_initials(text: str, pii: PiiMap) -> str:
+    """Заменяет упоминания с инициалами метками по порядку в тексте."""
+    parts: list[str] = []
+    pos = 0
+    for start, end in _initials_spans(text):
+        parts += [text[pos:start], pii.label_for("ФИО", text[start:end])]
+        pos = end
+    return "".join([*parts, text[pos:]])

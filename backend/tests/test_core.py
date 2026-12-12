@@ -13,7 +13,7 @@ from pg_core.models import (
     UpdateSlide,
 )
 from pg_core.numbers import find_numbers, parse_value
-from pg_core.ops import OpError, apply_op
+from pg_core.ops import OpError, apply_op, replay
 from pg_core.text import plural
 
 
@@ -68,6 +68,31 @@ def test_numbers() -> None:
     assert parse_value("1 742 000") == 1742000
     assert parse_value("78,4") == 78.4
     assert parse_value("12.05.2025") is None
+
+
+def test_replay_user_ops_over_assistant_result() -> None:
+    # Ассистент переписал слайды с s0 по s2 и удалил s2;
+    # пользователь тем временем правил s1 и s2.
+    assistant = Deck(
+        title="Новое",
+        slides=[
+            Slide(id=i, kind="bullets", title=[Segment(text=f"ИИ {i}")])
+            for i in ("s0", "s1")
+        ],
+    )
+    user_ops = [
+        UpdateSlide(
+            slide=Slide(id="s1", kind="bullets", title=[Segment(text="Ручная")])
+        ).model_dump(mode="json"),
+        UpdateSlide(
+            slide=Slide(id="s2", kind="bullets", title=[Segment(text="Пропадёт")])
+        ).model_dump(mode="json"),
+        SetTitle(title="Моё название").model_dump(mode="json"),
+    ]
+    d, lost = replay(assistant, user_ops)
+    assert [s.title[0].text for s in d.slides] == ["ИИ s0", "Ручная"]
+    assert d.title == "Моё название"
+    assert lost == 1
 
 
 def test_plural() -> None:

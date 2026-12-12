@@ -187,7 +187,7 @@ async def _parse_ops(
 async def _apply(ws: WebSocket, conn: Conn, data: dict[str, Any]) -> None:
     """Применяет операции клиента и рассылает их остальным."""
     project_id = conn.project_id
-    cid = str(data.get("cid", ""))
+    cid = str(data.get("cid", ""))[:64]
     ops = await _parse_ops(ws, conn, data, cid)
     if ops is None:
         return
@@ -197,6 +197,9 @@ async def _apply(ws: WebSocket, conn: Conn, data: dict[str, Any]) -> None:
         await ws.send_json({"t": "ack", "cid": cid, "revision": int(done)})
         return
     async with Session() as db:
+        if await db.get(DeckRow, project_id) is None:
+            await _reject(ws, cid, "Презентация ещё не готова")
+            return
         try:
             revision, _ = await service.apply_ops(db, project_id, ops, "user")
             await db.commit()
@@ -234,6 +237,25 @@ async def _apply(ws: WebSocket, conn: Conn, data: dict[str, Any]) -> None:
             "by": conn.presence["name"],
         },
     )
+
+
+async def _handle(
+    ws: WebSocket, conn: Conn, project_id: str, data: dict[str, Any]
+) -> None:
+    """Одно сообщение клиента: правка или ping."""
+    if data.get("t") == "ops":
+        try:
+            await _apply(ws, conn, data)
+        except WebSocketDisconnect:
+            raise
+        # Сбой одной правки не должен рвать соединение: клиент получит отказ.
+        except Exception:
+            log.exception("Не удалось применить правку")
+            cid = str(data.get("cid", ""))[:64]
+            await _reject(ws, cid, "Не удалось сохранить правку")
+    elif data.get("t") == "ping":
+        await access.presence_touch(project_id, conn.presence)
+        await ws.send_json({"t": "pong"})
 
 
 @router.websocket("/api/ws/projects/{project_id}")
@@ -274,11 +296,8 @@ async def project_socket(ws: WebSocket, project_id: str) -> None:
                 data = json.loads(raw)
             except json.JSONDecodeError:
                 continue
-            if data.get("t") == "ops":
-                await _apply(ws, conn, data)
-            elif data.get("t") == "ping":
-                await access.presence_touch(project_id, conn.presence)
-                await ws.send_json({"t": "pong"})
+            if isinstance(data, dict):
+                await _handle(ws, conn, project_id, data)
     except (WebSocketDisconnect, RuntimeError):
         # RuntimeError — соединение уже закрыл сервер (доступ отозван).
         pass

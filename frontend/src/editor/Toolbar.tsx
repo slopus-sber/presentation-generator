@@ -1,16 +1,28 @@
 import { useCallback, useRef, useState, type ChangeEvent } from 'react'
 import type { Slide, SlideKind, Transition } from '../api/types'
-import { KIND_LABEL, MAX_ITEMS } from '../lib/ops'
+import { KIND_ITEMS, KIND_LABEL } from '../lib/ops'
 import { useDismiss } from '../lib/useDismiss'
 
-const ADDABLE: SlideKind[] = ['bullets', 'kpi', 'section', 'statement']
+const TEXT_KINDS: SlideKind[] = ['bullets', 'section', 'statement']
+const VISUAL_KINDS: SlideKind[] = ['kpi', 'chart', 'progress', 'compare', 'focus', 'timeline', 'process', 'cards']
+// Меню «+ Слайд»: текстовые виды и схемы
+const KIND_GROUPS: [string, SlideKind[]][] = [
+  ['Текст', TEXT_KINDS],
+  ['Схемы и диаграммы', VISUAL_KINDS],
+]
+// Вид слайда в выпадающем списке: текстовые, титул и финал — отдельно от схем
+const KIND_OPTIONS: [string, SlideKind[]][] = [
+  ['Текст', [...TEXT_KINDS, 'title', 'closing']],
+  ['Схемы и диаграммы', VISUAL_KINDS],
+]
+// Порядок пунктов списка целиком: по нему selectedIndex переводится в вид слайда
+const CONVERTIBLE: SlideKind[] = KIND_OPTIONS.flatMap(([, kinds]) => kinds)
 const TRANSITIONS: [Transition, string][] = [
   ['none', 'Без эффекта'],
   ['fade', 'Плавно'],
   ['cover', 'Наплыв'],
   ['wipe', 'Стирание'],
 ]
-const CONVERTIBLE: SlideKind[] = ['bullets', 'kpi', 'section', 'statement', 'title', 'closing']
 
 type Props = {
   slide: Slide | null
@@ -67,9 +79,14 @@ function AddMenu({ onAdd, disabled }: { onAdd: (k: SlideKind) => void; disabled:
         Слайд
       </button>
       {open && (
-        <div className="menu" role="menu">
-          {ADDABLE.map((k) => (
-            <AddItem key={k} kind={k} onPick={pick} />
+        <div className="menu kinds" role="menu">
+          {KIND_GROUPS.map(([group, kinds]) => (
+            <div key={group} className="menu-group">
+              <span className="menu-head">{group}</span>
+              {kinds.map((k) => (
+                <AddItem key={k} kind={k} onPick={pick} />
+              ))}
+            </div>
           ))}
         </div>
       )}
@@ -108,10 +125,14 @@ function KindSelect({ slide, disabled, onKind }: Pick<Props, 'slide' | 'disabled
     <label className="tool select">
       <span className="tlabel">Вид слайда</span>
       <select value={slide?.kind ?? 'bullets'} onChange={change} disabled={disabled || slide === null} aria-label="Тип слайда">
-        {CONVERTIBLE.map((k) => (
-          <option key={k} value={k}>
-            {KIND_LABEL[k]}
-          </option>
+        {KIND_OPTIONS.map(([group, kinds]) => (
+          <optgroup key={group} label={group}>
+            {kinds.map((k) => (
+              <option key={k} value={k}>
+                {KIND_LABEL[k]}
+              </option>
+            ))}
+          </optgroup>
         ))}
       </select>
     </label>
@@ -152,10 +173,11 @@ function SlideActions(p: Pick<Props, 'slide' | 'index' | 'count' | 'disabled' | 
 // Панель инструментов редактора: действия над текущим слайдом, отмена и повтор.
 export function Toolbar(p: Props) {
   const s = p.slide
-  const canItems = s !== null && (s.kind === 'bullets' || s.kind === 'kpi')
-  const itemsFull = s !== null && s.items.length >= (s.kind === 'kpi' ? MAX_ITEMS.kpi : MAX_ITEMS.bullets)
+  const spec = s === null ? undefined : KIND_ITEMS[s.kind]
+  const canItems = spec !== undefined && spec.max > spec.min
+  const itemsFull = spec !== undefined && s !== null && s.items.length >= spec.max
   const undoTitle = p.undoLabel === undefined || p.undoLabel === '' ? 'Отменить (Ctrl+Z)' : `Отменить: ${p.undoLabel} (Ctrl+Z)`
-  const itemLabel = s?.kind === 'kpi' ? 'Добавить цифру' : 'Добавить пункт'
+  const itemLabel = spec?.add ?? 'Добавить пункт'
   return (
     <div className="toolbar" role="toolbar" aria-label="Панель инструментов">
       <div className="tgroup">
