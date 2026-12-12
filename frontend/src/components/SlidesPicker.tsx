@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useCallback, useRef, useState, type ChangeEvent } from 'react'
 import { useDismiss } from '../lib/useDismiss'
 import { clampSlides as clamp, MAX_SLIDES, MIN_SLIDES, slidesOk } from './slidesLimits'

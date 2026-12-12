@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import type { Op, ServerEvent } from './types'
 
 // Сообщения сервера — граница доверия: пропускаем только объекты с полем t.

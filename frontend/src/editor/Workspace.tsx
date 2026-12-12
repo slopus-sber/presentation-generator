@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import type { Slide } from '../api/types'
 import { exportFallback, plain } from '../lib/ops'
 import type { EditorState } from './editorState'

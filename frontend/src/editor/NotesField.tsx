@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react'
 
 // Заметки докладчика: черновик не сбрасывается, если документ обновился во время ввода,

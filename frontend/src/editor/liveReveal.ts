@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import type { DraftDeck, Item, Segment, Slide } from '../api/types'
 import { plain } from '../lib/ops'
 

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import type { Item, Segment, Slide } from '../api/types'
 import { plain } from './ops'
 

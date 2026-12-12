@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { userColor } from '../lib/userColor'
 import { fieldBox, fieldsOf, selectionBoxes, selectionIn, type Box } from './cursorGeometry'

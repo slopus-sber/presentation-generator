@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import type { VoiceState } from '../lib/useVoice'
 
 type Props = { state: VoiceState; disabled: boolean; onToggle: () => void }

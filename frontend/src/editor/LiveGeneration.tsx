@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { DraftDeck, RunInfo, Slide } from '../api/types'
 import { SlideView } from '../components/SlideView'

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useMemo } from 'react'
 import type { Op, Slide, SlideKind, Transition } from '../api/types'
 import { blankSlide, newId } from '../lib/ops'

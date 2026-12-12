@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import type { AccessMode, ChatMessage, ExportFormat, Project, ProjectBrief, Role, Sharing, User, YandexStatus } from './types'
 
 const SOMETHING_WRONG = 'Что-то пошло не так. Обновите страницу и попробуйте ещё раз.'

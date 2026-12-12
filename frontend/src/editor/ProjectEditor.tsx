@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ChatPanel } from './ChatPanel'
 import { EditorTop } from './EditorTop'

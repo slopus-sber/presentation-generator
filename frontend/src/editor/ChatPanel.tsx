@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import type { ChatMessage, RunInfo } from '../api/types'
 import { VoiceButton } from '../components/VoiceButton'

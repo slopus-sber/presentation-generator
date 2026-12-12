@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import type { ReactNode } from 'react'
 import type { Item, Slide } from '../api/types'
 import { chartHorizontal, parseNumber, plain } from '../lib/ops'

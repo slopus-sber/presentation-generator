@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useEffect, useState, type RefObject } from 'react'
 
 export const ACCEPT = '.docx,.pdf,.pptx,.txt,.md'

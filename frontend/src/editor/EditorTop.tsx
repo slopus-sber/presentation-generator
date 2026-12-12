@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useCallback, useMemo, useState, type FocusEvent, type KeyboardEvent } from 'react'
 import type { Deck, ExportFormat, Op, Project, Sharing, Slide, YandexStatus } from '../api/types'
 import { Brand } from '../components/Header'

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import type { CursorLayout } from './cursorHooks'
 
 // Курсоры других участников поверх слайда: указатель с именем, рамка поля, которое правят, и выделенный текст.

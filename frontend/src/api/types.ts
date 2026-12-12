@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 // Типы повторяют pg_core.models и ответы pg_api.
 
 export type Segment = { text: string; fact?: string | null }

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import type { ReactNode } from 'react'
 import type { Item, Segment, Slide } from '../api/types'
 import { blankItem, blankNote, isNote, KIND_ITEMS, MIXED_KINDS, plain } from '../lib/ops'

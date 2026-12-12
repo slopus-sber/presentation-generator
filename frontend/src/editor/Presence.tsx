@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useCallback } from 'react'
 import type { PresenceUser, Slide } from '../api/types'
 import { avatarStyle } from '../lib/userColor'

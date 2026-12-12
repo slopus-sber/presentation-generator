@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { Slide } from '../api/types'
 import { CARET } from './liveReveal'

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api } from '../api/http'
 import type { User } from '../api/types'

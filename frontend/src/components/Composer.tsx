@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useCallback, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { joinText, useVoice, voiceSupported, type Voice } from '../lib/useVoice'
 import { ACCEPT, checkFiles, useFileDrop } from './composerFiles'

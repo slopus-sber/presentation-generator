@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 // Подсказка после удаления слайда; логика — useDeleteUndo в pageHooks.
 export function UndoToast({ n, onRestore, onClose }: { n: number; onRestore: () => void; onClose: () => void }) {
   return (

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useCallback } from 'react'
 import type { Slide } from '../api/types'
 import { KIND_ITEMS } from '../lib/ops'

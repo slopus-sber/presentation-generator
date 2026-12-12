@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useCallback } from 'react'
 import type { Item, Segment, Slide } from '../api/types'
 import { blankNote, KIND_ITEMS, parseNumber, plain, splitMixed } from '../lib/ops'
