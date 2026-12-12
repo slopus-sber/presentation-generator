@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router'
-import type { Slide, SlideKind, Transition } from '../api/types'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { api } from '../api/http'
+import type { Slide, SlideKind, Transition, YandexStatus } from '../api/types'
 import { AccountNav, Brand } from '../components/Header'
 import { SlideView } from '../components/SlideView'
 import { ChatPanel } from '../editor/ChatPanel'
 import { Presence } from '../editor/Presence'
 import { ShareDialog } from '../editor/ShareDialog'
+import { ExportMenu } from '../editor/ExportMenu'
 import { Slideshow } from '../editor/Slideshow'
 import { Thumbs } from '../editor/Thumbs'
 import { Toolbar } from '../editor/Toolbar'
@@ -25,7 +27,29 @@ function readChatOpen() {
 
 export function ProjectPage() {
   const { id = '' } = useParams()
-  const { state, commit, undo, redo, send, exportPptx, setSharing, dismissNotice } = useEditor(id)
+  const { state, commit, undo, redo, send, exportDeck, exportToDisk, notify, setSharing, dismissNotice } = useEditor(id)
+  const [disk, setDisk] = useState<YandexStatus | null>(null)
+  const [params] = useSearchParams()
+  const navigate = useNavigate()
+
+  // Возврат со страницы входа Яндекса: ?yandex=connected|denied|error, ?then=disk — продолжить сохранение
+  const yandexResult = params.get('yandex')
+  const thenDisk = params.get('then') === 'disk'
+  const yandexHandled = useRef<string | null>(null)
+  useEffect(() => {
+    api.yandexStatus().then(setDisk, () => setDisk(null))
+    if (!yandexResult || yandexHandled.current === yandexResult) return
+    yandexHandled.current = yandexResult
+    navigate(`/p/${id}`, { replace: true })
+    if (yandexResult === 'connected' && thenDisk) exportToDisk()
+    else if (yandexResult === 'denied') notify('Доступ к Яндекс Диску не выдан — файл не сохранён.')
+    else if (yandexResult === 'error') notify('Не получилось подключить Яндекс Диск. Попробуйте ещё раз.')
+  }, [id, yandexResult, thenDisk, navigate, exportToDisk, notify])
+
+  const disconnectDisk = async () => {
+    await api.yandexDisconnect().catch(() => undefined)
+    setDisk(await api.yandexStatus().catch(() => null))
+  }
   const { deck, project, run } = state
   const role = project?.role ?? 'owner'
   const readOnly = role === 'viewer' || state.revoked
@@ -190,9 +214,14 @@ export function ProjectPage() {
           <button type="button" className={`btn ghost small${chatOpen ? ' on' : ''}`} onClick={() => setChatOpen(!chatOpen)} aria-pressed={chatOpen}>
             <span className="ico i-chat" aria-hidden="true" /> Чат
           </button>
-          <button type="button" className="btn primary small" onClick={exportPptx} disabled={!deck || state.revoked || state.exporting || state.pending.length > 0}>
-            {state.exporting ? 'Собираем PPTX…' : 'Скачать PPTX'}
-          </button>
+          <ExportMenu
+            exporting={state.exporting}
+            disabled={!deck || state.revoked || state.pending.length > 0}
+            disk={disk}
+            onExport={exportDeck}
+            onDisk={exportToDisk}
+            onDiskDisconnect={disconnectDisk}
+          />
         </div>
       </header>
 
@@ -221,7 +250,14 @@ export function ProjectPage() {
 
       {state.notice && (
         <div className="notice" role="status">
-          <span>{state.notice}</span>
+          <span>
+            {state.notice}
+            {state.noticeLink && (
+              <a href={state.noticeLink.href} {...(state.noticeLink.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
+                {state.noticeLink.label}
+              </a>
+            )}
+          </span>
           <button type="button" className="icon-btn" onClick={dismissNotice} aria-label="Закрыть уведомление">
             <span className="ico close" aria-hidden="true" />
           </button>

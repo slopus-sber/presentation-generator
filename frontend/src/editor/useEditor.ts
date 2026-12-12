@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef } from 'react'
-import { api } from '../api/http'
+import { ApiError, api } from '../api/http'
 import { ProjectSocket, type SocketStatus } from '../api/socket'
-import type { ChatMessage, Deck, Op, PresenceUser, Project, RunInfo, ServerEvent, Sharing } from '../api/types'
+import type { ChatMessage, Deck, ExportFormat, ExportTarget, Op, PresenceUser, Project, RunInfo, ServerEvent, Sharing } from '../api/types'
 import { applyOp, inverseOp, newId } from '../lib/ops'
 
 // Состояние редактора: документ с ревизией сервера, неподтверждённые правки, стеки отмены и повтора,
@@ -11,6 +11,7 @@ import { applyOp, inverseOp, newId } from '../lib/ops'
 
 type Step = { ops: Op[]; inverse: Op[]; label: string }
 type Pending = { cid: string; ops: Op[] }
+export type NoticeLink = { href: string; label: string; external?: boolean }
 
 export type EditorState = {
   project: Project | null
@@ -24,7 +25,8 @@ export type EditorState = {
   socket: SocketStatus
   error: string | null
   notice: string | null
-  exporting: boolean
+  noticeLink: NoticeLink | null // ссылка в уведомлении, например «Открыть на Диске»
+  exporting: ExportTarget | null // что сейчас собирается
   aiChange: { slideId: string | null; at: number } | null // последняя правка ассистента — к ней переходит редактор
   me: { conn: string; principal: string } | null // это соединение — чтобы не показывать себя среди соавторов
   presence: PresenceUser[]
@@ -42,8 +44,8 @@ type Action =
   | { type: 'run'; run: RunInfo | null }
   | { type: 'socket'; status: SocketStatus }
   | { type: 'error'; error: string | null }
-  | { type: 'notice'; notice: string | null }
-  | { type: 'exporting'; value: boolean }
+  | { type: 'notice'; notice: string | null; link?: NoticeLink | undefined }
+  | { type: 'exporting'; value: ExportTarget | null }
   | { type: 'me'; conn: string; principal: string }
   | { type: 'presence'; users: PresenceUser[] }
   | { type: 'sharing'; sharing: Sharing }
@@ -61,7 +63,8 @@ const initial: EditorState = {
   socket: 'connecting',
   error: null,
   notice: null,
-  exporting: false,
+  noticeLink: null,
+  exporting: null,
   aiChange: null,
   me: null,
   presence: [],
@@ -127,7 +130,7 @@ function reducer(s: EditorState, a: Action): EditorState {
       }
     }
     case 'reset':
-      return { ...s, deck: a.deck, revision: a.revision, pending: [], undo: [], redo: [], notice: a.notice }
+      return { ...s, deck: a.deck, revision: a.revision, pending: [], undo: [], redo: [], notice: a.notice, noticeLink: null }
     case 'deck':
       return { ...s, deck: a.deck, revision: a.revision, pending: [], undo: [], redo: [] }
     case 'message':
@@ -139,7 +142,7 @@ function reducer(s: EditorState, a: Action): EditorState {
     case 'error':
       return { ...s, error: a.error }
     case 'notice':
-      return { ...s, notice: a.notice }
+      return { ...s, notice: a.notice, noticeLink: a.link ?? null }
     case 'exporting':
       return { ...s, exporting: a.value }
     case 'me':
@@ -161,7 +164,8 @@ export function useEditor(projectId: string) {
     stateRef.current = state
   }, [state])
   const myCids = useRef(new Set<string>())
-  const waitingExport = useRef(false)
+  const waitingExport = useRef<ExportFormat | null>(null)
+  const waitingDisk = useRef(false)
 
   const load = useCallback(async () => {
     try {
@@ -207,7 +211,7 @@ export function useEditor(projectId: string) {
           break
         case 'run':
           if (e.kind === 'export') {
-            if (e.status === 'error') dispatch({ type: 'exporting', value: false })
+            if (e.status === 'error' && !waitingDisk.current) dispatch({ type: 'exporting', value: null })
             break
           }
           dispatch({ type: 'run', run: e.status === 'done' || e.status === 'error' ? null : e })
@@ -222,12 +226,24 @@ export function useEditor(projectId: string) {
           if (e.role === null) dispatch({ type: 'revoked' })
           else load() // роль или режим ссылки изменились — перечитываем проект с новыми правами
           break
+        case 'disk':
+          if (!waitingDisk.current) break
+          waitingDisk.current = false
+          dispatch({ type: 'exporting', value: null })
+          if (e.ok) dispatch({ type: 'notice', notice: `Сохранено на Яндекс Диск: «${e.name}»`, link: e.url ? { href: e.url, label: 'Открыть в Яндекс Документах', external: true } : undefined })
+          else if (e.reconnect)
+            dispatch({ type: 'notice', notice: e.error ?? 'Подключите Яндекс Диск заново.', link: { href: api.yandexLoginUrl(`/p/${projectId}?then=disk`), label: 'Подключить заново' } })
+          else dispatch({ type: 'notice', notice: e.error ?? 'Не получилось сохранить на Яндекс Диск.' })
+          break
         case 'export':
-          if (!waitingExport.current) break
-          waitingExport.current = false
-          dispatch({ type: 'exporting', value: false })
-          if (e.ok && e.export_id) download(e.export_id)
-          else dispatch({ type: 'notice', notice: `Не получилось собрать PPTX: ${e.error ?? 'попробуйте ещё раз'}` })
+          if (!waitingExport.current || (e.format && e.format !== waitingExport.current)) break
+          {
+            const format = waitingExport.current
+            waitingExport.current = null
+            dispatch({ type: 'exporting', value: null })
+            if (e.ok && e.export_id) download(e.export_id)
+            else dispatch({ type: 'notice', notice: `Не получилось собрать ${format.toUpperCase()}: ${e.error ?? 'попробуйте ещё раз'}` })
+          }
           break
       }
     }
@@ -273,23 +289,44 @@ export function useEditor(projectId: string) {
     [projectId],
   )
 
-  const exportPptx = useCallback(async () => {
-    dispatch({ type: 'exporting', value: true })
-    try {
-      const res = await api.requestExport(projectId)
-      if (res.ready && res.export_id) {
-        dispatch({ type: 'exporting', value: false })
-        download(res.export_id)
-      } else {
-        waitingExport.current = true
+  const exportDeck = useCallback(
+    async (format: ExportFormat) => {
+      dispatch({ type: 'exporting', value: format })
+      try {
+        const res = await api.requestExport(projectId, format)
+        if (res.ready && res.export_id) {
+          dispatch({ type: 'exporting', value: null })
+          download(res.export_id)
+        } else {
+          waitingExport.current = format
+        }
+      } catch (e) {
+        dispatch({ type: 'exporting', value: null })
+        dispatch({ type: 'notice', notice: (e as Error).message })
       }
+    },
+    [projectId, download],
+  )
+
+  // PPTX — в папку приложения на Яндекс Диске; без подключённого Диска — сначала вход через Яндекс ID
+  const exportToDisk = useCallback(async () => {
+    const login = () => window.location.assign(api.yandexLoginUrl(`/p/${projectId}?then=disk`))
+    dispatch({ type: 'exporting', value: 'disk' })
+    try {
+      const status = await api.yandexStatus()
+      if (!status.connected) return login()
+      waitingDisk.current = true
+      await api.requestExport(projectId, 'pptx', 'yandex_disk')
     } catch (e) {
-      dispatch({ type: 'exporting', value: false })
+      waitingDisk.current = false
+      if (e instanceof ApiError && e.status === 409 && e.message.includes('Яндекс')) return login()
+      dispatch({ type: 'exporting', value: null })
       dispatch({ type: 'notice', notice: (e as Error).message })
     }
-  }, [projectId, download])
+  }, [projectId])
 
   const setSharing = useCallback((sharing: Sharing) => dispatch({ type: 'sharing', sharing }), [])
+  const notify = useCallback((notice: string) => dispatch({ type: 'notice', notice }), [])
 
-  return { state, commit, undo, redo, send, exportPptx, setSharing, dismissNotice: () => dispatch({ type: 'notice', notice: null }) }
+  return { state, commit, undo, redo, send, exportDeck, exportToDisk, notify, setSharing, dismissNotice: () => dispatch({ type: 'notice', notice: null }) }
 }

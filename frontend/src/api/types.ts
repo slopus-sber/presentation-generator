@@ -70,6 +70,11 @@ export type Project = ProjectBrief & Sharing & {
   active_run: RunInfo | null
 }
 
+export type ExportFormat = 'pptx' | 'pdf'
+// Что сейчас собирается: файл для скачивания или PPTX для Яндекс Диска
+export type ExportTarget = ExportFormat | 'disk'
+export type YandexStatus = { available: boolean; connected: boolean; login: string }
+
 export type User = { id: string; email: string; name: string }
 
 // События WebSocket канала проекта
@@ -83,5 +88,6 @@ export type ServerEvent =
   | ({ t: 'run' } & RunInfo)
   | { t: 'message'; message: ChatMessage }
   | { t: 'deck'; revision: number; deck: Deck; project: ProjectBrief }
-  | { t: 'export'; ok: boolean; export_id?: string; error?: string }
+  | { t: 'export'; ok: boolean; export_id?: string; error?: string; format?: ExportFormat | null }
+  | { t: 'disk'; ok: boolean; name?: string; url?: string; folder_url?: string; error?: string; reconnect?: boolean }
   | { t: 'pong' }

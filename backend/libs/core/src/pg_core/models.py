@@ -11,6 +11,7 @@ CONTRACT_VERSION = 2
 SlideKind = Literal["title", "section", "bullets", "kpi", "statement", "closing"]
 DeckMode = Literal["grounded", "topic"]
 RunKind = Literal["generate", "edit", "export"]
+ExportFormat = Literal["pptx", "pdf"]
 RunStatus = Literal["queued", "running", "done", "error"]
 
 # Этапы генерации в порядке выполнения; индекс этапа уходит в событие прогресса.
@@ -163,6 +164,7 @@ class ExportJob(BaseModel):
     deck: Deck
     revision: int
     speaker: str = ""
+    format: ExportFormat = "pptx"
 
 
 Job = Annotated[GenerateJob | EditJob | ExportJob, Field(discriminator="kind")]
@@ -184,7 +186,8 @@ class JobResult(BaseModel):
     deck: Deck | None = None  # generate: новый документ; edit: документ после правки
     reply: str = ""  # ответ ассистента в чат
     revision: int | None = None  # edit/export: ревизия, к которой относится результат
-    export_key: str | None = None  # export: ключ PPTX в S3
+    export_key: str | None = None  # export: ключ файла в S3
+    export_format: ExportFormat | None = None  # export: формат файла по export_key
 
 
 class RunEvent(BaseModel):

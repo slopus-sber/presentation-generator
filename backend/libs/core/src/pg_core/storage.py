@@ -64,3 +64,7 @@ class Storage:
 
 
 PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+PDF_MIME = "application/pdf"
+
+# Форматы экспорта: MIME-тип файла для скачивания.
+EXPORT_MIME = {"pptx": PPTX_MIME, "pdf": PDF_MIME}
