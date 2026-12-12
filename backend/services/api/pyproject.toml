@@ -1,0 +1,27 @@
+[project]
+name = "pg-api"
+version = "0.1.0"
+description = "Сервис API: приём запросов, статусы генерации, выдача файлов"
+requires-python = ">=3.12"
+dependencies = [
+    "pg-core",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "python-multipart>=0.0.12",
+    "redis>=5.2",
+    "sqlalchemy[asyncio]>=2.0",
+    "asyncpg>=0.32.0",
+    "alembic>=1.20.1",
+    "argon2-cffi>=25.1.0",
+    "itsdangerous>=2.2.0",
+]
+
+[project.scripts]
+api = "pg_api:main"
+
+[tool.uv.sources]
+pg-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.8.15,<0.9.0"]
+build-backend = "uv_build"

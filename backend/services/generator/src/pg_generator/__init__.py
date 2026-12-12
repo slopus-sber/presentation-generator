@@ -1,0 +1,96 @@
+"""Сервис generator: забирает задания из очереди Redis, публикует прогресс и отдаёт итог в очередь результатов.
+
+В PostgreSQL generator не пишет: итог задания сохраняет api.
+"""
+
+import asyncio
+import logging
+import os
+from pathlib import Path
+
+import redis.asyncio as redis
+from pg_core.models import CONTRACT_VERSION, JobEnvelope, JobResult, RunEvent
+from pg_core.queue import JOBS_KEY, RESULTS_KEY, RUN_TTL, project_channel, run_key
+from pg_core.storage import Storage
+from pydantic import ValidationError
+
+from . import pipeline
+from .llm import LLMError, make_provider
+
+log = logging.getLogger("generator")
+
+
+def _env(name: str, default: str | None = None) -> str:
+    value = os.environ.get(name, default)
+    if value is None:
+        raise SystemExit(f"Не задана переменная окружения {name} (см. .env.example)")
+    return value
+
+
+async def _process(r: redis.Redis, raw: bytes, deps: pipeline.Deps) -> None:
+    try:
+        job = JobEnvelope.model_validate_json(raw).job
+    except ValidationError:
+        log.exception("Не удалось разобрать задание")
+        return
+    if job.contract_version != CONTRACT_VERSION:
+        log.error("Задание %s с версией контракта %s, ожидалась %s", job.run_id, job.contract_version, CONTRACT_VERSION)
+        return
+
+    async def progress(stage: int, message: str, status: str = "running") -> None:
+        event = RunEvent(run_id=job.run_id, kind=job.kind, stage=stage, message=message, status=status)
+        payload = event.model_dump_json()
+        await r.set(run_key(job.run_id), payload, ex=RUN_TTL)
+        await r.publish(project_channel(job.project_id), payload)
+
+    result = JobResult(kind=job.kind, run_id=job.run_id, project_id=job.project_id, ok=True)
+    try:
+        if job.kind == "generate":
+            result.deck = await pipeline.generate(job, deps, progress)
+        elif job.kind == "edit":
+            result.deck, result.reply = await pipeline.edit(job, deps, progress)
+            result.revision = job.revision
+        else:
+            result.export_key = await pipeline.export(job, deps, progress)
+            result.revision = job.revision
+    except (ValueError, LLMError) as e:
+        result.ok, result.error = False, str(e)
+    except Exception:
+        log.exception("Сбой задания %s %s", job.kind, job.run_id)
+        result.ok, result.error = False, "Не получилось выполнить запрос. Попробуйте ещё раз."
+    await r.rpush(RESULTS_KEY, result.model_dump_json())
+
+
+async def _serve() -> None:
+    r = redis.from_url(_env("REDIS_URL", "redis://localhost:6379/0"), socket_timeout=30)
+    llm = make_provider(
+        _env("LLM_PROVIDER", "openai_compat"),
+        base_url=_env("LLM_BASE_URL"),
+        api_key=_env("LLM_API_KEY"),
+        model=_env("LLM_MODEL"),
+    )
+    template = Path(_env("TEMPLATE_PATH", str(Path(__file__).parents[5] / "МинОбр_кейс" / "Шаблон презентации (стандарт).pptx")))
+    if not template.exists():
+        raise SystemExit(f"Не найден шаблон PPTX: {template}")
+    storage = Storage.from_env()
+    await storage.ensure_bucket()
+    deps = pipeline.Deps(llm=llm, storage=storage, template=template)
+    concurrency = int(_env("GENERATOR_CONCURRENCY", "4"))
+    log.info("generator готов: шаблон %s, хранилище %s/%s", template, storage.endpoint, storage.bucket)
+
+    sem = asyncio.Semaphore(concurrency)
+    tasks: set[asyncio.Task] = set()
+    while True:
+        await sem.acquire()
+        popped = await r.blpop([JOBS_KEY], timeout=5)  # короткое ожидание: соединение не висит бесконечно
+        if popped is None:
+            sem.release()
+            continue
+        task = asyncio.create_task(_process(r, popped[1], deps))
+        tasks.add(task)
+        task.add_done_callback(lambda t: (tasks.discard(t), sem.release()))
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    asyncio.run(_serve())

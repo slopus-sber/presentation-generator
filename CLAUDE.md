@@ -18,8 +18,13 @@
 ## Структура
 
 ```
-backend/        Python-бэкенд (uv, src-layout, пакет `backend`)
+backend/        Python-бэкенд: uv workspace из двух сервисов и общей библиотеки
+  libs/core/          pg_core — модель документа, операции правки, контракты очереди, клиент S3
+  services/api/       pg_api — FastAPI: аккаунты, проекты, чат, WebSocket правок, PostgreSQL
+  services/generator/ pg_generator — разбор файлов, обезличивание, факты, LLM, правки, сборка PPTX
+  tests/              тесты ядра и генератора (pytest)
 frontend/       React + TypeScript (Vite)
+samples/        Синтетические доклады для проверки генерации
 МинОбр_кейс/    Материалы заказчика: бриф, брендбук, шаблон PPTX, легаси-артефакты (только чтение)
 .claude/docs/   Проектная документация и контекст для агентов
 CLAUDE.md       Этот файл
@@ -28,14 +33,20 @@ AGENTS.md       Ссылка на CLAUDE.md для других агентов
 
 ## Backend (`backend/`)
 
-- Python 3.12, зависимости и окружение — только через **uv** (не pip/poetry).
-- Код в `backend/src/backend/`, точка входа — `backend:main` (скрипт `backend`).
+- Python 3.12, зависимости и окружение — только через **uv** (не pip/poetry). Один workspace, общий `uv.lock`.
+- `api` — владелец данных: PostgreSQL (SQLAlchemy async + Alembic, миграции применяются при старте), REST и WebSocket. `generator` в БД не пишет: берёт задания из Redis (`pg:jobs`), публикует прогресс в канал проекта, итог кладёт в `pg:results`, файлы — в RustFS (S3). Подробнее — [system.md](.claude/docs/system.md).
+- Код, нужный обоим сервисам (модель документа, операции, контракты, клиент S3), кладём в `libs/core`, а не копируем.
+- Новая миграция — файл в `services/api/src/pg_api/migrations/versions/`.
 
 ```bash
 cd backend
-uv sync              # установить зависимости
-uv run backend       # запустить
-uv add <pkg>         # добавить зависимость
+uv sync                                   # установить зависимости всех пакетов
+docker compose up -d postgres redis rustfs   # инфраструктура (из корня репозитория)
+set -a; . ../.env; set +a                 # переменные из .env
+uv run api                                # сервис api на :8000
+uv run generator                          # сервис generator (в отдельном терминале)
+uv run pytest                             # тесты
+uv add --package pg-generator <pkg>       # зависимость в конкретный пакет
 ```
 
 ## Frontend (`frontend/`)
@@ -53,16 +64,16 @@ npm run lint         # oxlint
 
 ## Docker
 
-- `backend/Dockerfile`: сборка через uv в `.venv`, рантайм `python:3.12-slim` от пользователя `app`, команда `backend`.
-- `frontend/Dockerfile`: сборка Vite на `node:22-alpine`, раздача `dist/` через nginx (`frontend/nginx.conf`, SPA-fallback на `index.html`).
-- `docker-compose.yml` в корне поднимает оба сервиса; фронтенд — на http://localhost:8080.
+- `backend/services/api/Dockerfile` и `backend/services/generator/Dockerfile`: контекст сборки — `backend/`, uv ставит один пакет и `pg-core` в `.venv`, рантайм `python:3.12-slim` от пользователя `app`.
+- `frontend/Dockerfile`: сборка Vite на `node:22-alpine`, раздача `dist/` через nginx; `frontend/nginx.conf` проксирует `/api/` и WebSocket `/api/ws/` на сервис `api`.
+- `docker-compose.yml` поднимает postgres, redis, rustfs, api, generator и frontend; шаблон PPTX монтируется в generator. Фронтенд — на http://localhost:8080.
 
 ```bash
 docker compose build
 docker compose up
 ```
 
-Переменные окружения лежат в `.env` в корне. Файл не коммитится, compose читает его автоматически и передаёт в `backend` через `env_file`. Новую переменную добавляй и в `.env`, и в `.env.example` (он коммитится как шаблон).
+Переменные окружения лежат в `.env` в корне. Файл не коммитится, compose читает его автоматически и передаёт в `api` и `generator` через `env_file`; адреса инфраструктуры compose задаёт сам. Новую переменную добавляй и в `.env`, и в `.env.example` (он коммитится как шаблон). Секреты (`LLM_API_KEY`, `SECRET_KEY`, `PII_KEY`) — только в `.env`.
 
 Если меняешь способ запуска приложения (команду, порт, переменные окружения), обнови Dockerfile и `docker-compose.yml`.
 
@@ -76,4 +87,4 @@ docker compose up
   3. `git push --force-with-lease origin master`. Если push отклонён — снова с шага 1, а не `--force`.
 - Изменения бэкенда и фронтенда держи в своих папках; общие договорённости (API-контракты, архитектура) описывай в `.claude/docs/`.
 - Узнал о проекте что-то важное для будущих агентов (решение, договорённость, неочевидная особенность)? Запиши в `.claude/docs/` отдельным файлом и добавь ссылку в [`.claude/docs/README.md`](.claude/docs/README.md). В этот файл добавляй только то, что нужно при каждом запуске.
-- Перед завершением задачи проверь: бэкенд запускается (`uv run backend`), фронтенд собирается (`npm run build`).
+- Перед завершением задачи проверь: тесты проходят (`uv run pytest`), сервисы запускаются (`uv run api`, `uv run generator`), фронтенд собирается (`npm run build`).

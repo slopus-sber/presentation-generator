@@ -1,2 +1,11 @@
-# presentation-generator-slopus
+# presentation-generator
 
+ИИ-ассистент Министерства образования Свердловской области: текст доклада или файлы → редактируемая презентация PPTX по фирменному шаблону. Каждая цифра на слайде берётся из доклада и показывает свой источник, персональные данные скрываются до отправки в нейросеть.
+
+```bash
+cp .env.example .env   # заполнить LLM_API_KEY
+docker compose up --build
+# http://localhost:8080
+```
+
+Устройство и локальная разработка — в [CLAUDE.md](CLAUDE.md) и [.claude/docs/](.claude/docs/README.md).

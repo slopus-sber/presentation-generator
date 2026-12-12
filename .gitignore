@@ -20,3 +20,9 @@ dist/
 .env
 .env.*
 !.env.example
+
+# Данные запусков генерации (локально)
+backend/data/
+
+# Временные файлы Office
+~$*
