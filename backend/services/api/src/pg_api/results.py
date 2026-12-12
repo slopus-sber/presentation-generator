@@ -38,8 +38,6 @@ async def _generated(db: AsyncSession, res: JobResult, project: Project) -> list
         project.status, project.title, project.slide_count = "ready", deck.title, len(deck.slides)
         n = len(deck.slides)
         text = f"Готово: {n} {_plural(n, 'слайд', 'слайда', 'слайдов')}. Правьте текст прямо на слайдах или напишите мне, что изменить — например, «сократи третий слайд» или «добавь слайд с выводами»."
-        if deck.mode == "topic":
-            text += " Презентация составлена по теме без документа: цифры и даты написаны нейросетью, проверьте их перед выступлением."
         msg = await service.add_message(db, project.id, "assistant", text, {"run_id": res.run_id})
         events += [{"t": "deck", "revision": 1, "deck": deck.model_dump(mode="json"), "project": service.project_brief(project)}]
     else:

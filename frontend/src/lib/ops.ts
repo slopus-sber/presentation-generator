@@ -59,15 +59,6 @@ export function inverseOp(deck: Deck, op: Op): Op {
 export const plain = (segs: Segment[]) => segs.map((s) => s.text).join('')
 export const text = (t: string): Segment[] => (t ? [{ text: t }] : [])
 
-const DIGIT = /\d/
-
-/** Цифры, которых нет в источнике: введены вручную или написаны нейросетью в режиме «по теме». */
-export const hasUnverified = (segs: Segment[]) => segs.some((s) => !s.fact && DIGIT.test(s.text))
-
-export function slideHasUnverified(s: Slide): boolean {
-  return [s.title, s.subtitle, ...s.items.flatMap((i) => [i.text, i.value])].some(hasUnverified)
-}
-
 export const KIND_LABEL: Record<SlideKind, string> = {
   title: 'Титульный',
   section: 'Раздел',

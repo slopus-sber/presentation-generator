@@ -1,19 +1,17 @@
 import { useState } from 'react'
 import type { Slide } from '../api/types'
 import { SlideView } from '../components/SlideView'
-import { slideHasUnverified } from '../lib/ops'
 
 type Props = {
   slides: Slide[]
   current: number
   onSelect: (i: number) => void
   onMove: (id: string, to: number) => void
-  flagUnverified: boolean
   flash: string | null // миниатюра, изменённая ассистентом
 }
 
 // Миниатюры слайдов: выбор, перетаскивание, стрелки клавиатуры.
-export function Thumbs({ slides, current, onSelect, onMove, flagUnverified, flash }: Props) {
+export function Thumbs({ slides, current, onSelect, onMove, flash }: Props) {
   const [drag, setDrag] = useState<string | null>(null)
   const [over, setOver] = useState<number | null>(null)
   return (
@@ -60,11 +58,6 @@ export function Thumbs({ slides, current, onSelect, onMove, flagUnverified, flas
             onClick={() => onSelect(i)}
           >
             <SlideView slide={s} n={i + 1} />
-            {flagUnverified && slideHasUnverified(s) && (
-              <span className="tflag" title="На слайде есть цифры, которые нужно проверить" aria-label="есть цифры для проверки">
-                !
-              </span>
-            )}
           </button>
         </li>
       ))}

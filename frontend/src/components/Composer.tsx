@@ -143,7 +143,7 @@ export function Composer({ value, onChange, onSubmit, busy, error }: Props) {
         </p>
       )}
       <p className="hint">
-        С докладом цифры берутся только из него. По одной теме нейросеть напишет содержание сама — её цифры нужно будет проверить. Файлы: DOCX, PDF, PPTX, TXT до {MAX_MB} МБ.
+        Можно прикрепить DOCX, PDF, PPTX или TXT до {MAX_MB} МБ. ФИО, телефоны и email скрываются до отправки в нейросеть.
       </p>
     </form>
   )

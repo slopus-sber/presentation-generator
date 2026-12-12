@@ -1,17 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import type { Fact, Slide, SlideKind } from '../api/types'
+import type { Slide, SlideKind } from '../api/types'
 import { AccountNav, Brand } from '../components/Header'
 import { SlideView } from '../components/SlideView'
 import { ChatPanel } from '../editor/ChatPanel'
 import { Thumbs } from '../editor/Thumbs'
 import { Toolbar } from '../editor/Toolbar'
 import { useEditor } from '../editor/useEditor'
-import { blankSlide, convertSlide, newId, slideHasUnverified } from '../lib/ops'
-import { plural } from '../lib/plural'
+import { blankSlide, convertSlide, newId } from '../lib/ops'
 
 const CHAT_KEY = 'pg.chat.open'
-const DEFAULT_STAGES = ['Читаем материалы', 'Скрываем персональные данные', 'Находим цифры и даты', 'Составляем слайды', 'Проверяем факты', 'Готовим редактор']
+const DEFAULT_STAGES = ['Читаем материалы', 'Скрываем персональные данные', 'Находим цифры и даты', 'Составляем слайды', 'Проверяем слайды', 'Готовим редактор']
 
 function readChatOpen() {
   try {
@@ -26,7 +25,6 @@ export function ProjectPage() {
   const { state, commit, undo, redo, send, exportPptx, dismissNotice } = useEditor(id)
   const { deck, project, run } = state
   const [current, setCurrent] = useState(0)
-  const [fact, setFact] = useState<Fact | null>(null)
   const [chatOpen, setChatOpen] = useState(readChatOpen)
   const [flash, setFlash] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
@@ -89,12 +87,6 @@ export function ProjectPage() {
     if (state.pending.length) return { text: 'Сохраняем…', cls: '' }
     return { text: 'Сохранено', cls: 'ok' }
   }, [state.socket, state.pending.length])
-
-  const unverifiedIdx = deck ? slides.map((s, i) => (slideHasUnverified(s) ? i : -1)).filter((i) => i >= 0) : []
-  const nextUnverified = () => {
-    const next = unverifiedIdx.find((i) => i > index) ?? unverifiedIdx[0]
-    if (next !== undefined) setCurrent(next)
-  }
 
   const actions = {
     onAdd: (kind: SlideKind) => {
@@ -211,19 +203,8 @@ export function ProjectPage() {
       <div className={`ebody${deck ? '' : ' no-deck'}`}>
         {deck ? (
           <>
-            <Thumbs slides={slides} current={index} onSelect={setCurrent} flash={flash} flagUnverified onMove={(sid, to) => commit([{ type: 'move_slide', id: sid, index: to }], 'перестановка слайда')} />
+            <Thumbs slides={slides} current={index} onSelect={setCurrent} flash={flash} onMove={(sid, to) => commit([{ type: 'move_slide', id: sid, index: to }], 'перестановка слайда')} />
             <main className="canvas">
-              {unverifiedIdx.length > 0 && (
-                <div className="banner">
-                  <span>
-                    {deck.mode === 'topic' ? 'Цифры и даты написала нейросеть — проверьте выделенные ' : 'Есть цифры, которых нет в документе — проверьте выделенные '}
-                    <span className="manual">жёлтым</span> перед выступлением: {unverifiedIdx.length} {plural(unverifiedIdx.length, ['слайд', 'слайда', 'слайдов'])}.
-                  </span>
-                  <button type="button" className="btn ghost small" onClick={nextUnverified}>
-                    Следующий
-                  </button>
-                </div>
-              )}
               {slide && (
                 <div className="stage-slide">
                   <SlideView
@@ -232,41 +213,11 @@ export function ProjectPage() {
                     n={index + 1}
                     edit={{
                       onChange: (s) => commit([{ type: 'update_slide', slide: s }], 'правка текста'),
-                      onFact: (fid) => setFact(deck.facts[fid] ?? null),
                     }}
                   />
                 </div>
               )}
-              <div className="legend">
-                {state.undo.length === 0 && <span>Нажмите на текст, чтобы изменить его. Enter в пункте — новый пункт.</span>}
-                {Object.keys(deck.facts).length > 0 && (
-                  <span>
-                    <span className="fact">78,4</span> — цифра из документа, нажмите, чтобы увидеть источник
-                  </span>
-                )}
-                {unverifiedIdx.length > 0 && (
-                  <span>
-                    <span className="manual">78,4</span> — проверить
-                  </span>
-                )}
-              </div>
-              {fact && (
-                <div className="source-card" role="region" aria-label="Источник цифры">
-                  <div>
-                    <b>
-                      {fact.raw} — из «{fact.ref.source}», абзац {fact.ref.block}
-                    </b>
-                    <p>
-                      «{fact.context.split(fact.raw)[0]}
-                      <mark>{fact.raw}</mark>
-                      {fact.context.split(fact.raw).slice(1).join(fact.raw)}»
-                    </p>
-                  </div>
-                  <button type="button" className="icon-btn" onClick={() => setFact(null)} aria-label="Закрыть источник">
-                    <span className="ico close" aria-hidden="true" />
-                  </button>
-                </div>
-              )}
+              {state.undo.length === 0 && <p className="edit-hint">Нажмите на текст, чтобы изменить его. Enter в пункте — новый пункт.</p>}
               {slide && (
                 <label className="notes-field">
                   <span>Заметки докладчика</span>

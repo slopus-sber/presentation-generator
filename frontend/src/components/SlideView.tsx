@@ -4,32 +4,10 @@ import { newId, plain, text } from '../lib/ops'
 
 // Слайд в фирменном стиле. Один компонент рисует миниатюры, обложки в кабинете и редактируемый слайд.
 
-const NUM = /(\d[\d\s  .,]*\d|\d)(\s?%)?/g
-
 const plainLen = (segs: Segment[]) => plain(segs).trim().length
-
-function Static({ segs }: { segs: Segment[] }) {
-  return (
-    <>
-      {segs.map((s, i) => {
-        if (s.fact) return <span key={i} className="fact">{s.text}</span>
-        const parts: React.ReactNode[] = []
-        let pos = 0
-        for (const m of s.text.matchAll(NUM)) {
-          parts.push(s.text.slice(pos, m.index))
-          parts.push(<span key={`${i}-${m.index}`} className="manual">{m[0]}</span>)
-          pos = (m.index ?? 0) + m[0].length
-        }
-        parts.push(s.text.slice(pos))
-        return <span key={i}>{parts}</span>
-      })}
-    </>
-  )
-}
 
 type EditProps = {
   onChange: (s: Slide) => void
-  onFact: (factId: string) => void
 }
 
 export function SlideView({ slide, n, edit }: { slide: Slide; n: number; edit?: EditProps }) {
@@ -39,11 +17,9 @@ export function SlideView({ slide, n, edit }: { slide: Slide; n: number; edit?: 
 
   const field = (segs: Segment[], set: (v: Segment[]) => void, label: string, placeholder: string, className: string, extra?: Partial<React.ComponentProps<typeof EditableText>>) =>
     edit ? (
-      <EditableText segs={segs} onCommit={set} onFact={edit.onFact} label={label} placeholder={placeholder} className={className} {...extra} />
+      <EditableText segs={segs} onCommit={set} label={label} placeholder={placeholder} className={className} {...extra} />
     ) : (
-      <div className={className}>
-        <Static segs={segs} />
-      </div>
+      <div className={className}>{plain(segs)}</div>
     )
 
   const setItem = (i: number, patch: Partial<Item>) =>

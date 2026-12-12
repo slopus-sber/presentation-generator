@@ -79,7 +79,7 @@ async def generate(job: GenerateJob, deps: Deps, progress: Progress) -> Deck:
     n = max(3, min(job.slides - 2, 18))
     title, slides, warnings = await composer.generate(deps.llm, mode, text, request_anon, n, registry, pii)
 
-    await progress(4, "Проверяем, что цифры взяты из источника" if grounded else "Проверяем структуру")
+    await progress(4, "Проверяем слайды")
     # Цифры в названии тоже привязываем к фактам источника, иначе они выглядят непроверенными.
     title_segs = composer.Checker(registry, pii, mode).segments(pii.hide_known(title), "название") or [Segment(text=title)]
     all_slides = [
