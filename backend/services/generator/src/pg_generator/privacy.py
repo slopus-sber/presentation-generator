@@ -18,7 +18,8 @@ from pg_core.factcheck import common_like, norm_word, sentence_start, surname_sh
 
 _UP = "А-ЯЁ"
 _LO = "а-яё"
-_NB = rf"(?<![{_UP}{_LO}\w])"  # начало слова (\b не работает с дефисом в фамилии)
+# Начало слова: \b не работает с дефисом в фамилии.
+_NB = rf"(?<![{_UP}{_LO}\w])"
 _NE = rf"(?![{_UP}{_LO}\w])"
 _SURNAME = rf"[{_UP}][{_LO}]+(?:-[{_UP}][{_LO}]+)?"
 _NAME = rf"[{_UP}][{_LO}]+"
@@ -27,6 +28,8 @@ _INIT = rf"[{_UP}]\.\s?[{_UP}]\."
 _PHONE = "ТЕЛЕФОН"
 _BIRTH = "РОЖДЕНИЕ"
 _SCHOOL = "ШКОЛА"
+# Начало метки человека: «[ФИО_1]».
+_PERSON_LABEL = "[ФИО_"
 # Отчество в любом падеже: Иванович(а, у, ем), Ивановна(ы, е, ой), Ильич,
 # Кузьминична; «оглы», «кызы» — отдельным словом. Женское — только -овн/-евн/-ичн:
 # с любым «вн» отчеством считались «Главное», «Основная».
@@ -69,8 +72,8 @@ _FIRST = rf"(?:{_FIRST_NAMES})[{_LO}]{{0,3}}"
 # Метки мест в PATTERNS, где выполняются особые проходы: полные ФИО с отчеством
 # и упоминания с инициалами. Выражения разные: re кэширует одинаковые, и проверка
 # «is» перепутала бы метки.
-_FULL_NAMES_PASS = re.compile(r"(?!)full-names")
-_INITIALS_PASS = re.compile(r"(?!)initials")
+_FULL_NAMES_PASS = re.compile(r"[^\s\S]full-names")
+_INITIALS_PASS = re.compile(r"[^\s\S]initials")
 
 # Тип учреждения сокращением: МАОУ, МБДОУ, ГАПОУ СО, МАУ ДО и т. п.
 _ORG_ABBR = (
@@ -117,7 +120,7 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         "СНИЛС",
         re.compile(r"(?i)СНИЛС[:\s№]*\d{3}[\s-]?\d{3}[\s-]?\d{3}[\s-]?\d{2}(?!\d)"),
     ),
-    ("СНИЛС", re.compile(r"(?<![\d\w])\d{3}-\d{3}-\d{3}[\s-]\d{2}(?!\d)")),
+    ("СНИЛС", re.compile(r"(?<!\w)\d{3}-\d{3}-\d{3}[\s-]\d{2}(?!\d)")),
     # Дата рождения — только со словом-ключом; само слово остаётся (группа v).
     (
         _BIRTH,
@@ -129,14 +132,12 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     # «12.05.1985 г. р.», «1985 г.р.», «1985 года рождения», «родилась в 1985 году».
     (
         _BIRTH,
-        re.compile(
-            r"(?<![\d\w.])(?:\d{1,2}\.\d{1,2}\.)?\d{4}\s?(?:г\.\s?р\.|г\.р\.|гр\.)"
-        ),
+        re.compile(r"(?<![\w.])(?:\d{1,2}\.\d{1,2}\.)?\d{4}\s?(?:г\.\s?р\.|гр\.)"),
     ),
     (
         _BIRTH,
         re.compile(
-            r"(?i)(?<![\d\w.])(?P<v>(?:\d{1,2}\.\d{1,2}\.\d{2,4}|\d{1,2}\s+[а-яё]+\s+\d{4}"
+            r"(?i)(?<![\w.])(?P<v>(?:\d{1,2}\.\d{1,2}\.\d{2,4}|\d{1,2}\s+[а-яё]+\s+\d{4}"
             r"|\d{4}))\s+(?:года?|г\.)\s+рождения"
         ),
     ),
@@ -166,11 +167,11 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         _PHONE,
         re.compile(
-            r"(?<![\d\w])(?:\+7|8|7)[\s-]*\(?\d{3,5}\)?[\s-]*\d{1,3}(?:[\s-]?\d{2}){2}(?!\d)"
+            r"(?<!\w)(?:\+7|8|7)[\s-]*\(?\d{3,5}\)?[\s-]*\d{1,3}(?:[\s-]?\d{2}){2}(?!\d)"
         ),
     ),
-    (_PHONE, re.compile(r"(?<![\d\w])\(\d{3,5}\)\s*\d{1,3}(?:-?\d{2}){2}(?!\d)")),
-    (_PHONE, re.compile(r"(?<![\d\w.,])\d{3}-\d{2}-\d{2}(?![\d-])")),
+    (_PHONE, re.compile(r"(?<!\w)\(\d{3,5}\)\s*\d{1,3}(?:-?\d{2}){2}(?!\d)")),
+    (_PHONE, re.compile(r"(?<![\w.,])\d{3}-\d{2}-\d{2}(?![\d-])")),
     # Наименования образовательных организаций (требование юридической службы):
     # «МАОУ СОШ № 5», «гимназия № 9 имени А. С. Пушкина», «лицей «Созвездие»».
     # Скрываются раньше ФИО, чтобы «имени А. С. Пушкина» вошло в ту же метку.
@@ -212,7 +213,7 @@ def _person_key(value: str) -> str:
     return f"{words[0].lower()}:{''.join(w[0] for w in words[1:3])}"
 
 
-@dataclass
+@dataclass(slots=True)
 class PiiMap:
     """Карта замен: метка ↔ исходное значение, одна метка на одного человека."""
 
@@ -425,17 +426,18 @@ def anonymize(text: str, pii: PiiMap) -> str:
 
 # Метки, которые возвращаются на слайд настоящими значениями: ФИО и названия
 # учреждений. Контакты, документы и даты рождения на слайд не выносятся.
-SLIDE_LABELS = ("[ФИО_", "[ШКОЛА_")
+SLIDE_LABELS = (_PERSON_LABEL, f"[{_SCHOOL}_")
 
 
 def _hide_birth_near_names(text: str, pii: PiiMap) -> str:
     """Дата рождения без слова-ключа: старая дата в одной строке с человеком."""
 
     def hide(m: re.Match[str]) -> str:
+        """Метка вместо найденной даты рождения."""
         return pii.label_for(_BIRTH, m.group())
 
     return "\n".join(
-        _BIRTH_NEAR_NAME_RE.sub(hide, line) if "[ФИО_" in line else line
+        _BIRTH_NEAR_NAME_RE.sub(hide, line) if _PERSON_LABEL in line else line
         for line in text.split("\n")
     )
 
@@ -485,7 +487,7 @@ def _surnames(pii: PiiMap) -> set[str]:
     """Фамилии людей, найденных в полной форме: с именем, отчеством или инициалами."""
     out: set[str] = set()
     for label, value in pii.by_label.items():
-        if not label.startswith("[ФИО_"):
+        if not label.startswith(_PERSON_LABEL):
             continue
         words = re.findall(rf"[{_UP}][{_LO}]+(?:-[{_UP}][{_LO}]+)?", value)
         inits = re.findall(rf"[{_UP}]\.", value)
@@ -545,17 +547,19 @@ def _hide_lone_surnames(text: str, pii: PiiMap) -> str:
     common = sorted(pii.common)
 
     def hide(m: re.Match[str]) -> str:
+        """Метка вместо слова, похожего на фамилию; остальные слова — как есть."""
         word = m.group()
-        if word.lower() in _NOT_SURNAME or not surname_shape(word):
-            return word
-        # «улица Ленина», «г. Серов», «имени Пушкина» — название, а не человек.
-        if _PLACE_BEFORE_RE.search(text, 0, m.start()):
-            return word
-        # Без словаря материалов слово в начале фразы не отличить от обычного.
-        if sentence_start(text, m.start()) and (
-            not common or common_like(word, common)
-        ):
-            return word
-        return pii.label_for("ФИО", word)
+        keep = (
+            word.lower() in _NOT_SURNAME
+            or not surname_shape(word)
+            # «улица Ленина», «г. Серов», «имени Пушкина» — название, а не человек.
+            or _PLACE_BEFORE_RE.search(text, 0, m.start()) is not None
+            # Без словаря материалов слово в начале фразы не отличить от обычного.
+            or (
+                sentence_start(text, m.start())
+                and (not common or common_like(word, common))
+            )
+        )
+        return word if keep else pii.label_for("ФИО", word)
 
     return _CAP_WORD_RE.sub(hide, text)

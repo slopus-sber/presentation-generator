@@ -171,6 +171,7 @@ def test_schools_without_name_are_kept() -> None:
         "Иванова Мария Петровна, 12.05.1985 г.р., учитель.",
         "Иванова Мария Петровна, 12.05.1985 г. р., учитель.",
         "Иванова Мария Петровна, 1985 г.р., учитель.",
+        "Иванова Мария Петровна, 1985 гр., учитель.",
         "Иванова Мария Петровна, 1985 года рождения, учитель.",
         "Иванова Мария Петровна, 12 мая 1985 года рождения.",
         "Иванова Мария Петровна родилась в 1985 году.",
@@ -184,6 +185,26 @@ def test_birth_dates_hidden(text: str) -> None:
     out = privacy.anonymize(text, pii)
     assert "1985" not in out
     assert "[РОЖДЕНИЕ_1]" in out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Номер внутри другого числа или слова — не телефон и не СНИЛС.
+        "Артикул 9312-00-01 на складе.",
+        "Код А312-00-01 в реестре.",
+        "Шифр 7123-456-789 01 в архиве.",
+        "Версия 2.312-00-01 вышла.",
+    ],
+)
+def test_numbers_glued_to_other_text_kept(text: str) -> None:
+    assert _anon(text) == text
+
+
+def test_pass_markers_never_match() -> None:
+    for marker in (privacy._FULL_NAMES_PASS, privacy._INITIALS_PASS):
+        assert marker.search("full-names initials ФИО") is None
+    assert privacy._FULL_NAMES_PASS is not privacy._INITIALS_PASS
 
 
 def test_recent_event_date_near_name_is_kept() -> None:
