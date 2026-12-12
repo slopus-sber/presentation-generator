@@ -2,17 +2,21 @@
 
 import json
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pg_core.models import Deck, Op
-from pg_core.ops import apply_op
+from pg_core.ops import OpError, apply_op
 from pg_core.queue import run_key
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import bus
 from .db import DeckOp, DeckRow, Message, Project, Run
+
+# Запуск дольше этого считается потерянным (generator перезапустили, итог
+# не дошёл): срок задания в generator — 20 минут, плюс ожидание в очереди.
+STALE_AFTER = timedelta(minutes=30)
 
 
 def message_view(m: Message) -> dict[str, Any]:
@@ -47,6 +51,8 @@ async def active_run(db: AsyncSession, project_id: uuid.UUID) -> dict[str, Any] 
                 Run.project_id == project_id,
                 Run.status.in_(("queued", "running")),
                 Run.kind != "export",
+                # Потерянный запуск не должен навсегда блокировать чат.
+                Run.created_at > datetime.now(UTC) - STALE_AFTER,
             )
             .order_by(Run.created_at.desc())
             .limit(1)
@@ -93,10 +99,14 @@ async def apply_ops(
         await db.execute(
             select(DeckRow).where(DeckRow.project_id == project_id).with_for_update()
         )
-    ).scalar_one()
+    ).scalar_one_or_none()
+    if row is None:
+        msg = "Презентация ещё не готова"
+        raise OpError(msg)
     deck = Deck.model_validate(row.document)
     for op in ops:
-        deck = apply_op(deck, op)
+        # Новые факты в документ приносит только ассистент (генератор).
+        deck = apply_op(deck, op, trusted=author == "assistant")
         row.revision += 1
         db.add(
             DeckOp(

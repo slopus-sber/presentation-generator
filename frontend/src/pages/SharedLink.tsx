@@ -30,7 +30,7 @@ export function SharedLink() {
         {error ? (
           <>
             <h1>Не получается открыть презентацию</h1>
-            <p className="lead">{error}. Попросите у автора новую ссылку.</p>
+            <p className="lead">{error.replace(/\.$/u, '')}. Попросите у автора новую ссылку.</p>
             <Link to="/" className="btn primary">
               Создать свою презентацию
             </Link>

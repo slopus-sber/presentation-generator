@@ -15,7 +15,9 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new ApiError(0, 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.')
   }
-  if (resp.status === 204) return undefined as T
+  if (resp.status === 204) {
+    return undefined as T
+  }
   let body: unknown = null
   try {
     body = await resp.json()
@@ -25,13 +27,22 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   if (!resp.ok) {
     const detail = (body as { detail?: unknown } | null)?.detail
     const text =
-      typeof detail === 'string'
+      // Стандартные английские ответы FastAPI пользователю не показываем
+      typeof detail === 'string' && !/^[\u0020-\u007E]*$/u.test(detail)
         ? detail
-        : Array.isArray(detail)
-          ? 'Проверьте заполнение полей'
-          : resp.status >= 500
-            ? 'Сервис временно недоступен. Попробуйте через минуту.'
-            : `Ошибка ${resp.status}`
+        : resp.status === 404
+          ? 'Не найдено: возможно, её удалили или ссылка устарела'
+        : typeof detail === 'string'
+          ? 'Что-то пошло не так. Обновите страницу и попробуйте ещё раз.'
+        : resp.status === 413
+          ? 'Файлы слишком большие. Прикрепите файлы поменьше или вставьте текст доклада в поле.'
+          : Array.isArray(detail)
+            ? 'Проверьте заполнение полей: слишком длинный текст или неверное значение'
+            : resp.status >= 500
+              ? 'Сервис временно недоступен. Попробуйте через минуту.'
+              : resp.status === 401 || resp.status === 403
+                ? 'Нет доступа. Войдите в аккаунт или попросите автора открыть доступ.'
+                : 'Что-то пошло не так. Обновите страницу и попробуйте ещё раз.'
     throw new ApiError(resp.status, text)
   }
   return body as T

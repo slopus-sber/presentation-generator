@@ -11,7 +11,8 @@ type Props = {
   hasDeck: boolean
   canUndoAi: boolean // последняя правка в стеке отмены — от ассистента
   onUndoAi: () => void
-  onShowAi: () => void
+  // нет — после перезагрузки неизвестно, какой слайд менял ассистент
+  onShowAi: (() => void) | undefined
   readOnly: boolean // доступ только на просмотр: историю видно, писать нельзя
   onSend: (text: string) => Promise<boolean>
   onClose: () => void
@@ -33,11 +34,15 @@ export function ChatPanel({ messages, run, hasDeck, canUndoAi, onUndoAi, onShowA
 
   const submit = async (value = text) => {
     const t = value.trim()
-    if (!t || busy) return
+    if (!t || busy) {
+      return
+    }
     setSending(true)
     const ok = await onSend(t)
     setSending(false)
-    if (ok) setText('')
+    if (ok) {
+      setText('')
+    }
   }
 
   return (
@@ -54,12 +59,16 @@ export function ChatPanel({ messages, run, hasDeck, canUndoAi, onUndoAi, onShowA
             {m.text && <p>{m.text}</p>}
             {m === lastAiEdit && !readOnly && (
               <div className="bubble-actions">
-                <button type="button" className="linkbtn" onClick={onShowAi}>
-                  Показать слайд
-                </button>
-                <button type="button" className="linkbtn" onClick={onUndoAi} disabled={!canUndoAi} title={canUndoAi ? undefined : 'После правки уже были другие изменения — отмените их по очереди кнопкой «Отменить» сверху'}>
-                  Отменить правку
-                </button>
+                {onShowAi && (
+                  <button type="button" className="linkbtn" onClick={onShowAi}>
+                    Показать слайд
+                  </button>
+                )}
+                {canUndoAi && (
+                  <button type="button" className="linkbtn" onClick={onUndoAi}>
+                    Отменить правку
+                  </button>
+                )}
               </div>
             )}
             {m.meta?.files && m.meta.files.length > 0 && (

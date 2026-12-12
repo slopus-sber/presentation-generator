@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { api } from '../api/http'
 import type { ProjectBrief } from '../api/types'
@@ -18,15 +18,31 @@ export function Projects() {
   const [params] = useSearchParams()
   const moved = Number(params.get('moved') || 0)
 
+  const load = useCallback(() => {
+    void (async () => {
+      try {
+        setItems(await api.projects())
+        setError(null)
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Не получилось загрузить список')
+      }
+    })()
+  }, [])
+  useEffect(load, [user, load])
+
+  // Пока что-то готовится, обновляем список сами: статус «готовится» сменится без перезагрузки
+  const generating = items?.some((p) => p.status === 'generating') ?? false
   useEffect(() => {
-    api
-      .projects()
-      .then(setItems)
-      .catch((e) => setError(e.message))
-  }, [user])
+    const t = generating ? window.setInterval(load, 5000) : undefined
+    return () => {
+      window.clearInterval(t)
+    }
+  }, [generating, load])
 
   const remove = async (p: ProjectBrief) => {
-    if (!window.confirm(`Удалить презентацию «${p.title}»? Восстановить её будет нельзя.`)) return
+    if (!window.confirm(`Удалить презентацию «${p.title}»? Восстановить её будет нельзя.`)) {
+      return
+    }
     try {
       await api.deleteProject(p.id)
       setItems((list) => list?.filter((x) => x.id !== p.id) ?? null)
@@ -55,9 +71,16 @@ export function Projects() {
             Вы не вошли: презентации привязаны к этому браузеру. <Link to="/login?next=/projects">Войдите или зарегистрируйтесь</Link>, чтобы открыть их на другом компьютере — они перейдут в ваш аккаунт.
           </p>
         )}
-        {error && <p className="alert">{error}</p>}
+        {error && (
+          <p className="alert" role="alert">
+            {error}{' '}
+            <button type="button" className="linkbtn" onClick={load}>
+              Повторить
+            </button>
+          </p>
+        )}
         {items === null ? (
-          <p className="hint">Загружаем…</p>
+          !error && <p className="hint">Загружаем…</p>
         ) : items.length === 0 ? (
           <div className="empty-list">
             <p>Здесь появятся ваши презентации.</p>
@@ -90,7 +113,9 @@ export function Projects() {
 }
 
 function ProjectGrid({ items, onRemove }: { items: ProjectBrief[]; onRemove?: (p: ProjectBrief) => void }) {
-  if (!items.length) return null
+  if (!items.length) {
+    return null
+  }
   return (
     <ul className="grid">
       {items.map((p) => (

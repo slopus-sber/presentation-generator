@@ -12,7 +12,7 @@ import { Slideshow } from '../editor/Slideshow'
 import { Thumbs } from '../editor/Thumbs'
 import { Toolbar } from '../editor/Toolbar'
 import { useEditor } from '../editor/useEditor'
-import { blankSlide, convertSlide, newId } from '../lib/ops'
+import { MAX_TITLE, blankSlide, convertSlide, newId, plain } from '../lib/ops'
 
 const CHAT_KEY = 'pg.chat.open'
 const DEFAULT_STAGES = ['Читаем материалы', 'Скрываем персональные данные', 'Находим цифры и даты', 'Составляем слайды', 'Проверяем слайды', 'Готовим редактор']
@@ -38,12 +38,20 @@ export function ProjectPage() {
   const yandexHandled = useRef<string | null>(null)
   useEffect(() => {
     api.yandexStatus().then(setDisk, () => setDisk(null))
-    if (!yandexResult || yandexHandled.current === yandexResult) return
+    if (!yandexResult || yandexHandled.current === yandexResult) {
+      return
+    }
     yandexHandled.current = yandexResult
     navigate(`/p/${id}`, { replace: true })
-    if (yandexResult === 'connected' && thenDisk) exportToDisk()
-    else if (yandexResult === 'denied') notify('Доступ к Яндекс Диску не выдан — файл не сохранён.')
-    else if (yandexResult === 'error') notify('Не получилось подключить Яндекс Диск. Попробуйте ещё раз.')
+    if (yandexResult === 'connected' && thenDisk) {
+      exportToDisk()
+    }
+    else if (yandexResult === 'denied') {
+      notify('Доступ к Яндекс Диску не выдан — файл не сохранён.')
+    }
+    else if (yandexResult === 'error') {
+      notify('Не получилось подключить Яндекс Диск. Попробуйте ещё раз.')
+    }
   }, [id, yandexResult, thenDisk, navigate, exportToDisk, notify])
 
   const disconnectDisk = async () => {
@@ -73,41 +81,83 @@ export function ProjectPage() {
   }, [chatOpen])
 
   // После правки ассистента показываем изменённый слайд и подсвечиваем его миниатюру
-  const showAiChange = () => {
+  const showAiChange = (jump = true) => {
     const target = state.aiChange?.slideId
     const i = target ? slides.findIndex((s) => s.id === target) : -1
     if (i < 0 || !target) {
       return
     }
-    setCurrent(i)
+    if (jump) {
+      setCurrent(i)
+    }
     setFlash(target)
     window.setTimeout(() => setFlash(null), 2000)
   }
   useEffect(() => {
-    if (!state.aiChange) return
-    const t = window.setTimeout(showAiChange, 0) // после отрисовки нового документа
+    if (!state.aiChange) {
+      return
+    }
+    // Пока человек печатает или показывает слайды, слайд не переключаем — только подсвечиваем миниатюру
+    const el = document.activeElement
+    const typing = el instanceof HTMLElement && (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'INPUT')
+    const presenting = document.querySelector('dialog.slideshow[open]') !== null
+    // после отрисовки нового документа
+    const t = window.setTimeout(() => {
+      showAiChange(!typing && !presenting)
+    }, 0)
     return () => window.clearTimeout(t)
   }, [state.aiChange?.at]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Несохранённые правки: браузер спросит перед закрытием вкладки
+  const unsaved = state.pending.length > 0 && !state.revoked
   useEffect(() => {
-    if (!toast) return
+    const onLeave = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+    }
+    if (unsaved) {
+      window.addEventListener('beforeunload', onLeave)
+    }
+    return () => {
+      window.removeEventListener('beforeunload', onLeave)
+    }
+  }, [unsaved])
+
+  useEffect(() => {
+    if (!toast) {
+      return
+    }
     const t = window.setTimeout(() => setToast(null), 6000)
     return () => window.clearTimeout(t)
   }, [toast])
 
   useEffect(() => {
-    if (project) document.title = `${deck?.title ?? project.title} · Генератор презентаций`
+    if (project) {
+      document.title = `${deck?.title ?? project.title} · Генератор презентаций`
+    }
   }, [project, deck?.title])
 
   // Ctrl+Z / Ctrl+Shift+Z вне полей ввода — отмена и повтор правок документа
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
-      if (readOnly || t.closest('dialog') || t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'INPUT') return
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      if (readOnly || t.closest('dialog') || t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'INPUT') {
+        return
+      }
+      if (!(e.ctrlKey || e.metaKey)) {
+        return
+      }
+      // e.code — чтобы сочетания работали и в русской раскладке
+      if (e.code === 'KeyZ') {
         e.preventDefault()
-        if (e.shiftKey) redo()
-        else undo()
+        if (e.shiftKey) {
+          redo()
+        }
+        else {
+          undo()
+        }
+      } else if (e.code === 'KeyY') {
+        e.preventDefault()
+        redo()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -115,9 +165,15 @@ export function ProjectPage() {
   }, [undo, redo, readOnly])
 
   const saveState = useMemo(() => {
-    if (readOnly) return { text: 'Только просмотр', cls: 'ro' }
-    if (state.socket === 'closed') return { text: 'Нет связи — правки сохранятся при подключении', cls: 'bad' }
-    if (state.pending.length) return { text: 'Сохраняем…', cls: '' }
+    if (readOnly) {
+      return { text: 'Только просмотр', cls: 'ro' }
+    }
+    if (state.socket === 'closed') {
+      return { text: 'Нет связи — правки сохранятся при подключении', cls: 'bad' }
+    }
+    if (state.pending.length) {
+      return { text: 'Сохраняем…', cls: '' }
+    }
     return { text: 'Сохранено', cls: 'ok' }
   }, [state.socket, state.pending.length, readOnly])
 
@@ -133,35 +189,54 @@ export function ProjectPage() {
       setCurrent(index + 1)
     },
     onDuplicate: () => {
-      if (!slide) return
+      if (!slide) {
+        return
+      }
       const copy: Slide = { ...structuredClone(slide), id: newId(), items: slide.items.map((i) => ({ ...i, id: newId() })) }
       commit([{ type: 'insert_slide', index: index + 1, slide: copy }], 'дублирование слайда')
       setCurrent(index + 1)
     },
     onDelete: () => {
-      if (!slide) return
+      if (!slide) {
+        return
+      }
       commit([{ type: 'delete_slide', id: slide.id }], 'удаление слайда')
       setCurrent(Math.max(0, index - 1))
     },
     onMove: (delta: number) => {
-      if (!slide) return
-      commit([{ type: 'move_slide', id: slide.id, index: index + delta }], 'перестановка слайда')
-      setCurrent(index + delta)
+      if (!slide) {
+        return
+      }
+      const to = Math.max(0, Math.min(slides.length - 1, index + delta))
+      if (to === index) {
+        return
+      }
+      commit([{ type: 'move_slide', id: slide.id, index: to }], 'перестановка слайда')
+      setCurrent(to)
     },
     onKind: (kind: SlideKind) => {
-      if (!slide) return
-      commit([{ type: 'update_slide', slide: convertSlide(slide, kind) }], 'смена вида слайда')
-      setToast('Вид слайда изменён')
+      if (!slide) {
+        return
+      }
+      const next = convertSlide(slide, kind)
+      const before = slide.items.map((i) => plain(i.value) + plain(i.text)).join('').trim()
+      const after = next.items.map((i) => plain(i.value) + plain(i.text)).join('').trim()
+      const lost = before.length > after.length || (plain(slide.subtitle).trim() !== '' && next.subtitle.length === 0)
+      commit([{ type: 'update_slide', slide: next }], 'смена вида слайда')
+      setToast(lost ? 'Вид слайда изменён, часть текста в этот вид не поместилась' : 'Вид слайда изменён')
     },
     onAddItem: () => {
-      if (!slide) return
-      const item = { id: newId(), text: [], value: slide.kind === 'kpi' ? [{ text: '0' }] : [] }
+      if (!slide) {
+        return
+      }
+      const item = { id: newId(), text: [], value: [] }
       commit([{ type: 'update_slide', slide: { ...slide, items: [...slide.items, item] } }], 'новый пункт')
       window.setTimeout(() => document.querySelector<HTMLElement>(`[data-item="${item.id}"] .edit`)?.focus(), 50)
     },
   }
 
   if (state.error && !project) {
+    const missing = state.errorStatus === 404 || state.errorStatus === 403
     return (
       <div className="page">
         <header className="top">
@@ -169,13 +244,21 @@ export function ProjectPage() {
           <AccountNav />
         </header>
         <main className="wrap narrow center-box">
-          <h1>Презентация не найдена</h1>
+          <h1>{missing ? 'Презентация не найдена' : 'Не получилось открыть презентацию'}</h1>
           <p className="lead">
-            {state.error}. Если это ваша презентация, возможно, она создана в другом браузере — войдите в аккаунт, чтобы увидеть все свои презентации. Если вам прислали ссылку, попросите автора открыть доступ.
+            {missing
+              ? 'Её удалили, или она создана в другом браузере. Войдите в аккаунт, чтобы увидеть все свои презентации. Если вам прислали ссылку, попросите автора открыть доступ.'
+              : state.error}
           </p>
-          <Link to="/" className="btn primary">
-            Создать новую
-          </Link>
+          {missing ? (
+            <Link to="/" className="btn primary">
+              Создать новую
+            </Link>
+          ) : (
+            <button type="button" className="btn primary" onClick={() => window.location.reload()}>
+              Попробовать ещё раз
+            </button>
+          )}
         </main>
       </div>
     )
@@ -191,10 +274,19 @@ export function ProjectPage() {
               key={deck.title}
               className="title-input"
               defaultValue={deck.title}
+              maxLength={MAX_TITLE}
               aria-label="Название презентации"
               onBlur={(e) => {
                 const v = e.target.value.trim()
-                if (v && v !== deck.title) commit([{ type: 'set_title', title: v }], 'переименование')
+                if (!v || v === deck.title) {
+                  return
+                }
+                // Титульный слайд с тем же названием переименовываем вместе с презентацией
+                const cover = deck.slides.find((x) => x.kind === 'title' && plain(x.title).trim() === deck.title.trim())
+                commit(
+                  [{ type: 'set_title', title: v }, ...(cover ? [{ type: 'update_slide' as const, slide: { ...cover, title: [{ text: v }] } }] : [])],
+                  'переименование',
+                )
               }}
               onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
             />
@@ -206,7 +298,7 @@ export function ProjectPage() {
         <div className="top-actions">
           <Presence users={state.presence} me={state.me?.principal ?? null} />
           {slide && !state.revoked && <Slideshow slides={slides} index={index} onSelect={setCurrent} />}
-          {project && role === 'owner' && (
+          {project?.role === 'owner' && (
             <button type="button" className={`btn ghost small${project.access !== 'private' ? ' on' : ''}`} onClick={() => setShareOpen(true)} aria-haspopup="dialog">
               <span className="ico i-share" aria-hidden="true" /> Поделиться
             </button>
@@ -267,7 +359,29 @@ export function ProjectPage() {
       <div className={`ebody${deck ? '' : ' no-deck'}`}>
         {deck ? (
           <>
-            <Thumbs slides={slides} current={index} onSelect={setCurrent} flash={flash} onMove={readOnly ? undefined : (sid, to) => commit([{ type: 'move_slide', id: sid, index: to }], 'перестановка слайда')} />
+            <Thumbs
+              slides={slides}
+              current={index}
+              onSelect={setCurrent}
+              flash={flash}
+              onMove={
+                readOnly
+                  ? undefined
+                  : (sid, to) => {
+                      // открытый слайд остаётся открытым и после перестановки
+                      const openId = slide?.id
+                      commit([{ type: 'move_slide', id: sid, index: to }], 'перестановка слайда')
+                      if (openId === sid) {
+                        setCurrent(to)
+                      }
+                      else if (openId) {
+                        const order = slides.filter((x) => x.id !== sid).map((x) => x.id)
+                        order.splice(to, 0, sid)
+                        setCurrent(Math.max(0, order.indexOf(openId)))
+                      }
+                    }
+              }
+            />
             <main className="canvas">
               {slide && (
                 <div className="stage-slide">
@@ -288,25 +402,17 @@ export function ProjectPage() {
               {readOnly && <p className="edit-hint">У вас доступ только на просмотр. Скачать PPTX можно кнопкой сверху.</p>}
               {!readOnly && state.undo.length === 0 && <p className="edit-hint">Нажмите на текст, чтобы изменить его. Enter в пункте — новый пункт.</p>}
               {slide && (
-                <label className="notes-field">
-                  <span>Заметки докладчика</span>
-                  <textarea
-                    key={slide.id + slide.notes}
-                    defaultValue={slide.notes}
-                    readOnly={readOnly}
-                    rows={3}
-                    placeholder="Что сказать на этом слайде — видно только вам и в режиме докладчика PowerPoint"
-                    onBlur={(e) => {
-                      if (e.target.value !== slide.notes) commit([{ type: 'update_slide', slide: { ...slide, notes: e.target.value } }], 'заметки')
-                    }}
-                  />
-                </label>
+                <NotesField key={slide.id} notes={slide.notes} readOnly={readOnly} onCommit={(notes) => commit([{ type: 'update_slide', slide: { ...slide, notes } }], 'заметки')} />
               )}
             </main>
           </>
         ) : (
           <main className="canvas generating">
-            {project?.status === 'error' && !run ? (
+            {project === null ? (
+              <div className="gen-box">
+                <p className="lead">Загружаем презентацию…</p>
+              </div>
+            ) : project.status === 'error' && !run ? (
               <div className="gen-box">
                 <h1>Не получилось подготовить презентацию</h1>
                 <p className="lead">Причина — в чате справа. Уточните запрос в чате, и ассистент попробует ещё раз с теми же материалами.</p>
@@ -321,7 +427,7 @@ export function ProjectPage() {
             )}
           </main>
         )}
-        {chatOpen && <ChatPanel messages={state.messages} run={run} hasDeck={!!deck} canUndoAi={state.undo.at(-1)?.label === 'правка ассистента'} onUndoAi={undo} onShowAi={showAiChange} readOnly={readOnly} onSend={(t) => send(t, deck ? index + 1 : undefined)} onClose={() => setChatOpen(false)} />}
+        {chatOpen && <ChatPanel messages={state.messages} run={run} hasDeck={!!deck} canUndoAi={state.undo.at(-1)?.label === 'правка ассистента'} onUndoAi={undo} onShowAi={state.aiChange ? () => showAiChange() : undefined} readOnly={readOnly} onSend={(t) => send(t, deck ? index + 1 : undefined)} onClose={() => setChatOpen(false)} />}
       </div>
       {busyAi && deck && <div className="ai-strip" role="status">Ассистент вносит правки… можно продолжать работать, изменения появятся автоматически</div>}
       {toast && !busyAi && (
@@ -340,6 +446,51 @@ export function ProjectPage() {
         </div>
       )}
     </div>
+  )
+}
+
+// Заметки докладчика: черновик не сбрасывается, если документ обновился во время ввода,
+// а чужая правка видна сразу, пока поле не в фокусе
+function NotesField({ notes, readOnly, onCommit }: { notes: string; readOnly: boolean; onCommit: (notes: string) => void }) {
+  // null — поле не редактируется, показываем заметки документа
+  const [editing, setEditing] = useState<string | null>(null)
+  const latest = useRef({ editing, notes, onCommit })
+  useEffect(() => {
+    latest.current = { editing, notes, onCommit }
+  })
+  // слайд сменился посреди ввода (blur не пришёл) — сохраняем набранное
+  useEffect(
+    () => () => {
+      const l = latest.current
+      if (l.editing !== null && l.editing !== l.notes) {
+        l.onCommit(l.editing)
+      }
+    },
+    [],
+  )
+  return (
+    <label className="notes-field">
+      <span>Заметки докладчика</span>
+      <textarea
+        value={editing ?? notes}
+        readOnly={readOnly}
+        rows={3}
+        placeholder="Что сказать на этом слайде — видно только вам и в режиме докладчика PowerPoint"
+        onFocus={() => {
+          setEditing(notes)
+        }}
+        onChange={(e) => {
+          setEditing(e.target.value)
+        }}
+        onBlur={() => {
+          const value = editing
+          setEditing(null)
+          if (value !== null && value !== notes) {
+            onCommit(value)
+          }
+        }}
+      />
+    </label>
   )
 }
 

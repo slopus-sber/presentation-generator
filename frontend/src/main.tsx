@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Route, Routes } from 'react-router'
 import './index.css'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { SessionProvider } from './lib/session'
 import { Auth } from './pages/Auth'
 import { Landing } from './pages/Landing'
@@ -16,7 +17,8 @@ if (!root) {
 
 createRoot(root).render(
   <StrictMode>
-    <SessionProvider>
+    <ErrorBoundary>
+      <SessionProvider>
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<Landing />} />
@@ -27,6 +29,7 @@ createRoot(root).render(
           <Route path="*" element={<Landing />} />
         </Routes>
       </BrowserRouter>
-    </SessionProvider>
+      </SessionProvider>
+    </ErrorBoundary>
   </StrictMode>,
 )

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef } from 'react'
 import { ApiError, api } from '../api/http'
 import { ProjectSocket, type SocketStatus } from '../api/socket'
-import type { ChatMessage, Deck, ExportFormat, ExportTarget, Op, PresenceUser, Project, RunInfo, ServerEvent, Sharing } from '../api/types'
+import type { ChatMessage, Deck, ExportFormat, ExportTarget, Op, PresenceUser, Project, RunInfo, Segment, ServerEvent, Sharing, Slide } from '../api/types'
 import { applyOp, inverseOp, newId } from '../lib/ops'
 
 // Состояние редактора: документ с ревизией сервера, неподтверждённые правки, стеки отмены и повтора,
@@ -24,6 +24,8 @@ export type EditorState = {
   run: RunInfo | null
   socket: SocketStatus
   error: string | null
+  // код HTTP ошибки загрузки: 404 — проекта нет, остальное — временный сбой
+  errorStatus: number | null
   notice: string | null
   noticeLink: NoticeLink | null // ссылка в уведомлении, например «Открыть на Диске»
   exporting: ExportTarget | null // что сейчас собирается
@@ -38,12 +40,13 @@ type Action =
   | { type: 'local'; ops: Op[]; cid: string; label: string; history: 'push' | 'undo' | 'redo' }
   | { type: 'ack'; cid: string; revision: number }
   | { type: 'remote'; ops: Op[]; revision: number; author: 'user' | 'assistant' }
-  | { type: 'reset'; deck: Deck; revision: number; notice: string }
+  | { type: 'reset'; deck: Deck; revision: number; notice: string; cid: string }
+  | { type: 'dropPending'; cid: string }
   | { type: 'deck'; deck: Deck; revision: number }
   | { type: 'message'; message: ChatMessage }
   | { type: 'run'; run: RunInfo | null }
   | { type: 'socket'; status: SocketStatus }
-  | { type: 'error'; error: string | null }
+  | { type: 'error'; error: string | null; status?: number }
   | { type: 'notice'; notice: string | null; link?: NoticeLink | undefined }
   | { type: 'exporting'; value: ExportTarget | null }
   | { type: 'me'; conn: string; principal: string }
@@ -62,6 +65,7 @@ const initial: EditorState = {
   run: null,
   socket: 'connecting',
   error: null,
+  errorStatus: null,
   notice: null,
   noticeLink: null,
   exporting: null,
@@ -69,6 +73,13 @@ const initial: EditorState = {
   me: null,
   presence: [],
   revoked: false,
+}
+
+function replay(deck: Deck, pending: Pending[]): Deck {
+  for (const p of pending) {
+    deck = applyAll(deck, p.ops).deck
+  }
+  return deck
 }
 
 function applyAll(deck: Deck, ops: Op[]): { deck: Deck; inverse: Op[] } {
@@ -80,18 +91,41 @@ function applyAll(deck: Deck, ops: Op[]): { deck: Deck; inverse: Op[] } {
   return { deck, inverse }
 }
 
+const EXPORT_TIMEOUT_MS = 4 * 60_000
+
+const segText = (segs: Segment[]) => segs.map((x) => x.text).join('')
+
+/** Содержимое слайда для сравнения: только видимый текст и вид, без служебных полей. */
+function slideKey(s: Slide): string {
+  const t = segText
+  return JSON.stringify([s.kind, t(s.title), t(s.subtitle), s.items.map((i) => [t(i.value), t(i.text)]), s.notes, s.transition ?? 'none'])
+}
+
+/** Отказ сервера понятными словами: без технических id слайдов. */
+function rejectNotice(error: string): string {
+  if (/Слайд \w+ не найден/u.test(error)) {
+    return 'Правка не сохранилась: слайд уже удалил другой участник. Показываем актуальную версию.'
+  }
+  if (error.includes('уже есть')) {
+    return 'Правка уже сохранена. Показываем актуальную версию.'
+  }
+  return `Правка не сохранилась: ${error.replace(/\.$/u, '')}. Показываем последнюю сохранённую версию.`
+}
+
 function reducer(s: EditorState, a: Action): EditorState {
   switch (a.type) {
     case 'loaded': {
       const p = a.project
       // Неподтверждённые правки накладываем поверх свежего документа и дошлём их заново.
-      let deck = p.deck
-      if (deck) for (const pend of s.pending) deck = applyAll(deck, pend.ops).deck
+      // Операции идемпотентны (см. lib/ops.ts), поэтому уже применённая сервером правка не задвоится.
+      const deck = p.deck ? replay(p.deck, s.pending) : null
       const run = p.active_run && p.active_run.status !== 'done' && p.active_run.status !== 'error' ? p.active_run : null
-      return { ...s, project: p, deck, revision: p.revision, messages: p.messages, run, error: null }
+      return { ...s, project: p, deck, revision: p.revision, messages: p.messages, run, error: null, errorStatus: null }
     }
     case 'local': {
-      if (!s.deck) return s
+      if (!s.deck) {
+        return s
+      }
       const { deck, inverse } = applyAll(s.deck, a.ops)
       const pending = [...s.pending, { cid: a.cid, ops: a.ops }]
       if (a.history === 'undo') {
@@ -114,12 +148,17 @@ function reducer(s: EditorState, a: Action): EditorState {
     case 'ack':
       return { ...s, revision: Math.max(s.revision, a.revision), pending: s.pending.filter((p) => p.cid !== a.cid) }
     case 'remote': {
-      if (!s.deck) return s
+      if (!s.deck) {
+        return s
+      }
       const { deck, inverse } = applyAll(s.deck, a.ops)
       // Правку ассистента можно отменить так же, как свою.
-      if (a.author !== 'assistant') return { ...s, deck, revision: Math.max(s.revision, a.revision) }
-      const before = new Map(s.deck.slides.map((x) => [x.id, JSON.stringify(x)]))
-      const changed = deck.slides.find((x) => before.get(x.id) !== JSON.stringify(x))
+      if (a.author !== 'assistant') {
+        return { ...s, deck, revision: Math.max(s.revision, a.revision) }
+      }
+      // Сравниваем без учёта порядка ключей и пустых полей: сервер сериализует слайды по-своему
+      const before = new Map(s.deck.slides.map((x) => [x.id, slideKey(x)]))
+      const changed = deck.slides.find((x) => before.get(x.id) !== slideKey(x))
       return {
         ...s,
         deck,
@@ -129,8 +168,14 @@ function reducer(s: EditorState, a: Action): EditorState {
         aiChange: { slideId: changed?.id ?? null, at: Date.now() },
       }
     }
-    case 'reset':
-      return { ...s, deck: a.deck, revision: a.revision, pending: [], undo: [], redo: [], notice: a.notice, noticeLink: null }
+    case 'reset': {
+      // Отклонённую правку выбрасываем, остальные неподтверждённые накладываем на версию сервера:
+      // сервер мог применить их уже после отказа, и их собственные события ops мы пропускаем как свои.
+      const pending = s.pending.filter((p) => p.cid !== a.cid)
+      return { ...s, deck: replay(a.deck, pending), revision: a.revision, pending, undo: [], redo: [], notice: a.notice, noticeLink: null }
+    }
+    case 'dropPending':
+      return { ...s, pending: s.pending.filter((p) => p.cid !== a.cid) }
     case 'deck':
       return { ...s, deck: a.deck, revision: a.revision, pending: [], undo: [], redo: [] }
     case 'message':
@@ -140,7 +185,7 @@ function reducer(s: EditorState, a: Action): EditorState {
     case 'socket':
       return { ...s, socket: a.status }
     case 'error':
-      return { ...s, error: a.error }
+      return { ...s, error: a.error, errorStatus: a.status ?? null }
     case 'notice':
       return { ...s, notice: a.notice, noticeLink: a.link ?? null }
     case 'exporting':
@@ -166,15 +211,26 @@ export function useEditor(projectId: string) {
   const myCids = useRef(new Set<string>())
   const waitingExport = useRef<ExportFormat | null>(null)
   const waitingDisk = useRef(false)
+  const exportTimer = useRef<number | undefined>(undefined)
 
   const load = useCallback(async () => {
     try {
       const project = await api.project(projectId)
       dispatch({ type: 'loaded', project })
       // дослать правки, которые сервер не подтвердил до обрыва связи
-      for (const p of stateRef.current.pending) socket.current?.sendOps(p.cid, project.revision, p.ops)
+      for (const p of stateRef.current.pending) {
+        socket.current?.sendOps(p.cid, project.revision, p.ops)
+      }
     } catch (e) {
-      dispatch({ type: 'error', error: (e as Error).message })
+      const status = e instanceof ApiError ? e.status : 0
+      // Проекта нет или доступ закрыт: переподключаться бессмысленно
+      if (status === 404 || status === 403) {
+        socket.current?.close()
+        if (stateRef.current.project) {
+          dispatch({ type: 'revoked' })
+        }
+      }
+      dispatch({ type: 'error', error: (e as Error).message, status })
     }
   }, [projectId])
 
@@ -194,12 +250,23 @@ export function useEditor(projectId: string) {
         case 'ack':
           dispatch({ type: 'ack', cid: e.cid, revision: e.revision })
           break
-        case 'reject':
-          if (e.deck) dispatch({ type: 'reset', deck: e.deck, revision: e.revision ?? 0, notice: `Правка не сохранилась: ${e.error}. Показываем последнюю сохранённую версию.` })
-          else dispatch({ type: 'notice', notice: e.error })
+        case 'reject': {
+          const cid = e.cid ?? ''
+          if (e.deck) {
+            dispatch({ type: 'reset', deck: e.deck, revision: e.revision ?? 0, cid, notice: rejectNotice(e.error) })
+          }
+          else {
+            // Без документа (нет прав, неверный формат): правку больше не досылаем и сверяемся с сервером
+            if (cid) {
+              dispatch({ type: 'dropPending', cid })
+            }
+            dispatch({ type: 'notice', notice: rejectNotice(e.error) })
+            void load()
+          }
           break
+        }
         case 'ops':
-          if (e.cid && myCids.current.has(e.cid)) break // своя правка уже применена локально
+          if (e.cid && myCids.current.has(e.cid)) {break} // своя правка уже применена локально
           dispatch({ type: 'remote', ops: e.ops, revision: e.revision, author: e.author })
           break
         case 'deck':
@@ -211,10 +278,16 @@ export function useEditor(projectId: string) {
           break
         case 'run':
           if (e.kind === 'export') {
-            if (e.status === 'error' && !waitingDisk.current) dispatch({ type: 'exporting', value: null })
+            if (e.status === 'error' && !waitingDisk.current) {
+              dispatch({ type: 'exporting', value: null })
+            }
             break
           }
           dispatch({ type: 'run', run: e.status === 'done' || e.status === 'error' ? null : e })
+          // Генерация не удалась: перечитываем проект, чтобы показать ошибку и причину
+          if (e.kind === 'generate' && e.status === 'error') {
+            void load()
+          }
           break
         case 'hello':
           dispatch({ type: 'me', conn: e.conn, principal: e.principal })
@@ -223,41 +296,83 @@ export function useEditor(projectId: string) {
           dispatch({ type: 'presence', users: e.users })
           break
         case 'access':
-          if (e.role === null) dispatch({ type: 'revoked' })
-          else load() // роль или режим ссылки изменились — перечитываем проект с новыми правами
+          if (e.role === null) {
+            dispatch({ type: 'revoked' })
+          }
+          else {load()} // роль или режим ссылки изменились — перечитываем проект с новыми правами
           break
         case 'disk':
-          if (!waitingDisk.current) break
+          if (!waitingDisk.current) {
+            break
+          }
           waitingDisk.current = false
           dispatch({ type: 'exporting', value: null })
-          if (e.ok) dispatch({ type: 'notice', notice: `Сохранено на Яндекс Диск: «${e.name}»`, link: e.url ? { href: e.url, label: 'Открыть в Яндекс Документах', external: true } : undefined })
+          if (e.ok) {
+            dispatch({ type: 'notice', notice: `Сохранено на Яндекс Диск: «${e.name}»`, link: e.url ? { href: e.url, label: 'Открыть в Яндекс Документах', external: true } : undefined })
+          }
           else if (e.reconnect)
-            dispatch({ type: 'notice', notice: e.error ?? 'Подключите Яндекс Диск заново.', link: { href: api.yandexLoginUrl(`/p/${projectId}?then=disk`), label: 'Подключить заново' } })
-          else dispatch({ type: 'notice', notice: e.error ?? 'Не получилось сохранить на Яндекс Диск.' })
+            {dispatch({ type: 'notice', notice: e.error ?? 'Подключите Яндекс Диск заново.', link: { href: api.yandexLoginUrl(`/p/${projectId}?then=disk`), label: 'Подключить заново' } })}
+          else {
+            dispatch({ type: 'notice', notice: e.error ?? 'Не получилось сохранить на Яндекс Диск.' })
+          }
           break
         case 'export':
-          if (!waitingExport.current || (e.format && e.format !== waitingExport.current)) break
+          if (!waitingExport.current || (e.format && e.format !== waitingExport.current)) {
+            break
+          }
           {
             const format = waitingExport.current
             waitingExport.current = null
+            window.clearTimeout(exportTimer.current)
             dispatch({ type: 'exporting', value: null })
-            if (e.ok && e.export_id) download(e.export_id)
-            else dispatch({ type: 'notice', notice: `Не получилось собрать ${format.toUpperCase()}: ${e.error ?? 'попробуйте ещё раз'}` })
+            if (e.ok && e.export_id) {
+              download(e.export_id)
+            }
+            else {
+              dispatch({ type: 'notice', notice: `Не получилось собрать ${format.toUpperCase()}: ${e.error ?? 'попробуйте ещё раз'}` })
+            }
           }
           break
       }
     }
     const onStatus = (status: SocketStatus) => {
       dispatch({ type: 'socket', status })
-      if (status === 'denied' && stateRef.current.project) dispatch({ type: 'revoked' })
+      if (status === 'denied' && stateRef.current.project) {
+        dispatch({ type: 'revoked' })
+      }
     }
-    socket.current = new ProjectSocket(projectId, onEvent, onStatus, load)
-    return () => socket.current?.close()
+    // После переподключения событие о готовом файле могло потеряться — спрашиваем ещё раз
+    const onReconnect = () => {
+      void load()
+      const format = waitingExport.current
+      if (format) {
+        void (async () => {
+          try {
+            const res = await api.requestExport(projectId, format)
+            if (res.ready && res.export_id !== undefined && waitingExport.current === format) {
+              waitingExport.current = null
+              window.clearTimeout(exportTimer.current)
+              dispatch({ type: 'exporting', value: null })
+              download(res.export_id)
+            }
+          } catch {
+            // нет связи — дождёмся события export или таймаута
+          }
+        })()
+      }
+    }
+    socket.current = new ProjectSocket(projectId, onEvent, onStatus, onReconnect)
+    return () => {
+      socket.current?.close()
+      window.clearTimeout(exportTimer.current)
+    }
   }, [projectId, load, download])
 
   const commit = useCallback((ops: Op[], label: string, history: 'push' | 'undo' | 'redo' = 'push') => {
     const s = stateRef.current
-    if (!ops.length || !s.deck || s.revoked || s.project?.role === 'viewer') return
+    if (!ops.length || !s.deck || s.revoked || s.project?.role === 'viewer') {
+      return
+    }
     const cid = newId()
     myCids.current.add(cid)
     dispatch({ type: 'local', ops, cid, label, history })
@@ -266,22 +381,31 @@ export function useEditor(projectId: string) {
 
   const undo = useCallback(() => {
     const step = stateRef.current.undo.at(-1)
-    if (step) commit(step.inverse, step.label, 'undo')
+    if (step) {
+      commit(step.inverse, step.label, 'undo')
+    }
   }, [commit])
 
   const redo = useCallback(() => {
     const step = stateRef.current.redo.at(-1)
-    if (step) commit(step.ops, step.label, 'redo')
+    if (step) {
+      commit(step.ops, step.label, 'redo')
+    }
   }, [commit])
 
   const send = useCallback(
     async (text: string, slide?: number) => {
+      // Ставим «в очереди» до запроса: событие о завершении может прийти раньше ответа HTTP
+      const kind = stateRef.current.deck ? 'edit' : 'generate'
+      dispatch({ type: 'run', run: { run_id: '', kind, status: 'queued', stage: 0, message: '' } })
       try {
         const msg = await api.sendMessage(projectId, text, slide)
         dispatch({ type: 'message', message: msg })
-        dispatch({ type: 'run', run: { run_id: '', kind: stateRef.current.deck ? 'edit' : 'generate', status: 'queued', stage: 0, message: '' } })
         return true
       } catch (e) {
+        if (stateRef.current.run?.run_id === '') {
+          dispatch({ type: 'run', run: null })
+        }
         dispatch({ type: 'notice', notice: (e as Error).message })
         return false
       }
@@ -299,6 +423,16 @@ export function useEditor(projectId: string) {
           download(res.export_id)
         } else {
           waitingExport.current = format
+          // Сборка не должна блокировать кнопку навсегда, если событие о готовности потерялось
+          window.clearTimeout(exportTimer.current)
+          exportTimer.current = window.setTimeout(() => {
+            if (waitingExport.current !== format) {
+              return
+            }
+            waitingExport.current = null
+            dispatch({ type: 'exporting', value: null })
+            dispatch({ type: 'notice', notice: `${format.toUpperCase()} собирается дольше обычного. Попробуйте скачать ещё раз через минуту.` })
+          }, EXPORT_TIMEOUT_MS)
         }
       } catch (e) {
         dispatch({ type: 'exporting', value: null })
@@ -314,12 +448,16 @@ export function useEditor(projectId: string) {
     dispatch({ type: 'exporting', value: 'disk' })
     try {
       const status = await api.yandexStatus()
-      if (!status.connected) return login()
+      if (!status.connected) {
+        return login()
+      }
       waitingDisk.current = true
       await api.requestExport(projectId, 'pptx', 'yandex_disk')
     } catch (e) {
       waitingDisk.current = false
-      if (e instanceof ApiError && e.status === 409 && e.message.includes('Яндекс')) return login()
+      if (e instanceof ApiError && e.status === 409 && e.message.includes('Яндекс')) {
+        return login()
+      }
       dispatch({ type: 'exporting', value: null })
       dispatch({ type: 'notice', notice: (e as Error).message })
     }

@@ -18,7 +18,7 @@ from pg_core.numbers import DIGIT_RE, NUMBER_RE
 
 from .facts import FACT_TOKEN_RE
 from .llm import LLMProvider
-from .privacy import PiiMap
+from .privacy import PiiMap, anonymize
 
 CONTENT_KINDS = ["section", "bullets", "kpi", "statement"]
 PII_RE = re.compile(r"\[[A-ZА-ЯЁ]+_\d+\]")
@@ -111,7 +111,20 @@ SYSTEM_EDIT = {
 # Ограничения на число пунктов: kpi с одной цифрой превращается в обычный список.
 _KPI_MIN = 2
 _KPI_MAX = 4
-_BULLETS_MAX = 6
+# Брендбук: не больше 5 пунктов на слайде.
+_BULLETS_MAX = 5
+# Число без единицы короче этого (например, «15») слишком часто встречается
+# в другом смысле: ссылку подставляем, только если рядом те же слова, что в
+# предложении источника («стобалльников 214»), иначе просим модель исправить.
+_AUTOFIX_MIN_DIGITS = 4
+_STEM = 5
+_WORD_RE = re.compile(r"[а-яёa-z]{4,}")
+
+
+def _stems(text: str) -> set[str]:
+    return {w[:_STEM] for w in _WORD_RE.findall(text.lower())}
+
+
 _DASH = Segment(text=" — ")
 
 
@@ -144,12 +157,39 @@ class Checker:
         for f in facts.values():
             self._by_raw.setdefault(norm(f.raw), []).append(f.id)
 
+    def _dedupe(self, text: str) -> str:
+        """Убирает число, которое модель написала рядом со ссылкой на него же.
+
+        «в 9 {F-26}» и «{F-26} {F-26}» дали бы на слайде «в 9 9».
+        """
+
+        def keep_ref(m: re.Match[str]) -> str:
+            fid = m.group("fid")
+            fact = self.facts.get(fid)
+            if fact is not None and norm(m.group("num")) == norm(fact.raw):
+                return f"{{{fid}}}"
+            return m.group()
+
+        number = NUMBER_RE.pattern
+        before = rf"(?P<num>{number})[\s\u00a0]*\{{(?P<fid>F-\d+)\}}"
+        after = rf"\{{(?P<fid>F-\d+)\}}[\s\u00a0]*(?P<num>{number})"
+        text = re.sub(before, keep_ref, text)
+        text = re.sub(after, keep_ref, text)
+        return re.sub(r"\{(F-\d+)\}(?:[\s\u00a0]*\{\1\})+", r"{\1}", text)
+
     def _autofix(self, text: str) -> str:
         """Число, написанное моделью вручную, заменяем ссылкой на однозначный факт."""
+        text = self._dedupe(text)
+        words = _stems(FACT_TOKEN_RE.sub(" ", text))
 
         def repl(m: re.Match[str]) -> str:
-            ids = self._by_raw.get(norm(m.group()))
-            if ids and len({self.facts[i].raw for i in ids}) == 1:
+            raw = norm(m.group())
+            ids = self._by_raw.get(raw)
+            if not ids or len({self.facts[i].raw for i in ids}) != 1:
+                return m.group()
+            if raw.isdigit() and len(raw) < _AUTOFIX_MIN_DIGITS:
+                ids = [i for i in ids if words & _stems(self.facts[i].context)]
+            if ids:
                 return f"{{{ids[0]}}}"
             return m.group()
 
@@ -292,7 +332,13 @@ def _items(
     return kind, items
 
 
-def _slide_from(raw: dict[str, Any], n: int, ch: Checker, keep_ids: set[str]) -> Slide:
+def _slide_from(
+    raw: dict[str, Any],
+    n: int,
+    ch: Checker,
+    keep_ids: set[str],
+    old: dict[str, Slide],
+) -> Slide:
     """Слайд из ответа LLM; известный id сохраняется (один id — один слайд)."""
     where = f"слайд {n}"
     kind: SlideKind = raw["kind"] if raw.get("kind") in CONTENT_KINDS else "bullets"
@@ -303,10 +349,13 @@ def _slide_from(raw: dict[str, Any], n: int, ch: Checker, keep_ids: set[str]) ->
     if kind == "section":
         sub = ch.segments(raw.get("subtitle", ""), f"{where}, подзаголовок") or []
     kind, items = _items(raw, kind, where, ch)
-    notes = ch.segments(raw.get("notes", ""), f"{where}, заметки")
-    slide = Slide(
-        kind=kind, title=title, subtitle=sub, items=items, notes=_joined(notes or [])
-    )
+    notes_segs = ch.segments(raw.get("notes", ""), f"{where}, заметки")
+    prev = old.get(raw.get("id") or "")
+    # Заметки не прошли проверку — у существующего слайда оставляем прежние.
+    notes = _joined(notes_segs) if notes_segs is not None else ""
+    if notes_segs is None and prev is not None:
+        notes = prev.notes
+    slide = Slide(kind=kind, title=title, subtitle=sub, items=items, notes=notes)
     if raw.get("id") in keep_ids:
         slide.id = raw["id"]
         keep_ids.discard(raw["id"])
@@ -314,15 +363,22 @@ def _slide_from(raw: dict[str, Any], n: int, ch: Checker, keep_ids: set[str]) ->
 
 
 def _slides_from(
-    data: dict[str, Any], ch: Checker, keep_ids: set[str]
+    data: dict[str, Any],
+    ch: Checker,
+    keep_ids: set[str],
+    fallback_title: str = "Презентация",
+    old: dict[str, Slide] | None = None,
 ) -> tuple[str, list[Slide]]:
-    """Название и слайды из ответа LLM."""
+    """Название и слайды из ответа LLM.
+
+    Название с ошибкой не заменяет прежнее: остаётся fallback_title.
+    """
     title_segs = ch.segments(data.get("title", ""), "название") or []
-    title = _joined(title_segs).strip() or "Презентация"
+    title = _joined(title_segs).strip() or fallback_title
     slides: list[Slide] = []
     for n, raw in enumerate(data.get("slides", []), 1):
         if isinstance(raw, dict):
-            slides.append(_slide_from(raw, n, ch, keep_ids))
+            slides.append(_slide_from(raw, n, ch, keep_ids, old or {}))
         else:
             # Слайд не по схеме: пропускаем, при повторе модель увидит ошибку.
             ch.errors.append(f"слайд {n}: ожидался объект слайда, а не текст")
@@ -364,7 +420,10 @@ async def generate(
     n_slides: int,
     source: Source,
 ) -> tuple[str, list[Slide], list[str]]:
-    """Название, содержательные слайды и предупреждения для новой презентации."""
+    """Название, содержательные слайды и предупреждения для новой презентации.
+
+    Пустое название — модель вернула его с ошибкой; запасное выбирает вызывающий.
+    """
     count = f"Нужно содержательных слайдов: {n_slides} (без титульного и финального)."
     if mode == "grounded":
         task = request.strip() or "подготовить презентацию по докладу"
@@ -381,7 +440,7 @@ async def generate(
 
     def build(data: dict[str, Any]) -> tuple[tuple[str, list[Slide]], Checker]:
         ch = Checker(source.facts, source.pii, mode)
-        return _slides_from(data, ch, set()), ch
+        return _slides_from(data, ch, set(), ""), ch
 
     _, (title, slides), warnings = await _ask(
         llm, messages, _schema(with_reply=False), build
@@ -393,14 +452,18 @@ async def generate(
 
 
 def _segments_to_llm(segs: list[Segment], pii: PiiMap) -> str:
-    """Сегменты для LLM: ссылки на факты и метки вместо ПДн."""
-    return "".join(f"{{{s.fact}}}" if s.fact else pii.hide_known(s.text) for s in segs)
+    """Сегменты для LLM: ссылки на факты и метки вместо ПДн.
+
+    Текст обезличивается заново: пользователь мог вписать в редакторе новые ФИО
+    и контакты, которых нет в карте.
+    """
+    return "".join(f"{{{s.fact}}}" if s.fact else anonymize(s.text, pii) for s in segs)
 
 
 def deck_to_llm(deck: Deck, pii: PiiMap) -> dict[str, Any]:
     """Слайды документа в формате ответа LLM: ссылки на факты, метки вместо ПДн."""
     return {
-        "title": pii.hide_known(deck.title),
+        "title": anonymize(deck.title, pii),
         "slides": [
             {
                 # Номер, который видит пользователь (титульный — 1).
@@ -416,7 +479,7 @@ def deck_to_llm(deck: Deck, pii: PiiMap) -> dict[str, Any]:
                     }
                     for i in s.items
                 ],
-                "notes": pii.hide_known(s.notes),
+                "notes": anonymize(s.notes, pii),
             }
             for n, s in enumerate(deck.slides, 1)
             if s.kind in CONTENT_KINDS
@@ -429,18 +492,17 @@ def manual_numbers(deck: Deck) -> set[str]:
 
     При правке через чат они допустимы и в режиме «по документу».
     """
-    out: set[str] = set()
+    texts = [deck.title]
     for s in deck.slides:
+        texts.append(s.notes)
         for part in (
             s.title,
             s.subtitle,
             *(i.text for i in s.items),
             *(i.value for i in s.items),
         ):
-            for seg in part:
-                if seg.fact is None:
-                    out.update(norm(m.group()) for m in NUMBER_RE.finditer(seg.text))
-    return out
+            texts.extend(seg.text for seg in part if seg.fact is None)
+    return {norm(m.group()) for t in texts for m in NUMBER_RE.finditer(t)}
 
 
 async def edit(
@@ -474,11 +536,12 @@ async def edit(
         {"role": "user", "content": user},
     ]
     keep = {s.id for s in deck.slides}
+    old = {s.id: s for s in deck.slides}
     allowed = manual_numbers(deck)
 
     def build(data: dict[str, Any]) -> tuple[tuple[str, list[Slide]], Checker]:
         ch = Checker(source.facts, source.pii, mode, allowed)
-        return _slides_from(data, ch, set(keep)), ch
+        return _slides_from(data, ch, set(keep), deck.title, old), ch
 
     data, (title, slides), warnings = await _ask(
         llm, messages, _schema(with_reply=True), build

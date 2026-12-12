@@ -14,7 +14,7 @@ from pg_core.models import Deck, Item, Segment, Slide
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE, PP_PLACEHOLDER
-from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.presentation import Presentation as PresentationType
 from pptx.shapes.base import BaseShape
@@ -45,6 +45,16 @@ FEW_ITEMS = 3
 LONG_VALUE_CHARS = 8
 TITLE_IDX = 0
 BODY_IDX = 1
+
+# Кегли под длину текста, чтобы он не вылезал за плейсхолдер. Макет титула
+# задаёт 60 pt, а в образце титула шаблона — 32 pt (см. .claude/docs/template.md).
+TITLE_SLIDE_PT = 32
+TITLE_SLIDE_LONG_PT = 28
+TITLE_SLIDE_LONG_CHARS = 70
+STATEMENT_LONG_CHARS = 60
+STATEMENT_LONG_PT = 36
+BULLETS_DENSE_CHARS = 400
+BULLETS_DENSE_PT = 18
 
 
 def _text(segs: list[Segment]) -> str:
@@ -90,11 +100,29 @@ def _add_slide_number(slide: SlideType) -> None:
             return
 
 
-def _fill_title(slide: SlideType, text: str) -> None:
-    """Заголовок слайда."""
+def _fill_title(slide: SlideType, text: str, size: int | None = None) -> None:
+    """Заголовок слайда; size — кегль вместо кегля макета."""
     ph = _ph(slide, TITLE_IDX)
-    if ph is not None:
+    if ph is not None and not text:
+        # Пустой плейсхолдер PowerPoint покажет надписью «Заголовок слайда».
+        _remove(ph)
+    elif ph is not None:
         ph.text_frame.text = text
+        # Текст длиннее рамки PowerPoint и LibreOffice ужимают, а не выпускают.
+        ph.text_frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
+        if size:
+            for r in ph.text_frame.paragraphs[0].runs:
+                r.font.size = Pt(size)
+
+
+def _title_size(s: Slide) -> int | None:
+    """Кегль заголовка по виду слайда и длине текста; None — как в макете."""
+    n = len(_text(s.title))
+    if s.kind in {"title", "closing"}:
+        return TITLE_SLIDE_LONG_PT if n > TITLE_SLIDE_LONG_CHARS else TITLE_SLIDE_PT
+    if s.kind == "statement" and n > STATEMENT_LONG_CHARS:
+        return STATEMENT_LONG_PT
+    return None
 
 
 def _fill_body(
@@ -108,6 +136,7 @@ def _fill_body(
         _remove(ph)
         return
     tf = ph.text_frame
+    tf.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
     tf.text = lines[0]
     for line in lines[1:]:
         tf.add_paragraph().text = line
@@ -184,16 +213,20 @@ def _add(prs: PresentationType, s: Slide, *, number: bool) -> None:
             effect.set("dir", "d" if s.transition == "wipe" else "l")
         transition.append(effect)
         slide.element.insert_element_before(transition, "p:timing", "p:extLst")
-    _fill_title(slide, _text(s.title))
+    _fill_title(slide, _text(s.title), _title_size(s))
     if s.kind in {"title", "closing", "section"}:
         _fill_body(slide, BODY_IDX, [_text(s.subtitle)] if _text(s.subtitle) else [])
     elif s.kind == "bullets":
         lines = [_text(i.text) for i in s.items if _text(i.text)]
         size = 24 if len(lines) <= FEW_ITEMS else 20
+        if sum(len(line) for line in lines) > BULLETS_DENSE_CHARS:
+            size = BULLETS_DENSE_PT
         _fill_body(slide, BODY_IDX, lines, size=size)
     elif s.kind == "kpi":
-        if s.items:
-            _kpi_cards(slide, s)
+        # Карточка без цифры (пользователь не заполнил) в файл не попадает.
+        items = [i for i in s.items if _text(i.value)]
+        if items:
+            _kpi_cards(slide, s.model_copy(update={"items": items}))
         else:
             _fill_body(slide, BODY_IDX, [])
     if s.notes:

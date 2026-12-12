@@ -15,7 +15,9 @@ export function Auth() {
   const [name, setName] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const next = params.get('next') || '/projects'
+  // Только путь внутри сайта: «//evil.com» и «/\\evil.com» браузер считает чужим адресом
+  const rawNext = params.get('next') ?? ''
+  const next = /^\/(?![/\\])/u.test(rawNext) && !rawNext.startsWith('/login') ? rawNext : '/projects'
 
   const submit = async () => {
     setBusy(true)
@@ -24,7 +26,7 @@ export function Auth() {
       const res = mode === 'login' ? await api.login(email, password) : await api.register(email, password, name)
       setUser(res.user)
       const moved = res.moved ? `?moved=${res.moved}` : ''
-      navigate(next.startsWith('/') ? `${next}${next === '/projects' ? moved : ''}` : '/projects')
+      navigate(`${next}${next === '/projects' ? moved : ''}`)
     } catch (e) {
       setError((e as Error).message)
     } finally {

@@ -18,6 +18,7 @@ from pg_core.models import (
     Segment,
     Slide,
 )
+from pg_core.numbers import find_numbers
 from pg_core.storage import EXPORT_MIME, Storage
 from pg_core.text import plural
 
@@ -34,6 +35,10 @@ TOPIC_MAX_CHARS = 600
 MIN_CONTENT_SLIDES = 3
 MAX_CONTENT_SLIDES = 18
 SERVICE_SLIDES = 2
+MAX_TITLE_CHARS = 80
+# Меньше этого в файлах — не доклад, а заготовка: генерировать не из чего.
+MIN_SOURCE_CHARS = 200
+MIN_NUMBERS_FOR_DOCUMENT = 3
 
 
 @dataclass
@@ -66,36 +71,67 @@ def _used_facts(slides: list[Slide]) -> set[str]:
     }
 
 
-async def _read_materials(
-    job: GenerateJob, deps: Deps
-) -> tuple[bool, list[ingest.Block], str]:
+@dataclass
+class Materials:
+    """Прочитанные материалы: режим, блоки текста и просьба пользователя."""
+
+    grounded: bool
+    blocks: list[ingest.Block]
+    request: str
+    truncated: bool = False
+
+
+def _fallback_title(job: GenerateJob) -> str:
+    """Название на случай, если модель вернула его с ошибкой."""
+    first = job.prompt.strip().splitlines()[0] if job.prompt.strip() else ""
+    if not first and job.sources:
+        first = Path(job.sources[0].name).stem
+    return first[:MAX_TITLE_CHARS].strip() or "Презентация"
+
+
+async def _read_materials(job: GenerateJob, deps: Deps) -> Materials:
     """Режим «по документу», блоки текста материалов и просьба пользователя."""
-    long_prompt = len(job.prompt.strip()) > TOPIC_MAX_CHARS
+    prompt = job.prompt.strip()
+    # Короткая справка с цифрами — тоже документ: её цифры надо проверять.
+    long_prompt = len(prompt) > TOPIC_MAX_CHARS or (
+        len(prompt) >= MIN_SOURCE_CHARS
+        and len(find_numbers(prompt)) >= MIN_NUMBERS_FOR_DOCUMENT
+    )
     if not (job.sources or long_prompt):
         if not job.prompt.strip():
             msg = "Напишите тему презентации или прикрепите доклад"
             raise ValueError(msg)
-        return False, [], job.prompt
+        return Materials(grounded=False, blocks=[], request=job.prompt)
     with tempfile.TemporaryDirectory() as tmp:
         files = []
         for i, src in enumerate(job.sources):
             path = Path(tmp) / f"{i}{Path(src.name).suffix.lower()}"
             path.write_bytes(await deps.storage.get(src.key))
             files.append((path, src.name))
-        blocks = ingest.collect(job.prompt if long_prompt else "", files)
+        blocks, truncated = ingest.collect(job.prompt if long_prompt else "", files)
     if not blocks:
         msg = (
             "В файлах не нашлось текста. Проверьте, что это не скан, "
             "или вставьте текст в сообщение"
         )
         raise ValueError(msg)
-    return True, blocks, "" if long_prompt else job.prompt
+    size = sum(len(b.text) for b in blocks)
+    if size < MIN_SOURCE_CHARS:
+        # Из пары слов модель сделает только пустые слайды-заглушки.
+        msg = (
+            f"В материалах слишком мало текста ({size} символов). "
+            "Прикрепите полный доклад или опишите тему подробнее"
+        )
+        raise ValueError(msg)
+    request = "" if long_prompt else job.prompt
+    return Materials(grounded=True, blocks=blocks, request=request, truncated=truncated)
 
 
 async def generate(job: GenerateJob, deps: Deps, progress: Progress) -> Deck:
     """Документ презентации из материалов или темы."""
     await progress(0, "Читаем материалы")
-    grounded, blocks, request = await _read_materials(job, deps)
+    materials = await _read_materials(job, deps)
+    grounded, blocks, request = materials.grounded, materials.blocks, materials.request
 
     pii = privacy.PiiMap()
     await progress(1, "Скрываем ФИО и контакты")
@@ -104,7 +140,7 @@ async def generate(job: GenerateJob, deps: Deps, progress: Progress) -> Deck:
 
     hidden = _n(len(pii.by_label), "упоминание", "упоминания", "упоминаний")
     await progress(2, f"Скрыли {hidden} ФИО и контактов. Ищем цифры и даты")
-    registry, text = facts.extract(anon_blocks, pii) if grounded else ({}, "")
+    registry, text = facts.extract(anon_blocks) if grounded else ({}, "")
 
     mode: DeckMode = "grounded" if grounded else "topic"
     where = (
@@ -117,6 +153,21 @@ async def generate(job: GenerateJob, deps: Deps, progress: Progress) -> Deck:
     title, slides, warnings = await composer.generate(
         deps.llm, mode, request_anon, n, composer.Source(text, registry, pii)
     )
+    title = title or _fallback_title(job)
+    if len(slides) < n:
+        warnings = [
+            (
+                f"Получилось {len(slides)} содержательных слайдов из {n}: "
+                "в материалах не хватило содержания на остальные."
+            ),
+            *warnings,
+        ]
+    if materials.truncated:
+        warnings = [
+            f"Материалы длиннее {ingest.MAX_CHARS:,} символов: ".replace(",", " ")
+            + "конец текста не учтён. Разделите доклад или сократите его.",
+            *warnings,
+        ]
 
     await progress(4, "Проверяем слайды")
     # Цифры в названии тоже привязываем к фактам источника,
@@ -156,6 +207,27 @@ async def generate(job: GenerateJob, deps: Deps, progress: Progress) -> Deck:
     return deck
 
 
+def _keep_service_slides(old: list[Slide], content: list[Slide]) -> list[Slide]:
+    """Слайды не для LLM (титульный, финальный) на прежних местах.
+
+    LLM видит только содержательные слайды. Служебные в начале и в конце
+    остаются в начале и в конце, остальные — на своих позициях.
+    """
+    is_service = [s.kind not in composer.CONTENT_KINDS for s in old]
+    service = [i for i, flag in enumerate(is_service) if flag]
+    lead = 0
+    while lead < len(old) and is_service[lead]:
+        lead += 1
+    trail = 0
+    while trail < len(old) - lead and is_service[-1 - trail]:
+        trail += 1
+    out = [*old[:lead], *content]
+    for i in service:
+        if lead <= i < len(old) - trail:
+            out.insert(min(i, len(out)), old[i])
+    return [*out, *old[len(old) - trail :]]
+
+
 async def edit(job: EditJob, deps: Deps, progress: Progress) -> tuple[Deck, str]:
     """Документ после правки словами и ответ пользователю."""
     await progress(3, "Выполняем просьбу")
@@ -171,13 +243,26 @@ async def edit(job: EditJob, deps: Deps, progress: Progress) -> tuple[Deck, str]
         composer.Source(text, registry, pii),
         job.focus_slide,
     )
+    # Карта ПДн могла пополниться: пользователь вписал новые ФИО или контакты.
+    await context.save(
+        deps.storage,
+        job.project_id,
+        context.ProjectContext(
+            mode=job.deck.mode,
+            request=ctx.request if ctx else "",
+            text=text,
+            facts=registry,
+            pii_encrypted=context.ProjectContext.encrypt(pii),
+        ),
+    )
 
-    # Титульный и финальный слайды остаются на месте, меняется содержательная часть.
-    head = [s for s in job.deck.slides[:1] if s.kind == "title"]
-    tail = [s for s in job.deck.slides[-1:] if s.kind == "closing"]
-    if head and title != job.deck.title:
-        head = [head[0].model_copy(update={"title": [Segment(text=title)]})]
-    new_slides = [*head, *slides, *tail]
+    new_slides = _keep_service_slides(job.deck.slides, slides)
+    if title != job.deck.title:
+        # Новое название — на титульный слайд, где бы он ни стоял.
+        for i, s in enumerate(new_slides):
+            if s.kind == "title":
+                new_slides[i] = s.model_copy(update={"title": [Segment(text=title)]})
+                break
     transitions = {s.id: s.transition for s in job.deck.slides}
     for slide in slides:
         slide.transition = transitions.get(slide.id, "none")

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import type { Slide, SlideKind, Transition } from '../api/types'
-import { KIND_LABEL } from '../lib/ops'
+import { KIND_LABEL, MAX_ITEMS } from '../lib/ops'
 
 const ADDABLE: SlideKind[] = ['bullets', 'kpi', 'section', 'statement']
 const TRANSITIONS: [Transition, string][] = [
@@ -34,9 +34,13 @@ function AddMenu({ onAdd, disabled }: { onAdd: (k: SlideKind) => void; disabled:
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      return
+    }
     const close = (e: MouseEvent | KeyboardEvent) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !ref.current?.contains(e.target as Node)) setOpen(false)
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !ref.current?.contains(e.target as Node)) {
+        setOpen(false)
+      }
     }
     document.addEventListener('mousedown', close)
     document.addEventListener('keydown', close)
@@ -94,7 +98,7 @@ function TransitionSelect({ slide, disabled, onTransition }: Pick<Props, 'slide'
 export function Toolbar(p: Props) {
   const s = p.slide
   const canItems = s && (s.kind === 'bullets' || s.kind === 'kpi')
-  const itemsFull = s && s.items.length >= (s.kind === 'kpi' ? 4 : 6)
+  const itemsFull = s && s.items.length >= (s.kind === 'kpi' ? MAX_ITEMS.kpi : MAX_ITEMS.bullets)
   return (
     <div className="toolbar" role="toolbar" aria-label="Панель инструментов">
       <div className="tgroup">

@@ -5,6 +5,7 @@
 с @register_provider и строка LLM_PROVIDER в .env.
 """
 
+import asyncio
 import json
 import logging
 from collections.abc import Callable
@@ -30,6 +31,16 @@ _PROVIDERS: dict[str, Callable[..., LLMProvider]] = {}
 
 # Повторяем запрос при перегрузке и сбоях на стороне провайдера.
 _RETRY_LIMIT = 3
+# Пауза перед повтором растёт: 2, 4 секунды — перегруженный провайдер успевает
+# освободиться, а общий срок задания (GENERATOR_JOB_TIMEOUT) не съедается.
+_BACKOFF_SECONDS = 2.0
+# Таймаут одного запроса: модель отвечает 1-3 минуты, дольше — повторяем.
+DEFAULT_TIMEOUT = 300.0
+
+
+async def _pause(attempt: int) -> None:
+    if attempt + 1 < _RETRY_LIMIT:
+        await asyncio.sleep(_BACKOFF_SECONDS * 2**attempt)
 
 
 def register_provider[T: LLMProvider](name: str) -> Callable[[type[T]], type[T]]:
@@ -82,7 +93,11 @@ class OpenAICompatProvider:
     """Любой OpenAI-совместимый Chat Completions API со structured output."""
 
     def __init__(
-        self, base_url: str, api_key: str, model: str, timeout: float = 600.0
+        self,
+        base_url: str,
+        api_key: str,
+        model: str,
+        timeout: float = DEFAULT_TIMEOUT,
     ) -> None:
         """Адрес API, ключ, модель и таймаут запроса в секундах."""
         self.base_url = base_url.rstrip("/")
@@ -114,6 +129,7 @@ class OpenAICompatProvider:
                     )
                 except httpx.TransportError as e:
                     log.warning("LLM недоступна (попытка %s): %s", attempt + 1, e)
+                    await _pause(attempt)
                     continue
                 if (
                     resp.status_code == HTTPStatus.TOO_MANY_REQUESTS
@@ -122,6 +138,7 @@ class OpenAICompatProvider:
                     log.warning(
                         "LLM ответила %s (попытка %s)", resp.status_code, attempt + 1
                     )
+                    await _pause(attempt)
                     continue
                 if resp.status_code != HTTPStatus.OK:
                     log.error("LLM ответила %s: %s", resp.status_code, resp.text[:300])
@@ -140,6 +157,13 @@ class OpenAICompatProvider:
                     choice.get("finish_reason"),
                 )
                 content = choice["message"].get("content") or ""
+                if choice.get("finish_reason") == "length":
+                    # Тот же запрос снова упрётся в лимит токенов — не повторяем.
+                    msg = (
+                        "Ответ получился слишком длинным. Попросите меньше слайдов "
+                        "или сократите материалы."
+                    )
+                    raise LLMError(msg)
                 try:
                     return _parse_json(content)
                 except (LLMError, json.JSONDecodeError):

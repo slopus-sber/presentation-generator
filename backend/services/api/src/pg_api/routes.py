@@ -85,6 +85,7 @@ READ_ONLY = (
 )
 OWNER_ONLY = "Это может сделать только владелец презентации"
 BUSY = "Дождитесь, пока закончится предыдущий запрос"
+DEFAULT_SLIDES = 10
 NOT_READY = "Презентация ещё не готова"
 
 # Ответ 422 сохраняет схему ошибки валидации FastAPI.
@@ -305,7 +306,7 @@ class NewProjectForm:
     """Поля формы создания проекта, кроме файлов."""
 
     prompt: Annotated[str, Form(max_length=200_000)] = ""
-    slides: Annotated[int, Form(ge=5, le=20)] = 10
+    slides: Annotated[int, Form(ge=5, le=20)] = DEFAULT_SLIDES
     speaker: Annotated[str, Form(max_length=200)] = ""
 
 
@@ -313,14 +314,18 @@ async def _store_sources(
     project: Project, files: list[UploadFile]
 ) -> list[tuple[SourceFile, int]]:
     """Файлы проекта в хранилище с размерами; неподходящий тип — 422, большой — 413."""
+    # Сначала проверяем все имена, чтобы не оставить в хранилище часть файлов.
+    for f in files:
+        name = _safe_name(f.filename or "")
+        if Path(name).suffix.lower() not in ALLOWED:
+            raise HTTPException(422, f"«{name}»: поддерживаются DOCX, PDF, PPTX и TXT")
     sources: list[tuple[SourceFile, int]] = []
     for i, f in enumerate(files):
         name = _safe_name(f.filename or "")
         suffix = Path(name).suffix.lower()
-        if suffix not in ALLOWED:
-            raise HTTPException(422, f"«{name}»: поддерживаются DOCX, PDF, PPTX и TXT")
         data = await f.read(MAX_FILE_BYTES + 1)
         if len(data) > MAX_FILE_BYTES:
+            await storage.delete_prefix(f"projects/{project.id}/")
             raise HTTPException(413, f"«{name}» больше {MAX_FILE_MB} МБ")
         key = f"projects/{project.id}/sources/{i}-{uuid.uuid4().hex[:8]}{suffix}"
         await storage.put(key, data)
@@ -524,16 +529,32 @@ async def post_message(
     Правка готовой презентации словами или повтор генерации, если её ещё нет.
     """
     project, _ = await _open(db, principal, project_id, "editor")
+    if not body.text.strip():
+        raise HTTPException(422, "Напишите, что нужно сделать")
+    # Блокировка проекта: два одновременных сообщения не создадут два запуска.
+    await db.execute(select(Project).where(Project.id == project.id).with_for_update())
     if await service.active_run(db, project.id):
         raise HTTPException(409, BUSY)
+    first = (
+        await db.execute(
+            select(Message)
+            .where(Message.project_id == project.id, Message.role == "user")
+            .order_by(Message.created_at)
+            .limit(1)
+        )
+    ).scalar_one_or_none()
     msg = await service.add_message(db, project.id, "user", body.text.strip())
     deck_row = await db.get(DeckRow, project.id)
     if deck_row is None:
-        # Генерация не удалась раньше: повторяем с исходными материалами
-        # и новым текстом.
+        # Генерация не удалась раньше: повторяем с исходными материалами —
+        # файлами, вставленным текстом доклада, числом слайдов и докладчиком —
+        # и дописываем к ним новую просьбу.
         srcs = (
             await db.execute(select(Source).where(Source.project_id == project.id))
         ).scalars()
+        meta = first.meta if first else {}
+        original = first.text.strip() if first else ""
+        prompt = f"{original}\n\n{body.text.strip()}" if original else body.text
         run = Run(project_id=project.id, kind="generate", status="queued")
         db.add(run)
         project.status = "generating"
@@ -542,8 +563,10 @@ async def post_message(
             GenerateJob(
                 run_id=str(run.id),
                 project_id=str(project.id),
-                prompt=body.text,
+                prompt=prompt,
                 sources=[SourceFile(key=s.s3_key, name=s.name) for s in srcs],
+                slides=int(meta.get("slides", DEFAULT_SLIDES)),
+                speaker=str(meta.get("speaker", "")),
             )
         )
     else:

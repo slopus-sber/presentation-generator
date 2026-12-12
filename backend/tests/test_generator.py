@@ -38,9 +38,7 @@ def _registry() -> tuple[dict[str, Fact], str, privacy.PiiMap]:
             "Доклад.docx", 1, "Средний балл составил 72,6, а стобалльников 214."
         )
     ]
-    reg, text = facts.extract(
-        [(b, privacy.anonymize(b.text, pii)) for b in blocks], pii
-    )
+    reg, text = facts.extract([(b, privacy.anonymize(b.text, pii)) for b in blocks])
     return reg, text, pii
 
 

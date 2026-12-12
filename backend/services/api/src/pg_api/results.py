@@ -9,20 +9,38 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from pg_core.models import CONTRACT_VERSION, JobResult, Op, ReplaceSlides, SetTitle
-from pg_core.ops import OpError
+from pg_core.models import (
+    CONTRACT_VERSION,
+    Deck,
+    JobResult,
+    Op,
+    OpEnvelope,
+    ReplaceSlides,
+    SetTitle,
+)
+from pg_core.ops import OpError, apply_op
 from pg_core.queue import RESULTS_KEY
 from pg_core.text import plural
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import bus, disk, service
-from .db import DeckRow, Export, Project, Run, Session
+from .db import DeckOp, DeckRow, Export, Project, Run, Session
 
 log = logging.getLogger("api.results")
 
 Event = dict[str, Any]
 # Этап «завершено» в событии прогресса: больше любого настоящего этапа.
 FINAL_STAGE = 99
+# Как часто искать потерянные запуски.
+REAP_INTERVAL_SECONDS = 60
+LOST_RUN = "Генератор не ответил вовремя."
+
+
+def _sentence(text: str | None) -> str:
+    """Текст ошибки законченным предложением."""
+    text = (text or "").strip()
+    return text if not text or text.endswith((".", "!", "?")) else f"{text}."
 
 
 async def _finish(db: AsyncSession, res: JobResult) -> Run | None:
@@ -40,11 +58,16 @@ async def _generated(db: AsyncSession, res: JobResult, project: Project) -> list
     events: list[Event] = []
     if res.ok and res.deck:
         deck = res.deck
-        db.add(
-            DeckRow(
+        row = await db.get(DeckRow, project.id)
+        if row is None:
+            row = DeckRow(
                 project_id=project.id, revision=1, document=deck.model_dump(mode="json")
             )
-        )
+            db.add(row)
+        else:
+            # Документ уже есть (повторная генерация успела раньше): заменяем.
+            row.revision += 1
+            row.document = deck.model_dump(mode="json")
         project.status, project.title, project.slide_count = (
             "ready",
             deck.title,
@@ -62,7 +85,7 @@ async def _generated(db: AsyncSession, res: JobResult, project: Project) -> list
         events += [
             {
                 "t": "deck",
-                "revision": 1,
+                "revision": row.revision,
                 "deck": deck.model_dump(mode="json"),
                 "project": service.project_brief(project),
             }
@@ -74,12 +97,45 @@ async def _generated(db: AsyncSession, res: JobResult, project: Project) -> list
             db,
             project.id,
             "assistant",
-            f"Не получилось подготовить презентацию. {res.error} "
-            "Опишите задание иначе, и я попробую снова.",
+            f"Не получилось подготовить презентацию. {_sentence(res.error)} "
+            "Напишите в чат «Попробуй ещё раз» или уточните задание.",
             {"run_id": res.run_id, "error": True},
         )
     events.append({"t": "message", "message": service.message_view(msg)})
     return events
+
+
+async def _merge_user_ops(
+    db: AsyncSession, project: Project, deck: Deck, since: int | None
+) -> tuple[Deck, bool]:
+    """Накладывает на ответ ассистента правки людей, сделанные, пока он работал.
+
+    Ассистент правил снимок документа с ревизией since. Всё, что люди изменили
+    после, применяется поверх его результата: ручная правка слайда важнее.
+    Второе значение — были ли такие правки.
+    """
+    row = (
+        await db.execute(
+            select(DeckRow).where(DeckRow.project_id == project.id).with_for_update()
+        )
+    ).scalar_one()
+    if since is None or row.revision == since:
+        return deck, False
+    later = (
+        await db.execute(
+            select(DeckOp)
+            .where(DeckOp.project_id == project.id, DeckOp.revision > since)
+            .order_by(DeckOp.revision)
+        )
+    ).scalars()
+    for entry in later:
+        try:
+            op = OpEnvelope.model_validate({"op": entry.op}).op
+            deck = apply_op(deck, op, trusted=entry.author == "assistant")
+        except (OpError, ValueError):
+            # Слайд, который правил человек, ассистент удалил — правка не нужна.
+            continue
+    return deck, True
 
 
 async def _edited(db: AsyncSession, res: JobResult, project: Project) -> list[Event]:
@@ -89,14 +145,19 @@ async def _edited(db: AsyncSession, res: JobResult, project: Project) -> list[Ev
             db,
             project.id,
             "assistant",
-            f"Не получилось выполнить просьбу — презентация не изменилась. {res.error}",
+            "Не получилось выполнить просьбу — презентация не изменилась. "
+            + _sentence(res.error),
             {"run_id": res.run_id, "error": True},
         )
         return [{"t": "message", "message": service.message_view(msg)}]
+    deck, merged = await _merge_user_ops(db, project, res.deck, res.revision)
     ops: list[Op] = [
-        ReplaceSlides(slides=res.deck.slides, facts=res.deck.facts),
-        SetTitle(title=res.deck.title),
+        ReplaceSlides(slides=deck.slides, facts=deck.facts),
+        SetTitle(title=deck.title),
     ]
+    reply = res.reply
+    if merged:
+        reply += " Ваши правки, сделанные за это время, сохранены."
     try:
         revision, _ = await service.apply_ops(db, project.id, ops, "assistant")
     except OpError as e:
@@ -112,7 +173,7 @@ async def _edited(db: AsyncSession, res: JobResult, project: Project) -> list[Ev
         db,
         project.id,
         "assistant",
-        res.reply,
+        reply,
         {"run_id": res.run_id, "revision": revision},
     )
     return [
@@ -170,8 +231,10 @@ async def handle(res: JobResult) -> None:
     """Сохраняет итог задания и рассылает события проекта."""
     async with Session() as db:
         project = await db.get(Project, uuid.UUID(res.project_id))
-        # Проект удалили, пока шла генерация.
+        # Проект удалили, пока шла генерация: generator мог дописать контекст
+        # (с зашифрованной картой ПДн) и файлы уже после удаления — убираем их.
         if project is None:
+            await disk.storage.delete_prefix(f"projects/{res.project_id}/")
             return
         run = await _finish(db, res)
         project.updated_at = datetime.now(UTC)
@@ -221,3 +284,67 @@ async def consume() -> None:
         except Exception:
             log.exception("Не удалось обработать итог задания")
             await asyncio.sleep(1)
+
+
+async def _reap_once() -> None:
+    """Потерянные запуски (generator упал, итог не дошёл) переводит в ошибку."""
+    events: list[tuple[str, Event]] = []
+    async with Session() as db:
+        stale = (
+            await db.execute(
+                select(Run)
+                .where(
+                    Run.status.in_(("queued", "running")),
+                    Run.created_at < datetime.now(UTC) - service.STALE_AFTER,
+                )
+                .with_for_update(skip_locked=True)
+            )
+        ).scalars()
+        for run in list(stale):
+            project = await db.get(Project, run.project_id)
+            if project is None:
+                continue
+            res = JobResult.model_validate(
+                {
+                    "kind": run.kind,
+                    "run_id": str(run.id),
+                    "project_id": str(project.id),
+                    "ok": False,
+                    "error": LOST_RUN,
+                }
+            )
+            run.status, run.error = "error", LOST_RUN
+            run.finished_at = datetime.now(UTC)
+            handler = {"generate": _generated, "edit": _edited, "export": _exported}
+            pid = str(project.id)
+            events += [(pid, e) for e in await handler[run.kind](db, res, project)]
+            events.append(
+                (
+                    pid,
+                    {
+                        "t": "run",
+                        "run_id": str(run.id),
+                        "kind": run.kind,
+                        "status": "error",
+                        "stage": FINAL_STAGE,
+                        "message": "",
+                    },
+                )
+            )
+        await db.commit()
+    for pid, event in events:
+        await bus.publish(pid, event)
+
+
+async def reap() -> None:
+    """Фоновая задача api: раз в минуту закрывает потерянные запуски."""
+    while True:
+        try:
+            await _reap_once()
+        except asyncio.CancelledError:
+            raise
+        # Сбой проверки не должен останавливать api.
+        # pylint: disable-next=broad-exception-caught
+        except Exception:
+            log.exception("Не удалось проверить потерянные запуски")
+        await asyncio.sleep(REAP_INTERVAL_SECONDS)

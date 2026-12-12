@@ -82,13 +82,37 @@ READERS = {
 }
 
 
+# Доля «битых» символов, после которой текст считается не текстом.
+_MAX_JUNK_SHARE = 0.05
+
+
+def _read_text(path: Path, name: str) -> str:
+    """Текст файла в UTF-8 или Windows-1251 (так сохраняет Блокнот в Windows)."""
+    data = path.read_bytes()
+    for encoding in ("utf-8-sig", "cp1251"):
+        try:
+            text = data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+        junk = sum(1 for ch in text if ch < " " and ch not in "\n\r\t")
+        if junk <= len(text) * _MAX_JUNK_SHARE:
+            return text
+    msg = f"«{name}» не похож на текстовый файл. Сохраните доклад как DOCX или TXT"
+    raise ValueError(msg)
+
+
 def read_file(path: Path, name: str) -> list[Block]:
     """Блоки текста файла; неподдерживаемый формат — ValueError для пользователя."""
     ext = path.suffix.lower()
     if ext in READERS:
-        parts = READERS[ext](path)
+        try:
+            parts = READERS[ext](path)
+        except Exception as e:
+            # Битый или защищённый паролем файл: библиотеки бросают что угодно.
+            msg = f"Файл «{name}» повреждён или не открывается. Сохраните его заново"
+            raise ValueError(msg) from e
     elif ext in {".txt", ".md", ".csv"}:
-        parts = _split_text(path.read_text(encoding="utf-8", errors="replace"))
+        parts = _split_text(_read_text(path, name))
     else:
         msg = (
             f"Формат {ext or 'без расширения'} пока не поддерживается: "
@@ -98,19 +122,29 @@ def read_file(path: Path, name: str) -> list[Block]:
     return [Block(name, i, t) for i, t in enumerate(parts, 1)]
 
 
-def collect(prompt: str, files: list[tuple[Path, str]]) -> list[Block]:
-    """Все блоки запроса: сначала файлы, затем текст из поля ввода."""
+def collect(prompt: str, files: list[tuple[Path, str]]) -> tuple[list[Block], bool]:
+    """Все блоки запроса и признак, что текст обрезан по MAX_CHARS.
+
+    Текст из поля ввода идёт первым: при обрезке теряется хвост файлов,
+    а не то, что пользователь написал сам.
+    """
     blocks: list[Block] = []
-    for path, name in files:
-        blocks.extend(read_file(path, name))
     if prompt.strip():
         blocks.extend(
             Block("Текст запроса", i, t) for i, t in enumerate(_split_text(prompt), 1)
         )
-    total, kept = 0, []
+    for path, name in files:
+        blocks.extend(read_file(path, name))
+    total = 0
+    kept: list[Block] = []
     for b in blocks:
-        total += len(b.text)
-        if total > MAX_CHARS:
-            break
+        room = MAX_CHARS - total
+        if room <= 0:
+            return kept, True
+        if len(b.text) > room:
+            # Длинный блок без переводов строк режем, а не выбрасываем целиком.
+            kept.append(Block(b.source, b.index, b.text[:room]))
+            return kept, True
         kept.append(b)
-    return kept
+        total += len(b.text)
+    return kept, False

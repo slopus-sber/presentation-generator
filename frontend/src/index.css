@@ -718,9 +718,12 @@ textarea {
   align-items: center;
   gap: 10px;
 }
+/* На узком экране — короткий значок, а не пропажа индикатора: «нет связи» должно быть видно */
 @media (max-width: 1100px) {
   .save {
-    display: none;
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 .toolbar {

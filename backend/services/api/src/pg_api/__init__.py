@@ -33,8 +33,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """Бакет хранилища и фоновой приём итогов от generator на время работы."""
     await routes.storage.ensure_bucket()
     consumer = asyncio.create_task(results.consume())
+    reaper = asyncio.create_task(results.reap())
     yield
     consumer.cancel()
+    reaper.cancel()
 
 
 app = FastAPI(title="presentation-generator api", version="1.0.0", lifespan=lifespan)

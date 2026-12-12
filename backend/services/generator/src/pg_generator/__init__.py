@@ -28,6 +28,31 @@ from .llm import LLMError, make_provider
 
 log = logging.getLogger("generator")
 
+# Общий срок задания (по кейсу генерация — не дольше 25 минут). После него
+# пользователь получает понятную ошибку, а не вечное «Готовим презентацию».
+JOB_TIMEOUT_SECONDS = 20 * 60
+RESULT_PUSH_ATTEMPTS = 5
+TIMEOUT_MESSAGE = (
+    "Нейросеть не успела ответить за отведённое время. "
+    "Попробуйте ещё раз или уменьшите число слайдов."
+)
+
+
+async def _push_result(r: redis.Redis, result: JobResult) -> None:
+    """Кладёт итог в очередь; при сбое Redis повторяет, чтобы итог не потерялся."""
+    payload = result.model_dump_json()
+    for attempt in range(RESULT_PUSH_ATTEMPTS):
+        try:
+            await r.rpush(RESULTS_KEY, payload)
+        except redis.RedisError:
+            log.warning(
+                "Не удалось отдать итог %s (попытка %s)", result.run_id, attempt
+            )
+            await asyncio.sleep(2**attempt)
+        else:
+            return
+    log.error("Итог задания %s потерян: Redis недоступен", result.run_id)
+
 
 def _env(name: str, default: str | None = None) -> str:
     """Переменная окружения; без значения и без default — остановка сервиса."""
@@ -69,15 +94,20 @@ async def _process(r: redis.Redis, raw: bytes | str, deps: pipeline.Deps) -> Non
     result = JobResult(
         kind=job.kind, run_id=job.run_id, project_id=job.project_id, ok=True
     )
+    timeout = float(os.environ.get("GENERATOR_JOB_TIMEOUT", JOB_TIMEOUT_SECONDS))
     try:
-        if job.kind == "generate":
-            result.deck = await pipeline.generate(job, deps, progress)
-        elif job.kind == "edit":
-            result.deck, result.reply = await pipeline.edit(job, deps, progress)
-            result.revision = job.revision
-        else:
-            result.export_format, result.revision = job.format, job.revision
-            result.export_key = await pipeline.export(job, deps, progress)
+        async with asyncio.timeout(timeout):
+            if job.kind == "generate":
+                result.deck = await pipeline.generate(job, deps, progress)
+            elif job.kind == "edit":
+                result.deck, result.reply = await pipeline.edit(job, deps, progress)
+                result.revision = job.revision
+            else:
+                result.export_format, result.revision = job.format, job.revision
+                result.export_key = await pipeline.export(job, deps, progress)
+    except TimeoutError:
+        log.warning("Задание %s %s не уложилось в %s с", job.kind, job.run_id, timeout)
+        result.ok, result.error = False, TIMEOUT_MESSAGE
     except (ValueError, LLMError) as e:
         result.ok, result.error = False, str(e)
     # Граница задания: любой сбой становится ответом пользователю, сервис живёт.
@@ -88,7 +118,7 @@ async def _process(r: redis.Redis, raw: bytes | str, deps: pipeline.Deps) -> Non
             False,
             "Не получилось выполнить запрос. Попробуйте ещё раз.",
         )
-    await r.rpush(RESULTS_KEY, result.model_dump_json())
+    await _push_result(r, result)
 
 
 async def _serve() -> None:
