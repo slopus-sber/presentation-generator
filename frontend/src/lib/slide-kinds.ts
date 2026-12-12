@@ -2,8 +2,8 @@
 import type { SlideKind } from '../api/types'
 
 // Справочники видов слайдов: подписи, сколько пунктов, когда экспорт рисует вид, а не список.
-
 // Зеркало composer.SPECS и render_pptx (MIN_ITEMS, MIXED, _numbers_ok).
+
 export const KIND_LABEL: Record<SlideKind, string> = {
   title: 'Титульный',
   section: 'Раздел',
