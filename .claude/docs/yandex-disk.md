@@ -21,7 +21,7 @@
 ## Настройка приложения в oauth.yandex.ru
 
 - Тип «Для авторизации пользователей», платформа «Веб-сервисы» (тип не меняется после создания). У типа «Для доступа к API» Redirect URI зафиксирован как `https://oauth.yandex.ru/verification_code` и не редактируется — для входа с возвратом в сервис он не подходит (проверено 2026-12-12).
-- Redirect URI — точное совпадение с тем, что отправляет api: `<адрес фронтенда>/api/integrations/yandex/callback` (адрес берётся из `Host`/`X-Forwarded-Host`, nginx и vite его сохраняют). Для docker compose — `http://localhost:8080/...`, для vite — `http://localhost:5173/...`. Если адрес вычисляется неверно — задать `YANDEX_REDIRECT_URI`.
+- Redirect URI — точное совпадение с тем, что отправляет api: `<OAUTH_BASE_URL>/api/integrations/yandex/callback`. Порядок: `YANDEX_REDIRECT_URI`, если задан; иначе `OAUTH_BASE_URL` (тот же адрес сайта, что и для входа через VK ID и Яндекс ID); иначе адрес из `Host`/`X-Forwarded-Host` (nginx и vite его сохраняют: docker compose — `http://localhost:8080/...`, vite — `http://localhost:5173/...`). При переезде на новый домен меняются только переменные в `.env`.
 - Доступы: `cloud_api:disk.app_folder`, `cloud_api:disk.info`.
 - Файлы лежат у пользователя в «Приложения/<название приложения>».
 

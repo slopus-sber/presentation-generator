@@ -59,11 +59,14 @@ def configured() -> bool:
 
 
 def redirect_uri(host: str, proto: str = "http") -> str:
-    """Адрес возврата: YANDEX_REDIRECT_URI или текущий хост.
+    """Адрес возврата: YANDEX_REDIRECT_URI, иначе OAUTH_BASE_URL, иначе текущий хост.
 
     Должен совпадать с Redirect URI в oauth.yandex.ru.
     """
-    return os.environ.get("YANDEX_REDIRECT_URI") or f"{proto}://{host}{CALLBACK_PATH}"
+    if uri := os.environ.get("YANDEX_REDIRECT_URI", "").strip():
+        return uri
+    base = os.environ.get("OAUTH_BASE_URL", "").strip().rstrip("/")
+    return f"{base or f'{proto}://{host}'}{CALLBACK_PATH}"
 
 
 def _http() -> httpx.AsyncClient:

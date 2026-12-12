@@ -140,6 +140,17 @@ def test_disk_file_name_is_clean() -> None:
     assert _stem(" / ") == "Презентация"
 
 
+def test_redirect_uri_follows_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("YANDEX_REDIRECT_URI", raising=False)
+    monkeypatch.delenv("OAUTH_BASE_URL", raising=False)
+    path = yandex.CALLBACK_PATH
+    assert yandex.redirect_uri("localhost:5173") == f"http://localhost:5173{path}"
+    monkeypatch.setenv("OAUTH_BASE_URL", "https://slides.example.org/")
+    assert yandex.redirect_uri("localhost:5173") == f"https://slides.example.org{path}"
+    monkeypatch.setenv("YANDEX_REDIRECT_URI", "https://other.example.org/cb")
+    assert yandex.redirect_uri("localhost:5173") == "https://other.example.org/cb"
+
+
 def test_login_redirect_stays_on_site() -> None:
     assert _local_path("/projects/1?x=1") == "/projects/1?x=1"
     for bad in ("//evil.com", "/\\evil.com", "https://evil.com", "evil", "/a\nb"):
