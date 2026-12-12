@@ -57,9 +57,20 @@ PII_RE = re.compile(r"\[[A-ZА-ЯЁ]+_\d+\]")
 # Обозначения, где цифры приклеены к буквам: «3D», «5G», «10а», «COVID-19».
 # Это не величины, и фактами они не размечаются; на слайде допустимы,
 # если такие же есть в источнике или в документе.
-# Классы в опережающих проверках не пересекаются с искомым символом,
-# поэтому перебора с возвратом нет.
-GLUED_RE = re.compile(r"(?<!\w)(?=(?:[^\W\d]|-)*\d)(?=[\d_-]*[^\W\d_])\w+(?:-\w+)*")
+# Слова через дефис ищем простой регуляркой, а «есть цифра и буква» проверяем
+# отдельно: опережающие проверки в одной регулярке перебирали с возвратом.
+WORD_RE = re.compile(r"\w+(?:-\w+)*")
+LETTER_RE = re.compile(r"[^\W\d_]")
+
+
+def is_glued(word: str) -> bool:
+    """Слово с цифрами и буквами вместе: «3D», «COVID-19»."""
+    return bool(DIGIT_RE.search(word) and LETTER_RE.search(word))
+
+
+def glued_words(text: str) -> list[str]:
+    """Все обозначения с приклеенными цифрами в тексте."""
+    return [w for w in WORD_RE.findall(text) if is_glued(w)]
 
 
 def glued_key(token: str) -> str:
@@ -207,7 +218,7 @@ class Checker:
         self.pii = pii
         self.mode = mode
         self.allowed = allowed_numbers or set()
-        self.glued = {glued_key(m.group()) for m in GLUED_RE.finditer(source)}
+        self.glued = {glued_key(w) for w in glued_words(source)}
         self.glued |= self.allowed
         self.errors: list[str] = []
         self._by_raw: dict[str, list[str]] = {}
@@ -281,7 +292,7 @@ class Checker:
     def _check_numbers(self, plain: str, where: str) -> bool:
         """В режиме «по документу» цифры допустимы только ссылками на факты."""
         ok = True
-        plain = GLUED_RE.sub(self._drop_known_glued, plain)
+        plain = WORD_RE.sub(self._drop_known_glued, plain)
         for m in NUMBER_RE.finditer(plain):
             if norm(m.group()) not in self.allowed:
                 self.errors.append(
@@ -296,7 +307,8 @@ class Checker:
 
     def _drop_known_glued(self, m: re.Match[str]) -> str:
         """Известное обозначение («3D» из источника) не проверяется как число."""
-        return " " if glued_key(m.group()) in self.glued else m.group()
+        word = m.group()
+        return " " if is_glued(word) and glued_key(word) in self.glued else word
 
     def _check_labels(self, text: str, where: str) -> bool:
         """Метки ПДн должны существовать; на слайд выносятся только ФИО."""
@@ -613,7 +625,7 @@ def manual_numbers(deck: Deck) -> set[str]:
         ):
             texts.extend(seg.text for seg in part if seg.fact is None)
     out = {norm(m.group()) for t in texts for m in NUMBER_RE.finditer(t)}
-    out |= {glued_key(m.group()) for t in texts for m in GLUED_RE.finditer(t)}
+    out |= {glued_key(w) for t in texts for w in glued_words(t)}
     return out
 
 

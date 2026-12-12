@@ -301,6 +301,12 @@ def test_glued_digits_allowed_only_from_source() -> None:
     assert ch.segments("Сети 6G", "x") is None
 
 
+def test_glued_skips_words_without_digits() -> None:
+    # Двойной дефис раньше давал слово без цифр, и glued_key падал
+    ch = Checker({}, privacy.PiiMap(), "grounded", source="модели аа--3D")
+    assert ch.segments("модели 3D", "x") is not None
+
+
 def test_manual_numbers_include_deck_title() -> None:
     deck = Deck(
         title="План на 2027 год",
