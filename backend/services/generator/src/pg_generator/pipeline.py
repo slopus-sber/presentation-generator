@@ -420,7 +420,7 @@ async def edit(job: EditJob, deps: Deps, progress: Progress) -> tuple[Deck, str]
 
 async def export(job: ExportJob, deps: Deps, progress: Progress) -> str:
     """Ключ PPTX-файла, собранного по шаблону министерства."""
-    await progress(0, "Собираем PPTX по шаблону министерства")
+    await progress(0, "Готовим файл презентации")
     data = render_pptx.render(job.deck, deps.template)
     if job.format == "pdf":
         await progress(1, "Сохраняем в PDF")

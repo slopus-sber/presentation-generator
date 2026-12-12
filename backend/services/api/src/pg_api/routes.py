@@ -338,7 +338,11 @@ async def _store_sources(
     for f in files:
         name = _safe_name(f.filename or "")
         if Path(name).suffix.lower() not in ALLOWED:
-            raise HTTPException(422, f"«{name}»: поддерживаются DOCX, PDF, PPTX и TXT")
+            raise HTTPException(
+                422,
+                f"«{name}»: такие файлы пока не открываются — прикрепите "
+                "документ Word, PDF, презентацию PowerPoint или текстовый файл",
+            )
     sources: list[tuple[SourceFile, int]] = []
     for i, f in enumerate(files):
         name = _safe_name(f.filename or "")
