@@ -20,28 +20,45 @@ function share(it: Item, top: number) {
   if (pct) {
     return clamp01(v / 100)
   }
-  return top > 0 ? clamp01(v / top) : 0
+  if (top <= 0) {
+    return 0
+  }
+  return clamp01(v / top)
 }
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x))
 
-/** CSS-переменные раскладки (число колонок, высота столбца). */
-const cssVars = (vars: Record<string, number>) => vars as React.CSSProperties
+/** Классы элемента: включённые части через пробел. */
+const classes = (...parts: (string | false)[]) => parts.filter(Boolean).join(' ')
 
-function Chart({ slide, editing, actions }: KindProps) {
+// Наименьшая видимая высота столбца — чтобы нулевое значение не пропадало совсем.
+const MIN_BAR = 0.02
+
+/** Высота столбца в долях самого высокого. */
+function barHeight(value: number, top: number): number {
+  if (top <= 0) {
+    return 0
+  }
+  return Math.max(MIN_BAR, value / top)
+}
+
+/** CSS-переменные раскладки (число колонок, высота столбца). */
+const cssVariables = (variables: Record<string, number>) => variables as React.CSSProperties
+
+function Chart({ slide, editing, actions }: Readonly<KindProps>) {
   const { value, caption } = itemFields(editing, actions)
-  const numbers = slide.items.map((it) => parseNumber(plain(it.value)) ?? 0)
+  const numbers = slide.items.map(it => parseNumber(plain(it.value)) ?? 0)
   const top = Math.max(0, ...numbers)
   return (
-    <div className={`schart${chartHorizontal(slide.items) ? ' horizontal' : ''}`} style={cssVars({ '--n': slide.items.length })}>
-      {slide.items.map((it, i) => (
+    <div className={classes('schart', chartHorizontal(slide.items) && 'horizontal')} style={cssVariables({ '--n': slide.items.length })}>
+      {slide.items.map((it, index) => (
         <div key={it.id} className="col" data-item={it.id}>
           <div className="track">
-            {value(it, i, 'Значение', '0', 'cval')}
-            <div className="bar" style={cssVars({ '--v': top > 0 ? Math.max(0.02, (numbers[i] ?? 0) / top) : 0 })} />
+            {value(it, index, 'Значение', '0', 'cval')}
+            <div className="bar" style={cssVariables({ '--v': barHeight(numbers[index] ?? 0, top) })} />
           </div>
-          {caption(it, i, 'Подпись столбца', 'подпись', 'clabel')}
-          {editing && <ItemTools slide={slide} i={i} actions={actions} />}
+          {caption(it, index, 'Подпись столбца', 'подпись', 'clabel')}
+          {editing && <ItemTools slide={slide} i={index} actions={actions} />}
         </div>
       ))}
     </div>
@@ -58,9 +75,9 @@ function pieStyle(values: number[]): React.CSSProperties {
     return { background: 'var(--light)' }
   }
   let start = 0
-  const stops = values.map((v, i) => {
+  const stops = values.map((v, index) => {
     const end = start + (Math.max(0, v) / total) * 100
-    const color = PIE_COLORS[i % PIE_COLORS.length] ?? '#0083c7'
+    const color = PIE_COLORS[index % PIE_COLORS.length] ?? '#0083c7'
     const stop = `${color} ${start}% ${end}%`
     start = end
     return stop
@@ -68,19 +85,19 @@ function pieStyle(values: number[]): React.CSSProperties {
   return { background: `conic-gradient(${stops.join(', ')})` }
 }
 
-function Pie({ slide, editing, actions }: KindProps) {
+function Pie({ slide, editing, actions }: Readonly<KindProps>) {
   const { value, caption } = itemFields(editing, actions)
-  const numbers = slide.items.map((it) => parseNumber(plain(it.value)) ?? 0)
+  const numbers = slide.items.map(it => parseNumber(plain(it.value)) ?? 0)
   return (
     <div className="spie">
       <div className="disc" aria-hidden="true" style={pieStyle(numbers)} />
       <ul className="legend">
-        {slide.items.map((it, i) => (
+        {slide.items.map((it, index) => (
           <li key={it.id} data-item={it.id} className="part">
-            <span className={`mark c${i % PIE_COLORS.length}`} aria-hidden="true" />
-            {value(it, i, 'Доля', '0 %', 'pval')}
-            {caption(it, i, 'Название части', 'часть целого', 'plabel', true)}
-            {editing && <ItemTools slide={slide} i={i} actions={actions} />}
+            <span className={`mark c${index % PIE_COLORS.length}`} aria-hidden="true" />
+            {value(it, index, 'Доля', '0 %', 'pval')}
+            {caption(it, index, 'Название части', 'часть целого', 'plabel', true)}
+            {editing && <ItemTools slide={slide} i={index} actions={actions} />}
           </li>
         ))}
       </ul>
@@ -88,33 +105,33 @@ function Pie({ slide, editing, actions }: KindProps) {
   )
 }
 
-function Progress({ slide, editing, actions }: KindProps) {
+function Progress({ slide, editing, actions }: Readonly<KindProps>) {
   const { value, caption } = itemFields(editing, actions)
-  const top = Math.max(0, ...slide.items.map((it) => parseNumber(plain(it.value)) ?? 0))
+  const top = Math.max(0, ...slide.items.map(it => parseNumber(plain(it.value)) ?? 0))
   return (
     <div className="sprogress">
-      {slide.items.map((it, i) => (
+      {slide.items.map((it, index) => (
         <div key={it.id} className="row" data-item={it.id}>
-          {caption(it, i, 'Что измерено', 'что измерено', 'plabel')}
+          {caption(it, index, 'Что измерено', 'что измерено', 'plabel')}
           <div className="track">
-            <div className="bar" style={cssVars({ '--share': Math.max(4, share(it, top) * 100) })} />
+            <div className="bar" style={cssVariables({ '--share': Math.max(4, share(it, top) * 100) })} />
           </div>
-          {value(it, i, 'Доля', '0 %', 'pval')}
-          {editing && <ItemTools slide={slide} i={i} actions={actions} />}
+          {value(it, index, 'Доля', '0 %', 'pval')}
+          {editing && <ItemTools slide={slide} i={index} actions={actions} />}
         </div>
       ))}
     </div>
   )
 }
 
-function Compare({ slide, editing, actions }: KindProps) {
+function Compare({ slide, editing, actions }: Readonly<KindProps>) {
   const { value, caption } = itemFields(editing, actions)
   return (
     <div className="scompare">
-      {slide.items.slice(0, 2).map((it, i) => (
-        <div key={it.id} style={comparisonStyle(it)} className={`side${i === 1 ? ' after' : ''}`} data-item={it.id}>
-          {value(it, i, 'Значение', '0', 'mval')}
-          {caption(it, i, 'Подпись', 'подпись', 'mcap')}
+      {slide.items.slice(0, 2).map((it, index) => (
+        <div key={it.id} style={comparisonStyle(it)} className={classes('side', index === 1 && 'after')} data-item={it.id}>
+          {value(it, index, 'Значение', '0', 'mval')}
+          {caption(it, index, 'Подпись', 'подпись', 'mcap')}
         </div>
       ))}
       <span className="arrow" aria-hidden="true" />
@@ -122,96 +139,100 @@ function Compare({ slide, editing, actions }: KindProps) {
   )
 }
 
-function Timeline({ slide, editing, actions }: KindProps) {
+function Timeline({ slide, editing, actions }: Readonly<KindProps>) {
   const { value, caption } = itemFields(editing, actions)
   return (
-    <ol className="stimeline" style={cssVars({ '--n': slide.items.length })}>
-      {slide.items.map((it, i) => (
+    <ol className="stimeline" style={cssVariables({ '--n': slide.items.length })}>
+      {slide.items.map((it, index) => (
         <li key={it.id} data-item={it.id} className="event">
-          {value(it, i, 'Дата', 'Дата', 'tdate')}
+          {value(it, index, 'Дата', 'Дата', 'tdate')}
           <span className="dot" aria-hidden="true" />
-          {caption(it, i, 'Событие', 'событие', 'ttext', true)}
-          {editing && <ItemTools slide={slide} i={i} actions={actions} />}
+          {caption(it, index, 'Событие', 'событие', 'ttext', true)}
+          {editing && <ItemTools slide={slide} i={index} actions={actions} />}
         </li>
       ))}
     </ol>
   )
 }
 
-function Process({ slide, editing, actions }: KindProps) {
+function Process({ slide, editing, actions }: Readonly<KindProps>) {
   const { value, caption } = itemFields(editing, actions)
   return (
-    <ol className="sprocess" style={cssVars({ '--n': slide.items.length })}>
-      {slide.items.map((it, i) => (
-        <li key={it.id} data-item={it.id} className={`step s${i}`}>
-          <span className="num">{String(i + 1).padStart(2, '0')}</span>
-          {value(it, i, 'Название этапа', 'Этап', 'phead')}
-          {caption(it, i, 'Описание этапа', 'описание', 'ptext', true)}
-          {editing && <ItemTools slide={slide} i={i} actions={actions} />}
+    <ol className="sprocess" style={cssVariables({ '--n': slide.items.length })}>
+      {slide.items.map((it, index) => (
+        <li key={it.id} data-item={it.id} className={`step s${index}`}>
+          <span className="num">{String(index + 1).padStart(2, '0')}</span>
+          {value(it, index, 'Название этапа', 'Этап', 'phead')}
+          {caption(it, index, 'Описание этапа', 'описание', 'ptext', true)}
+          {editing && <ItemTools slide={slide} i={index} actions={actions} />}
         </li>
       ))}
     </ol>
   )
 }
+
+// Сетка блоков: по три в ряд, четыре — квадратом два на два.
+const CARDS = { perRow: 3, square: 4, squareColumns: 2 }
+// Текст в колонках: не больше трёх колонок.
+const MAX_COLUMNS = 3
 
 /** Колонки сетки блоков: до трёх — в ряд, четыре — 2×2, больше — по три. */
 function cardColumns(n: number) {
-  if (n <= 3) {
-    return n
+  if (n === CARDS.square) {
+    return CARDS.squareColumns
   }
-  return n === 4 ? 2 : 3
+  return Math.min(n, CARDS.perRow)
 }
 
-function Cards({ slide, editing, actions }: KindProps) {
+function Cards({ slide, editing, actions }: Readonly<KindProps>) {
   const { value, caption } = itemFields(editing, actions)
   return (
     <ol className={`scards c${cardColumns(slide.items.length)}`}>
-      {slide.items.map((it, i) => (
+      {slide.items.map((it, index) => (
         <li key={it.id} data-item={it.id} className="block">
-          <span className={`badge${i % 2 ? ' alt' : ''}`}>{i + 1}</span>
-          {(editing || plainLen(it.value) > 0) && value(it, i, 'Заголовок блока', 'Заголовок', 'bhead')}
-          {caption(it, i, 'Описание блока', 'описание', 'btext', true)}
-          {editing && <ItemTools slide={slide} i={i} actions={actions} />}
+          <span className={classes('badge', index % 2 === 1 && 'alt')}>{index + 1}</span>
+          {(editing || plainLen(it.value) > 0) && value(it, index, 'Заголовок блока', 'Заголовок', 'bhead')}
+          {caption(it, index, 'Описание блока', 'описание', 'btext', true)}
+          {editing && <ItemTools slide={slide} i={index} actions={actions} />}
         </li>
       ))}
     </ol>
   )
 }
 
-function Focus({ slide, editing, actions }: KindProps) {
+function Focus({ slide, editing, actions }: Readonly<KindProps>) {
   const { value, caption } = itemFields(editing, actions)
   const [main, ...points] = slide.items
-  if (!main) {
-    return null
-  }
   return (
-    <div className="sfocus">
-      <div className="main" data-item={main.id}>
-        {value(main, 0, 'Главная цифра', '0', 'fval')}
-        {field(editing, main.text, (v) => { actions.setItem(0, { text: v }) }, 'Подпись к главной цифре', 'подпись', 'fcap')}
+    main && (
+      <div className="sfocus">
+        <div className="main" data-item={main.id}>
+          {value(main, 0, 'Главная цифра', '0', 'fval')}
+          {field(editing, main.text, v => { actions.setItem(0, { text: v }) }, 'Подпись к главной цифре', 'подпись', 'fcap')}
+        </div>
+        <ul className="points">
+          {points.map((it, index) => (
+            <li key={it.id} data-item={it.id} className={classes('point', index % 2 === 1 && 'alt')}>
+              {caption(it, index + 1, 'Пояснение', 'пояснение', 'ftext', true)}
+              {editing && <ItemTools slide={slide} i={index + 1} actions={actions} />}
+            </li>
+          ))}
+        </ul>
       </div>
-      <ul className="points">
-        {points.map((it, j) => (
-          <li key={it.id} data-item={it.id} className={`point${j % 2 ? ' alt' : ''}`}>
-            {caption(it, j + 1, 'Пояснение', 'пояснение', 'ftext', true)}
-            {editing && <ItemTools slide={slide} i={j + 1} actions={actions} />}
-          </li>
-        ))}
-      </ul>
-    </div>
+    )
   )
 }
 
-function Columns({ slide, editing, actions }: KindProps) {
+function Columns({ slide, editing, actions }: Readonly<KindProps>) {
   const { value, caption } = itemFields(editing, actions)
   return (
-    <div className={`scolumns c${Math.min(slide.items.length, 3)}`}>
-      {slide.items.slice(0, 3).map((it, i) => (
+    <div className={`scolumns c${String(Math.min(slide.items.length, MAX_COLUMNS))}`}>
+      {slide.items.slice(0, MAX_COLUMNS).map((it, index) => (
         <div key={it.id} data-item={it.id} className="column">
-          <span className={`mark${i % 2 ? ' alt' : ''}`} aria-hidden="true" />
-          {(editing || plainLen(it.value) > 0) && value(it, i, 'Подзаголовок колонки', 'Подзаголовок', 'chead')}
-          {caption(it, i, 'Текст колонки', 'текст', 'ctext')}
-          {editing && <ItemTools slide={slide} i={i} actions={actions} />}
+          <span className={classes('mark', index % 2 === 1 && 'alt')} aria-hidden="true" />
+          {(editing || plainLen(it.value) > 0) && value(it, index, 'Подзаголовок колонки', 'Подзаголовок', 'chead')}
+          {caption(it, index, 'Текст колонки', 'текст', 'ctext')}
+          {editing && <ItemTools slide={slide} i={index} actions={actions} />}
         </div>
       ))}
     </div>
@@ -238,16 +259,14 @@ const VISUALS: Partial<Record<Slide['kind'], (p: KindProps) => ReactNode>> = {
   quote: Quote,
 }
 
-
 /** Визуальный вид слайда в области содержимого контентного макета; для остальных видов — ничего. */
-export function SlideVisual({ slide, editing, actions }: KindProps) {
+export function SlideVisual({ slide, editing, actions }: Readonly<KindProps>) {
   const Visual = VISUALS[slide.kind]
-  if (!Visual) {
-    return null
-  }
   return (
-    <div className="svisual">
-      <Visual slide={slide} editing={editing} actions={actions} />
-    </div>
+    Visual && (
+      <div className="svisual">
+        <Visual slide={slide} editing={editing} actions={actions} />
+      </div>
+    )
   )
 }
