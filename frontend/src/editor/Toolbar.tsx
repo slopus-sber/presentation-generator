@@ -109,7 +109,6 @@ function KindBadge({ slide }: { slide: Slide | null }) {
   }
   return (
     <span className="kind-badge" title="Вид слайда не меняется. Нужен другой вид — добавьте новый слайд кнопкой «Слайд».">
-      <span className={`kind-ico k-${slide.kind}`} aria-hidden="true" />
       <span className="tlabel">Вид слайда:</span>
       <b>{KIND_LABEL[slide.kind]}</b>
     </span>
