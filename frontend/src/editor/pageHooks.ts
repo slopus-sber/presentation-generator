@@ -176,7 +176,8 @@ export function useYandexDisk(id: string, exportToDisk: () => void, notify: (n: 
 }
 
 // Сколько слайдов просили при создании: заготовки миниатюр до первого черновика.
-const DEFAULT_PLANNED = 8
+// Как ориентир генератора для «Авто» по теме (composer.AUTO_TOPIC) плюс титульный и финальный.
+const DEFAULT_PLANNED = 10
 const SERVICE_SLIDES = 2
 const ENTER_MS = 600
 
@@ -215,7 +216,8 @@ export function useLiveGeneration(state: EditorState) {
       setEntered(false)
     }, ENTER_MS)
   }, [])
-  const asked = messages.find((m) => m.role === 'user')?.meta.slides
-  const planned = Math.max(1, (asked ?? DEFAULT_PLANNED) - SERVICE_SLIDES)
+  // 0 — «Авто»: сколько выйдет, решает нейросеть, до черновика рисуем обычное число заготовок.
+  const asked = messages.find((m) => m.role === 'user')?.meta.slides ?? 0
+  const planned = Math.max(1, (asked === 0 ? DEFAULT_PLANNED : asked) - SERVICE_SLIDES)
   return { show: generating || (live && deck !== null), draft, run: genRun, planned, stages: genRun?.stages ?? DEFAULT_STAGES, finished: deck !== null, finish, entered }
 }

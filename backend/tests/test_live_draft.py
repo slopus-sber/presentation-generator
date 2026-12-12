@@ -254,3 +254,48 @@ def test_draft_hides_contacts_and_bad_surrogates() -> None:
     assert "312" not in slide.items[0].text[0].text
     DraftDeck(slides=[slide]).model_dump_json()  # сериализуется для события
     assert partial_json.parse('{"a":' + "[" * 5000) is None
+
+
+def test_auto_slides_lets_model_choose(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pipeline, "DRAFT_INTERVAL", 0.0)
+    events: list[dict[str, Any]] = []
+    prompts: list[str] = []
+
+    class _Recording(_StreamLLM):
+        async def complete_json(
+            self,
+            messages: list[dict[str, str]],
+            schema: dict[str, Any],
+            name: str,
+            max_tokens: int = 0,
+            on_text: llm.TextSink | None = None,
+        ) -> dict[str, Any]:
+            prompts.append(messages[-1]["content"])
+            return await super().complete_json(
+                messages, schema, name, max_tokens, on_text
+            )
+
+    async def progress(stage: int, message: str, **kw: Any) -> None:
+        events.append({"stage": stage, "message": message, **kw})
+
+    deps = pipeline.Deps(
+        llm=_Recording(),
+        storage=_MemoryStorage(),  # type: ignore[arg-type]  # нужен только put
+        template=Path(),
+    )
+    job = GenerateJob(run_id="r", project_id="p", prompt="Летняя кампания", slides=0)
+    deck = asyncio.run(pipeline.generate(job, deps, progress))
+    assert "выбери сам" in prompts[0]
+    content = len(deck.slides) - 2
+    # Предупреждения «получилось N из M» при «Авто» нет: число выбрала модель.
+    assert not any("содержательных слайдов из" in w for w in deck.warnings)
+    last = next(e["draft"] for e in reversed(events) if e.get("draft"))
+    assert last.complete
+    assert last.total == len(last.slides) >= content
+
+
+def test_auto_slides_estimate_bounds() -> None:
+    assert composer.auto_slides("topic", 0) == composer.AUTO_TOPIC
+    for chars in (0, 3_000, 80_000):
+        n = composer.auto_slides("grounded", chars)
+        assert composer.AUTO_MIN < n <= composer.AUTO_MAX - composer.AUTO_SPREAD

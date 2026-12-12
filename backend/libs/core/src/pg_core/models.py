@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 # Версия контракта сообщений очереди. Меняется при несовместимых правках моделей ниже.
-CONTRACT_VERSION = 4
+CONTRACT_VERSION = 5
 
 SlideKind = Literal[
     "title",
@@ -212,7 +212,8 @@ class GenerateJob(BaseModel):
     project_id: str
     prompt: str
     sources: list[SourceFile] = Field(default_factory=list)
-    slides: int = 10
+    # Сколько слайдов вместе с титульным и финальным; 0 — «Авто»: выбирает модель.
+    slides: int = 0
     # Идёт на титул напрямую и никогда не уходит в LLM.
     speaker: str = ""
     # Режим «по теме», даже если текст задания длиннее TOPIC_MAX_CHARS

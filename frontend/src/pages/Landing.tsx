@@ -45,7 +45,7 @@ function About() {
 
 export function Landing() {
   const navigate = useNavigate()
-  const [value, setValue] = useState<ComposerValue>({ prompt: '', files: [], slides: 10, speaker: '' })
+  const [value, setValue] = useState<ComposerValue>({ prompt: '', files: [], slides: 0, speaker: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 

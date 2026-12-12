@@ -87,7 +87,11 @@ READ_ONLY = (
 )
 OWNER_ONLY = "Это может сделать только владелец презентации"
 BUSY = "Дождитесь, пока закончится предыдущий запрос"
-DEFAULT_SLIDES = 10
+# 0 — «Авто»: число слайдов выбирает модель по объёму материалов.
+DEFAULT_SLIDES = 0
+# Вручную — от MIN_SLIDES до MAX_SLIDES вместе с титульным и финальным.
+MIN_SLIDES = 5
+MAX_SLIDES = 20
 NOT_READY = "Презентация ещё не готова"
 
 # Ответ 422 сохраняет схему ошибки валидации FastAPI.
@@ -321,7 +325,7 @@ class NewProjectForm:
     """Поля формы создания проекта, кроме файлов."""
 
     prompt: Annotated[str, Form(max_length=200_000)] = ""
-    slides: Annotated[int, Form(ge=5, le=20)] = DEFAULT_SLIDES
+    slides: Annotated[int, Form(ge=0, le=MAX_SLIDES)] = DEFAULT_SLIDES
     speaker: Annotated[str, Form(max_length=200)] = ""
 
 
@@ -374,6 +378,10 @@ async def create_project(
         )
     if len(files) > MAX_FILES:
         raise HTTPException(422, f"Можно прикрепить не больше {MAX_FILES} файлов")
+    if 0 < form.slides < MIN_SLIDES:
+        raise HTTPException(
+            422, f"Слайдов — от {MIN_SLIDES} до {MAX_SLIDES} или «Авто»"
+        )
 
     if prompt:
         first_line = prompt.splitlines()[0][:120]

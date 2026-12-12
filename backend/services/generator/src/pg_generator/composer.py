@@ -974,18 +974,59 @@ async def _ask[T](
     return data, result, [f"Не вошло в слайды: {e}" for e in ch.errors]
 
 
+# «Авто»: модель сама выбирает число содержательных слайдов в этих пределах
+# (вместе с титульным и финальным — не больше 20).
+AUTO_MIN = 3
+AUTO_MAX = 18
+# Ориентир для «Авто»: по теме — обычная презентация, по документу — слайд
+# примерно на каждые AUTO_CHARS_PER_SLIDE символов источника.
+AUTO_TOPIC = 8
+AUTO_CHARS_PER_SLIDE = 700
+AUTO_SPREAD = 2
+
+
+def auto_slides(mode: DeckMode, source_chars: int) -> int:
+    """Ожидаемое число содержательных слайдов в режиме «Авто».
+
+    Это ориентир для модели и для заготовок на экране, а не требование.
+    """
+    if mode == "topic":
+        return AUTO_TOPIC
+    guess = round(source_chars / AUTO_CHARS_PER_SLIDE) + 1
+    return max(AUTO_MIN + 1, min(guess, AUTO_MAX - AUTO_SPREAD))
+
+
+def _count_rule(mode: DeckMode, n_slides: int | None, source: Source) -> str:
+    """Сколько слайдов писать: заданное пользователем число или выбор модели."""
+    if n_slides is not None:
+        return (
+            f"Нужно содержательных слайдов: {n_slides} (без титульного и финального)."
+        )
+    guess = auto_slides(mode, len(source.text))
+    return (
+        "Число содержательных слайдов (без титульного и финального) выбери сам "
+        f"по объёму и содержанию материала: от {AUTO_MIN} до {AUTO_MAX}. "
+        "Каждой самостоятельной теме или группе цифр — свой слайд; не дроби мысль "
+        "на несколько слайдов и не добавляй слайды ради объёма. "
+        f"Для такого объёма обычно подходит от {guess - AUTO_SPREAD} "
+        f"до {guess + AUTO_SPREAD} слайдов."
+    )
+
+
 async def generate(
     llm: LLMProvider,
     mode: DeckMode,
     request: str,
-    n_slides: int,
+    n_slides: int | None,
     source: Source,
 ) -> tuple[str, list[Slide], list[str]]:
     """Название, содержательные слайды и предупреждения для новой презентации.
 
-    Пустое название — модель вернула его с ошибкой; запасное выбирает вызывающий.
+    n_slides — сколько слайдов просил пользователь; None — «Авто»: модель
+    выбирает сама. Пустое название — модель вернула его с ошибкой; запасное
+    выбирает вызывающий.
     """
-    count = f"Нужно содержательных слайдов: {n_slides} (без титульного и финального)."
+    count = _count_rule(mode, n_slides, source)
     if mode == "grounded":
         task = request.strip() or "подготовить презентацию по докладу"
         user = (
@@ -1010,8 +1051,9 @@ async def generate(
         ch = Checker(source.facts, source.pii, mode, source=source.text)
         return _slides_from(data, ch, set(), ""), ch
 
+    limit = AUTO_MAX if n_slides is None else n_slides
     data, (title, slides), warnings = await _ask(
-        llm, messages, _schema(with_reply=False), build, n_slides
+        llm, messages, _schema(with_reply=False), build, limit
     )
     missing = FACT_TOKEN_RE.sub("", _s(data.get("missing"))).strip(" .")
     if mode == "grounded" and request.strip() and missing:
@@ -1027,9 +1069,10 @@ async def generate(
             "Попробуйте ещё раз или опишите задание подробнее"
         )
         raise ValueError(msg)
-    # Объём задаёт пользователь: лишнее убираем, последний слайд с выводами сохраняем.
-    if len(slides) > n_slides:
-        slides = [*slides[: n_slides - 1], slides[-1]]
+    # Объём задаёт пользователь (или предел «Авто»): лишнее убираем,
+    # последний слайд с выводами сохраняем.
+    if len(slides) > limit:
+        slides = [*slides[: limit - 1], slides[-1]]
     return title, slides, warnings
 
 

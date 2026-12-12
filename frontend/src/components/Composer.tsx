@@ -1,11 +1,17 @@
 import { useCallback, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { ACCEPT, checkFiles, MAX_FILES, MAX_MB, useFileDrop } from './composerFiles'
 
+// slides: 0 — «Авто» (число слайдов выбирает нейросеть), иначе — сколько ввёл пользователь.
 export type ComposerValue = { prompt: string; files: File[]; slides: number; speaker: string }
 
-// Лимит как на сервере (длина поля prompt).
+// Лимиты как на сервере (длина поля prompt, число слайдов вместе с титульным и финальным).
 const MAX_CHARS = 200_000
-const SLIDES = [6, 8, 10, 12, 15]
+const MIN_SLIDES = 5
+const MAX_SLIDES = 20
+const SLIDES_DIGITS = 2
+
+const slidesOk = (n: number) => n === 0 || (n >= MIN_SLIDES && n <= MAX_SLIDES)
+const clampSlides = (n: number) => Math.min(MAX_SLIDES, Math.max(MIN_SLIDES, n))
 
 const sizeLabel = (bytes: number) => (bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} МБ` : `${Math.ceil(bytes / 1024)} КБ`)
 
@@ -71,6 +77,56 @@ function PromptField({ prompt, busy, onChange, onSubmit }: PromptProps) {
   )
 }
 
+type SlidesProps = { slides: number; busy: boolean; onSlides: (n: number) => void }
+
+// Число слайдов: «Авто» по умолчанию или своё число от 5 до 20.
+function SlidesField({ slides, busy, onSlides }: SlidesProps) {
+  const [text, setText] = useState(slides === 0 ? '' : String(slides))
+  const auto = text === ''
+  const chooseAuto = useCallback(() => {
+    setText('')
+    onSlides(0)
+  }, [onSlides])
+  const typed = useCallback(
+    (e: ChangeEvent<HTMLInputElement>) => {
+      const digits = e.target.value.replaceAll(/\D/gu, '').slice(0, SLIDES_DIGITS)
+      setText(digits)
+      onSlides(digits === '' ? 0 : Number(digits))
+    },
+    [onSlides],
+  )
+  // Число вне пределов поправляем, когда человек закончил ввод.
+  const blur = useCallback(() => {
+    if (text !== '') {
+      const n = clampSlides(Number(text))
+      setText(String(n))
+      onSlides(n)
+    }
+  }, [text, onSlides])
+  return (
+    <fieldset className="slides-field">
+      <legend className="sr">Число слайдов</legend>
+      <span aria-hidden="true">Слайдов</span>
+      <div className="seg">
+        <button type="button" className={auto ? 'on' : ''} aria-pressed={auto} onClick={chooseAuto} disabled={busy} title="Нейросеть сама выберет число слайдов по объёму материала">
+          Авто
+        </button>
+        <input
+          type="text"
+          inputMode="numeric"
+          className={auto ? '' : 'on'}
+          value={text}
+          onChange={typed}
+          onBlur={blur}
+          placeholder={`${String(MIN_SLIDES)}–${String(MAX_SLIDES)}`}
+          aria-label={`Своё число слайдов, от ${String(MIN_SLIDES)} до ${String(MAX_SLIDES)}`}
+          disabled={busy}
+        />
+      </div>
+    </fieldset>
+  )
+}
+
 type BarProps = { slides: number; busy: boolean; showSpeaker: boolean; onFiles: (list: FileList) => void; onSlides: (n: number) => void; onShowSpeaker: () => void }
 
 function ComposerBar({ slides, busy, showSpeaker, onFiles, onSlides, onShowSpeaker }: BarProps) {
@@ -87,28 +143,13 @@ function ComposerBar({ slides, busy, showSpeaker, onFiles, onSlides, onShowSpeak
     },
     [onFiles],
   )
-  const slidesChange = useCallback(
-    (e: ChangeEvent<HTMLSelectElement>) => {
-      onSlides(Number(e.target.value))
-    },
-    [onSlides],
-  )
   return (
     <div className="composer-bar">
       <button type="button" className="btn ghost" onClick={pick} disabled={busy}>
         <span className="clip" aria-hidden="true" /> Прикрепить файлы
       </button>
       <input ref={input} type="file" accept={ACCEPT} multiple hidden onChange={picked} />
-      <label className="select">
-        <span>Слайдов</span>
-        <select value={slides} onChange={slidesChange} disabled={busy}>
-          {SLIDES.map((n) => (
-            <option key={n} value={n}>
-              {n}
-            </option>
-          ))}
-        </select>
-      </label>
+      <SlidesField slides={slides} busy={busy} onSlides={onSlides} />
       {!showSpeaker && (
         <button type="button" className="linkbtn" onClick={onShowSpeaker} disabled={busy}>
           + Указать докладчика
@@ -121,9 +162,16 @@ function ComposerBar({ slides, busy, showSpeaker, onFiles, onSlides, onShowSpeak
   )
 }
 
-function alertText(fileError: string | null, error: string | null, emptyHint: boolean, prompt: string) {
+type Hints = { emptyHint: boolean; slidesHint: boolean }
+
+function alertText(fileError: string | null, error: string | null, { emptyHint, slidesHint }: Hints, value: ComposerValue) {
+  const { prompt } = value
   if (fileError !== null) {
     return fileError
+  }
+  // Пока число набирается, не мешаем: подсказка — только при попытке отправить.
+  if (slidesHint && !slidesOk(value.slides)) {
+    return `Слайдов можно от ${String(MIN_SLIDES)} до ${String(MAX_SLIDES)}. Или нажмите «Авто» — нейросеть выберет сама.`
   }
   if (error !== null) {
     return error
@@ -160,6 +208,7 @@ function useSetters(set: (patch: Partial<ComposerValue>) => void, files: File[])
 function useComposer({ value, onChange, onSubmit, busy }: Props) {
   const [fileError, setFileError] = useState<string | null>(null)
   const [emptyHint, setEmptyHint] = useState(false)
+  const [slidesHint, setSlidesHint] = useState(false)
   const set = useCallback(
     (patch: Partial<ComposerValue>) => {
       onChange({ ...value, ...patch })
@@ -183,6 +232,8 @@ function useComposer({ value, onChange, onSubmit, busy }: Props) {
   const submit = useCallback(() => {
     if (value.prompt.trim() === '' && value.files.length === 0) {
       setEmptyHint(true)
+    } else if (!slidesOk(value.slides)) {
+      setSlidesHint(true)
     } else if (!busy && value.prompt.length <= MAX_CHARS) {
       onSubmit()
     }
@@ -194,13 +245,13 @@ function useComposer({ value, onChange, onSubmit, busy }: Props) {
     },
     [set],
   )
-  return { fileError, emptyHint, addFiles, submit, setPrompt, ...useSetters(set, value.files) }
+  return { fileError, hints: { emptyHint, slidesHint }, addFiles, submit, setPrompt, ...useSetters(set, value.files) }
 }
 
 // Поле запроса на лендинге: тема одной фразой, текст доклада или файлы с пожеланиями.
 export function Composer(props: Props) {
   const { value, busy, error } = props
-  const { fileError, emptyHint, addFiles, submit, setPrompt, removeFile, setSpeaker, setSlides } = useComposer(props)
+  const { fileError, hints, addFiles, submit, setPrompt, removeFile, setSpeaker, setSlides } = useComposer(props)
   const form = useRef<HTMLFormElement>(null)
   const drag = useFileDrop(form, addFiles)
   const [showSpeaker, setShowSpeaker] = useState(value.speaker !== '')
@@ -214,7 +265,7 @@ export function Composer(props: Props) {
   const openSpeaker = useCallback(() => {
     setShowSpeaker(true)
   }, [])
-  const alert = alertText(fileError, error, emptyHint, value.prompt)
+  const alert = alertText(fileError, error, hints, value)
 
   return (
     <form ref={form} className={`composer${drag ? ' over' : ''}`} onSubmit={formSubmit}>

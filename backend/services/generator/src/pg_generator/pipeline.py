@@ -244,18 +244,31 @@ async def generate(job: GenerateJob, deps: Deps, progress_raw: Progress) -> Deck
         else "Пишем слайды по теме"
     )
     await progress(3, where)
-    n = max(MIN_CONTENT_SLIDES, min(job.slides - SERVICE_SLIDES, MAX_CONTENT_SLIDES))
+    # job.slides == 0 — «Авто»: число слайдов выбирает модель.
+    n = (
+        max(MIN_CONTENT_SLIDES, min(job.slides - SERVICE_SLIDES, MAX_CONTENT_SLIDES))
+        if job.slides
+        else None
+    )
     source = composer.Source(text, registry, pii)
+    limit = n or MAX_CONTENT_SLIDES
+    expected = n or composer.auto_slides(mode, len(text))
 
     async def on_draft(draft: DraftDeck) -> None:
         # Лишние слайды модели будут обрезаны: в черновике их тоже нет.
+        slides = draft.slides[:limit]
+        # «Авто»: пока ответ пишется, заготовок — по ориентиру, в конце — сколько
+        # слайдов получилось.
+        total = (
+            len(slides) if draft.complete and n is None else max(expected, len(slides))
+        )
         await feed.update(
             draft.model_copy(
                 update={
                     "speaker": speaker,
-                    "total": n,
-                    "slides": draft.slides[:n],
-                    "writing": draft.writing and len(draft.slides) < n,
+                    "total": total,
+                    "slides": slides,
+                    "writing": draft.writing and len(draft.slides) < limit,
                 }
             )
         )
@@ -264,7 +277,7 @@ async def generate(job: GenerateJob, deps: Deps, progress_raw: Progress) -> Deck
         composer.drafting(deps.llm, source, on_draft), mode, request_anon, n, source
     )
     title = title or _fallback_title(job)
-    if len(slides) < n:
+    if n is not None and len(slides) < n:
         warnings = [
             (
                 f"Получилось {len(slides)} содержательных слайдов из {n}: "
