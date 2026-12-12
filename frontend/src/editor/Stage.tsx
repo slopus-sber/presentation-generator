@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useState, type ComponentProps } from 'react'
 import type { Slide } from '../api/types'
 import { SlideView } from '../components/SlideView'

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useCallback, useRef, useState } from 'react'
 import type { ExportFormat, ExportTarget, YandexStatus } from '../api/types'
 import { useDismiss } from '../lib/useDismiss'

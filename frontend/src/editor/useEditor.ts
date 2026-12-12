@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type Dispatch, type RefObject } from 'react'
 import { ApiError, api, errorText } from '../api/http'
 import { ProjectSocket, type SocketStatus } from '../api/socket'

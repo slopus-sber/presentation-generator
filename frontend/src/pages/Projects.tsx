@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { api, errorText } from '../api/http'

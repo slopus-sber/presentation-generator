@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import type { NoticeLink } from './editorState'
 
 export function Notice({ notice, link, onDismiss }: { notice: string; link: NoticeLink | null; onDismiss: () => void }) {

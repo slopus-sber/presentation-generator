@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import type { CursorState } from './cursorHub'
 
 // Поля слайда, текст в них и выделение — в одинаковых для всех участников координатах:

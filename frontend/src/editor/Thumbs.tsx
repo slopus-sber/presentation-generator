@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useCallback, useMemo, useState, type DragEvent, type KeyboardEvent } from 'react'
 import type { Slide } from '../api/types'
 import { SlideView } from '../components/SlideView'

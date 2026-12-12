@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 // Склонение по числу: plural(3, ['цифра', 'цифры', 'цифр']) → «цифры»
 export function plural(n: number, forms: [string, string, string]): string {
   const mod10 = n % 10

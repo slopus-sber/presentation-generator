@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errorText } from '../api/http'
 

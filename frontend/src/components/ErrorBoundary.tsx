@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { Component, type ReactNode } from 'react'
 
 type State = { failed: boolean }

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import type { PresenceUser } from '../api/types'
 
 // Живые курсоры: где каждый участник на слайде, какое поле правит и что выделил.

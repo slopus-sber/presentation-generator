@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useCallback, useRef, useState, type ChangeEvent } from 'react'
 import type { Slide, SlideKind, Transition } from '../api/types'
 import { KIND_LABEL } from '../lib/ops'

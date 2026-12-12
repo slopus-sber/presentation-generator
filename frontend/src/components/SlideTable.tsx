@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useCallback } from 'react'
 import type { Item, Segment } from '../api/types'
 import { parseNumber, plain } from '../lib/ops'

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useCallback, useState } from 'react'
 import type { ChatMessage, Project } from '../api/types'
 

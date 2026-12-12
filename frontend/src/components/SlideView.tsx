@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useLayoutEffect, useRef } from 'react'
 import type { Slide } from '../api/types'
 import { slideStyle } from '../lib/slideTypography'

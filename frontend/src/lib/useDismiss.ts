@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useEffect, type RefObject } from 'react'
 
 // Куда переводит фокус клавиша в открытом меню: индекс пункта или null — клавиша не наша.

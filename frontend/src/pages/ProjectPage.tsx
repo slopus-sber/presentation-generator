@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { Link, useParams } from 'react-router'
 import { AccountNav, Brand } from '../components/Header'
 import { ProjectEditor } from '../editor/ProjectEditor'

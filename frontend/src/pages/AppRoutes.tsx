@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { Route, Routes } from 'react-router'
 import { Auth } from './Auth'
 import { Help } from './Help'

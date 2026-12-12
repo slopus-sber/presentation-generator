@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import type { Deck, Item, Op, Segment, Slide, SlideKind } from '../api/types'
 
 // Зеркало pg_core.ops: применение операции и построение обратной для отмены.

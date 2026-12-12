@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useEffect, useMemo, type Dispatch } from 'react'
 import { ApiError, api, errorText } from '../api/http'
 import type { ExportFormat, ServerEvent } from '../api/types'

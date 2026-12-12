@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { createContext, useContext } from 'react'
 import type { User } from '../api/types'
 

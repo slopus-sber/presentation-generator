@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useEffect, useRef } from 'react'
 
 export function useSlideWheel(index: number, count: number, select: (next: number) => void) {

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 

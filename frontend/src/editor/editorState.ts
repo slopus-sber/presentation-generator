@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import type { ChatMessage, Deck, ExportTarget, Op, PresenceUser, Project, RunInfo, Segment, Sharing, Slide } from '../api/types'
 import type { SocketStatus } from '../api/socket'
 import { applyOp, inverseOp, unreachable } from '../lib/ops'

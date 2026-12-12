@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useSlideWheel } from './useSlideWheel'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Slide } from '../api/types'

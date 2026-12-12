@@ -1,3 +1,4 @@
+// Copyright (c) 2026 SLOPUS Team
 import { useEffect } from 'react'
 import { Link } from 'react-router'
 import { MAX_FILES, MAX_MB } from '../components/composerFiles'
