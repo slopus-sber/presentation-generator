@@ -28,6 +28,9 @@ export function AccountNav() {
   }, [setUser, navigate])
   return (
     <nav className="account" aria-label="Аккаунт">
+      <NavLink to="/help" className="navlink">
+        Как пользоваться
+      </NavLink>
       <NavLink to="/projects" className="navlink">
         Мои презентации
       </NavLink>

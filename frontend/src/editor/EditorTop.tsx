@@ -92,6 +92,9 @@ export function EditorTop({ state, project, readOnly, slides, index, chatOpen, d
       </div>
       <div className="top-actions">
         <Presence users={state.presence} me={state.me?.principal ?? null} />
+        <a href="/help" target="_blank" rel="noopener" className="icon-btn help-link" title="Как пользоваться — откроется в новой вкладке" aria-label="Как пользоваться (в новой вкладке)">
+          ?
+        </a>
         {slides.length > 0 && !state.revoked && <Slideshow slides={slides} index={index} onSelect={onSelect} />}
         {project?.role === 'owner' && <ShareButton project={project} onSharing={onSharing} />}
         <button id="chat-toggle" type="button" className={`btn ghost small${chatOpen ? ' on' : ''}`} onClick={onToggleChat} aria-pressed={chatOpen}>
