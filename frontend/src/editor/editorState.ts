@@ -1,5 +1,5 @@
 // Copyright (c) 2026 SLOPUS Team
-import type { ChatMessage, Deck, ExportTarget, Op, PresenceUser, Project, RunInfo, Segment, Sharing, Slide } from '../api/types'
+import type { ChatMessage, CheckReport, Deck, ExportTarget, Op, PresenceUser, Project, RunInfo, Segment, Sharing, Slide } from '../api/types'
 import type { SocketStatus } from '../api/socket'
 import { applyOp, inverseOp, unreachable } from '../lib/ops'
 
@@ -37,6 +37,8 @@ export type EditorState = {
   presence: PresenceUser[]
   // Владелец закрыл доступ, пока проект был открыт.
   revoked: boolean
+  // Проверка цифр, дат и фамилий по докладу для последней ревизии сервера.
+  check: CheckReport | null
 }
 
 export type Action =
@@ -57,6 +59,7 @@ export type Action =
   | { type: 'presence'; users: PresenceUser[] }
   | { type: 'sharing'; sharing: Sharing }
   | { type: 'revoked' }
+  | { type: 'check'; report: CheckReport | null }
 
 export const initial: EditorState = {
   project: null,
@@ -77,6 +80,7 @@ export const initial: EditorState = {
   me: null,
   presence: [],
   revoked: false,
+  check: null,
 }
 
 function replay(deck: Deck, pending: Pending[]): Deck {
@@ -121,7 +125,7 @@ function onLoaded(s: EditorState, a: Extract<Action, { type: 'loaded' }>): Edito
   // Операции идемпотентны (см. lib/ops.ts), поэтому уже применённая сервером правка не задвоится.
   const deck = p.deck ? replay(p.deck, s.pending) : null
   const run = p.active_run && p.active_run.status !== 'done' && p.active_run.status !== 'error' ? p.active_run : null
-  return { ...s, project: p, deck, revision: p.revision, messages: p.messages, run, error: null, errorStatus: null }
+  return { ...s, project: p, deck, revision: p.revision, messages: p.messages, run, check: p.check, error: null, errorStatus: null }
 }
 
 function onLocal(s: EditorState, a: Extract<Action, { type: 'local' }>): EditorState {
@@ -245,6 +249,9 @@ function reducePeople(s: EditorState, a: PeopleAction): EditorState {
       return s.project ? { ...s, project: { ...s.project, ...a.sharing } } : s
     case 'revoked':
       return { ...s, revoked: true, pending: [], presence: [] }
+    case 'check':
+      // Отчёт по более старой ревизии, пришедший позже, не затирает свежий.
+      return a.report && s.check && a.report.revision < s.check.revision ? s : { ...s, check: a.report }
     default:
       return unreachable(a)
   }

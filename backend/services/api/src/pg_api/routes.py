@@ -36,7 +36,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import access, auth, bus, disk, service, speech, yandex
+from . import access, auth, bus, checks, disk, service, speech, yandex
 from .db import (
     DeckRow,
     Export,
@@ -451,6 +451,8 @@ async def get_project(project_id: str, db: Db, principal: Me) -> dict[str, Any]:
         **_sharing_view(project, role),
         "deck": deck.document if deck else None,
         "revision": deck.revision if deck else 0,
+        # Отчёт проверки цифр, дат и фамилий по докладу; None — проверять не по чему.
+        "check": checks.report(deck),
         "messages": [service.message_view(m) for m in messages],
         "sources": [{"id": str(s.id), "name": s.name, "size": s.size} for s in sources],
         "active_run": await service.active_run(db, project.id),

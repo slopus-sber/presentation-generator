@@ -81,6 +81,22 @@ type Props = {
   onDisk: () => void
   onDiskDisconnect: () => void
   cursors: CursorHub
+  // Проверка по докладу: открыта ли панель и сколько значений не подтверждено.
+  checkOpen: boolean
+  flagged: number
+  onToggleCheck: () => void
+}
+
+// Кнопка отчёта проверки: число неподтверждённых значений или галочка, если всё совпало.
+function CheckButton({ open, flagged, onToggle }: { open: boolean; flagged: number; onToggle: () => void }) {
+  return (
+    <button id="check-toggle" type="button" className={`btn ghost small check-btn${open ? ' on' : ''}`} onClick={onToggle} aria-pressed={open} title="Проверка цифр, дат и фамилий по докладу">
+      <span className="check-label">Проверка</span>
+      <span className={`check-count${flagged > 0 ? ' bad' : ''}`} aria-label={flagged > 0 ? `не подтверждено: ${String(flagged)}` : 'всё подтверждено'}>
+        {flagged > 0 ? flagged : '✓'}
+      </span>
+    </button>
+  )
 }
 
 // Название презентации и состояние сохранения.
@@ -95,7 +111,7 @@ function DocTitle({ state, project, readOnly, commit }: Pick<Props, 'state' | 'p
   )
 }
 
-export function EditorTop({ state, cursors, project, readOnly, slides, index, chatOpen, disk, commit, onSelect, onSharing, onToggleChat, onExport, onDisk, onDiskDisconnect }: Props) {
+export function EditorTop({ state, cursors, project, readOnly, slides, index, chatOpen, disk, commit, onSelect, onSharing, onToggleChat, onExport, onDisk, onDiskDisconnect, checkOpen, flagged, onToggleCheck }: Props) {
   const { deck } = state
   return (
     <header className="top etop">
@@ -108,6 +124,7 @@ export function EditorTop({ state, cursors, project, readOnly, slides, index, ch
         </a>
         {slides.length > 0 && !state.revoked && <Slideshow slides={slides} index={index} onSelect={onSelect} />}
         {project?.role === 'owner' && <ShareButton project={project} onSharing={onSharing} />}
+        {deck && <CheckButton open={checkOpen} flagged={flagged} onToggle={onToggleCheck} />}
         <button id="chat-toggle" type="button" className={`btn ghost small${chatOpen ? ' on' : ''}`} onClick={onToggleChat} aria-pressed={chatOpen}>
           <span className="ico i-chat" aria-hidden="true" /> Ассистент
         </button>

@@ -30,7 +30,7 @@ from pg_core.numbers import DIGIT_RE, NUMBER_RE, parse_value, split_value, unit_
 from . import partial_json
 from .facts import FACT_TOKEN_RE, normalize_refs, strip_marks
 from .llm import DEFAULT_MAX_TOKENS, LLMProvider, OutputLimitError, TextSink
-from .privacy import PiiMap, anonymize
+from .privacy import SLIDE_LABELS, PiiMap, anonymize
 
 log = logging.getLogger(__name__)
 
@@ -455,13 +455,13 @@ class Checker:
         return " " if is_glued(word) and glued_key(word) in self.glued else word
 
     def _check_labels(self, text: str, where: str) -> bool:
-        """Метки ПДн должны существовать; на слайд выносятся только ФИО."""
+        """Метки ПДн должны существовать; на слайд выносятся ФИО и названия школ."""
         ok = True
         for label in PII_RE.findall(text):
             if label not in self.pii.by_label:
                 self.errors.append(f"{where}: метка {label} не существует")
                 ok = False
-            elif not label.startswith("[ФИО_"):
+            elif not label.startswith(SLIDE_LABELS):
                 self.errors.append(f"{where}: контакты ({label}) на слайд не выносятся")
                 ok = False
         return ok
@@ -987,9 +987,9 @@ def _draft_text(value: object, source: Source) -> list[Segment]:
         return found.raw if found else ""
 
     def person(m: re.Match[str]) -> str:
-        # Как в Checker: на слайд выносятся только ФИО, контакты — никогда.
+        # Как в Checker: на слайд — ФИО и названия учреждений, контакты — никогда.
         label = m.group()
-        return source.pii.restore(label) if label.startswith("[ФИО_") else ""
+        return source.pii.restore(label) if label.startswith(SLIDE_LABELS) else ""
 
     text = PII_RE.sub(person, FACT_TOKEN_RE.sub(fact, text))
     # Одиночные суррогаты (\ud83d без пары) не сериализуются в JSON события.

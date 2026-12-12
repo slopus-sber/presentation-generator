@@ -147,7 +147,9 @@ async def _process(r: redis.Redis, raw: bytes | str, deps: pipeline.Deps) -> Non
     try:
         async with asyncio.timeout(timeout):
             if job.kind == "generate":
-                result.deck = await pipeline.generate(job, deps, progress)
+                result.deck, result.check_index = await pipeline.generate(
+                    job, deps, progress
+                )
             elif job.kind == "edit":
                 result.deck, result.reply = await pipeline.edit(job, deps, progress)
                 result.revision = job.revision

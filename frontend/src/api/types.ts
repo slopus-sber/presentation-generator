@@ -100,9 +100,37 @@ export type RunInfo = {
   draft?: DraftDeck | null
 }
 
+// Отчёт проверки цифр, дат и фамилий по докладу (pg_core.factcheck.CheckReport).
+export type CheckEntry = {
+  slide_id: string
+  slide: number
+  item_id: string | null
+  part: 'title' | 'subtitle' | 'value' | 'text' | 'cell'
+  cell: number | null
+  // Место значения в тексте поля, в символах.
+  start: number
+  end: number
+  kind: 'number' | 'date' | 'name'
+  text: string
+  ok: boolean
+  // Что нашлось в докладе — для сотрудника.
+  note: string
+  // Фрагмент доклада, подтверждающий значение или относящийся к нему.
+  quote: string
+}
+
+export type CheckReport = {
+  revision: number
+  // false — презентация по теме, без доклада: сверить не с чем.
+  has_report: boolean
+  entries: CheckEntry[]
+}
+
 export type Project = ProjectBrief & Sharing & {
   deck: Deck | null
   revision: number
+  // null — проверять не по чему (презентация создана до появления проверки).
+  check: CheckReport | null
   messages: ChatMessage[]
   sources: { id: string; name: string; size: number }[]
   active_run: RunInfo | null
@@ -125,7 +153,8 @@ export type ServerEvent =
   | { t: 'access'; role: Role | null; access: AccessMode }
   | ({ t: 'run' } & RunInfo)
   | { t: 'message'; message: ChatMessage }
-  | { t: 'deck'; revision: number; deck: Deck; project: ProjectBrief }
+  | { t: 'deck'; revision: number; deck: Deck; project: ProjectBrief; check?: CheckReport | null }
+  | { t: 'check'; report: CheckReport }
   | { t: 'export'; ok: boolean; export_id?: string; error?: string; format?: ExportFormat | null }
   | { t: 'disk'; ok: boolean; name?: string; url?: string; folder_url?: string; error?: string; reconnect?: boolean }
   | { t: 'pong' }

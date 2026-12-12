@@ -280,3 +280,5 @@ export function useDeleteUndo(lastLabel: string | undefined, undo: () => void, s
   const visible = deleted !== null && lastLabel === DELETE_LABEL
   return { deletedN: visible ? deleted.n : null, remember, restore, hide }
 }
+
+export { useCheck } from './useCheck'

@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
 
+from pg_core.factcheck import common_like, norm_word, sentence_start, surname_shape
+
 _UP = "А-ЯЁ"
 _LO = "а-яё"
 _NB = rf"(?<![{_UP}{_LO}\w])"  # начало слова (\b не работает с дефисом в фамилии)
@@ -23,6 +25,8 @@ _NAME = rf"[{_UP}][{_LO}]+"
 _INIT = rf"[{_UP}]\.\s?[{_UP}]\."
 # Метка телефона: у телефонов три шаблона.
 _PHONE = "ТЕЛЕФОН"
+_BIRTH = "РОЖДЕНИЕ"
+_SCHOOL = "ШКОЛА"
 # Отчество в любом падеже: Иванович(а, у, ем), Ивановна(ы, е, ой), Ильич,
 # Кузьминична; «оглы», «кызы» — отдельным словом. Женское — только -овн/-евн/-ичн:
 # с любым «вн» отчеством считались «Главное», «Основная».
@@ -68,6 +72,44 @@ _FIRST = rf"(?:{_FIRST_NAMES})[{_LO}]{{0,3}}"
 _FULL_NAMES_PASS = re.compile(r"(?!)full-names")
 _INITIALS_PASS = re.compile(r"(?!)initials")
 
+# Тип учреждения сокращением: МАОУ, МБДОУ, ГАПОУ СО, МАУ ДО и т. п.
+_ORG_ABBR = (
+    r"(?:М[АБК]?(?:Д|Н)?ОУ|Г[АБК](?:П|Н)?ОУ|ЧОУ|НОУ|АНО|М[АБК]?У\s?ДО|"
+    r"М[АБК]ОУ\s?ДО|Г[АБ]У\s?ДО)(?:\s?СО)?"
+)
+# Тип учреждения словами в любом падеже.
+_ORG_WORDS = (
+    r"(?:(?:средн|основн|начальн)\w*\s+общеобразовательн\w*\s+школ\w*"
+    r"|школ\w*|гимнази\w*|лице[йяюе]\w*|детск\w*\s+сад\w*|д/с|кадетск\w*\s+корпус\w*"
+    r"|колледж\w*|техникум\w*|СОШ|ООШ|НОШ|ДОУ|ДЮСШ|ЦДТ|ДДТ|ЦО)"
+)
+_ORG_NUMBER = r"№\s?\d+[а-яА-Я]?"
+_ORG_QUOTED = r"(?:«[^»\n]{2,100}»|\"[^\"\n]{2,100}\")"
+# «имени А. С. Пушкина», «им. Героя Советского Союза Н. И. Кузнецова».
+_ORG_NAMED = (
+    rf"(?:\s+(?:имени|им\.)\s+(?:[{_UP}][{_LO}]+\s+){{0,4}}?"
+    rf"(?:[{_UP}]\.\s?){{1,2}}\s?[{_UP}][{_LO}]+(?:-[{_UP}][{_LO}]+)?)?"
+)
+_SCHOOL_ABBR_RE = re.compile(
+    rf"(?<![\w]){_ORG_ABBR}\s+(?:{_ORG_QUOTED}(?:\s*{_ORG_NUMBER})?"
+    rf"|(?:{_ORG_WORDS}\s*)?(?:{_ORG_WORDS}\s*)?{_ORG_NUMBER}(?:\s*{_ORG_QUOTED})?)"
+    rf"{_ORG_NAMED}",
+)
+_SCHOOL_NUMBER_RE = re.compile(
+    rf"(?i:(?<![\w]){_ORG_WORDS})\s*{_ORG_NUMBER}(?:\s*{_ORG_QUOTED})?{_ORG_NAMED}"
+)
+_SCHOOL_QUOTED_RE = re.compile(
+    rf"(?i:(?<![\w])(?:школ\w*|гимнази\w*|лице[йяюе]\w*|колледж\w*|техникум\w*"
+    rf"|детск\w*\s+сад\w*))\s+{_ORG_QUOTED}{_ORG_NAMED}"
+)
+# Дата рождения рядом с ФИО без слова-ключа: строка таблицы «[ФИО_1] | 12.05.1985».
+# Дата старше _ADULT_YEARS лет в той же строке, что и человек, — дата рождения.
+_BIRTH_NEAR_NAME_RE = re.compile(
+    r"(?<![\d.])(?:\d{1,2}\.\d{1,2}\.(?:19\d\d|20[01]\d)"
+    r"|\d{1,2}\s+(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября"
+    r"|октября|ноября|декабря)\s+(?:19\d\d|20[01]\d))(?:\s?г\.)?(?![\d])"
+)
+
 PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("EMAIL", re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")),
     # Документы — только с ключевым словом: иначе любое длинное число — «номер».
@@ -78,13 +120,33 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("СНИЛС", re.compile(r"(?<![\d\w])\d{3}-\d{3}-\d{3}[\s-]\d{2}(?!\d)")),
     # Дата рождения — только со словом-ключом; само слово остаётся (группа v).
     (
-        "РОЖДЕНИЕ",
+        _BIRTH,
         re.compile(
             r"(?i)(?:дат[аеыу]\s+рождения|д\.\s?р\.|родил(?:ся|ась))[:\s]*"
             r"(?P<v>\d{1,2}\.\d{1,2}\.\d{2,4}|\d{1,2}\s+[а-яё]+\s+\d{4}(?:\s?г\.)?)"
         ),
     ),
-    ("РОЖДЕНИЕ", re.compile(r"(?<![\d\w])\d{4}\s?г\.\s?р\.")),
+    # «12.05.1985 г. р.», «1985 г.р.», «1985 года рождения», «родилась в 1985 году».
+    (
+        _BIRTH,
+        re.compile(
+            r"(?<![\d\w.])(?:\d{1,2}\.\d{1,2}\.)?\d{4}\s?(?:г\.\s?р\.|г\.р\.|гр\.)"
+        ),
+    ),
+    (
+        _BIRTH,
+        re.compile(
+            r"(?i)(?<![\d\w.])(?P<v>(?:\d{1,2}\.\d{1,2}\.\d{2,4}|\d{1,2}\s+[а-яё]+\s+\d{4}"
+            r"|\d{4}))\s+(?:года?|г\.)\s+рождения"
+        ),
+    ),
+    (
+        _BIRTH,
+        re.compile(
+            r"(?i)(?:родил(?:ся|ась)|дата\s+рожд\.?|д\.\s?р\.?)[:\s]+(?:в\s+)?"
+            r"(?P<v>\d{4})(?:\s?(?:году|г\.))"
+        ),
+    ),
     # Домашний адрес: улица, дом и квартира. Адреса школ без квартиры не трогаем.
     (
         "АДРЕС",
@@ -109,6 +171,12 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ),
     (_PHONE, re.compile(r"(?<![\d\w])\(\d{3,5}\)\s*\d{1,3}(?:-?\d{2}){2}(?!\d)")),
     (_PHONE, re.compile(r"(?<![\d\w.,])\d{3}-\d{2}-\d{2}(?![\d-])")),
+    # Наименования образовательных организаций (требование юридической службы):
+    # «МАОУ СОШ № 5», «гимназия № 9 имени А. С. Пушкина», «лицей «Созвездие»».
+    # Скрываются раньше ФИО, чтобы «имени А. С. Пушкина» вошло в ту же метку.
+    (_SCHOOL, _SCHOOL_ABBR_RE),
+    (_SCHOOL, _SCHOOL_NUMBER_RE),
+    (_SCHOOL, _SCHOOL_QUOTED_RE),
     # «Фамилия Имя Отчество», «Имя Отчество Фамилия», «Имя Отчество» — особым
     # проходом, см. _full_name_spans.
     ("ФИО", _FULL_NAMES_PASS),
@@ -152,6 +220,9 @@ class PiiMap:
     by_label: dict[str, str] = field(default_factory=dict)
     by_key: dict[str, str] = field(default_factory=dict)
     counters: dict[str, int] = field(default_factory=dict)
+    # Словоформы материалов, написанные со строчной (norm_word): по ним слово
+    # с заглавной в начале фразы отличается от одиночной фамилии.
+    common: set[str] = field(default_factory=set)
 
     def label_for(self, kind: str, value: str) -> str:
         """Метка значения; упоминания одного человека получают одну метку."""
@@ -169,6 +240,7 @@ class PiiMap:
             "by_label": self.by_label,
             "by_key": self.by_key,
             "counters": self.counters,
+            "common": sorted(self.common),
         }
 
     @classmethod
@@ -178,6 +250,7 @@ class PiiMap:
             by_label=dict(data.get("by_label", {})),
             by_key=dict(data.get("by_key", {})),
             counters=dict(data.get("counters", {})),
+            common=set(data.get("common", [])),
         )
 
     def hide_known(self, text: str) -> str:
@@ -259,6 +332,10 @@ _NOT_SURNAME = frozenset(
         "коллеги",
         "спасибо",
         "слово",
+        # Прилагательные на -ых, -их с заглавной в названиях: «Движение Первых».
+        "первых",
+        "лучших",
+        "новых",
     ]
 )
 # Глагол в начале фразы: «Выступила», «Поздравляем», «Отметил».
@@ -342,7 +419,25 @@ def anonymize(text: str, pii: PiiMap) -> str:
             text = _hide_spans(text, pii, _full_name_spans(text))
         else:
             text = pattern.sub(partial(_label, pii, kind), text)
-    return _hide_surnames(text, pii)
+    text = _hide_lone_surnames(_hide_surnames(text, pii), pii)
+    return _hide_birth_near_names(text, pii)
+
+
+# Метки, которые возвращаются на слайд настоящими значениями: ФИО и названия
+# учреждений. Контакты, документы и даты рождения на слайд не выносятся.
+SLIDE_LABELS = ("[ФИО_", "[ШКОЛА_")
+
+
+def _hide_birth_near_names(text: str, pii: PiiMap) -> str:
+    """Дата рождения без слова-ключа: старая дата в одной строке с человеком."""
+
+    def hide(m: re.Match[str]) -> str:
+        return pii.label_for(_BIRTH, m.group())
+
+    return "\n".join(
+        _BIRTH_NEAR_NAME_RE.sub(hide, line) if "[ФИО_" in line else line
+        for line in text.split("\n")
+    )
 
 
 def anonymize_all(
@@ -354,6 +449,12 @@ def anonymize_all(
     во всех текстах. Второй проход скрывает фамилию, написанную в первом тексте
     одной, если полностью человек назван только в следующем.
     """
+    pii.common |= {
+        norm_word(m.group())
+        for t in texts
+        for m in _WORD_RE.finditer(t)
+        if m.group()[:1].islower()
+    }
     for name in known:
         anonymize(name, pii)
     first = [anonymize(t, pii) for t in texts]
@@ -423,3 +524,38 @@ def _hide_surnames(text: str, pii: PiiMap) -> str:
     words = "|".join(re.escape(s) for s in sorted(stems, key=len, reverse=True))
     pattern = re.compile(rf"{_NB}(?:{words})[{_LO}]{{0,3}}{_NE}")
     return pattern.sub(partial(_label, pii, "ФИО"), text)
+
+
+_WORD_RE = re.compile(rf"[{_UP}{_LO}]+")
+_CAP_WORD_RE = re.compile(rf"{_NB}[{_UP}][{_LO}]+(?:-[{_UP}][{_LO}]+)?{_NE}")
+_PLACE_BEFORE_RE = re.compile(
+    r"(?i)(?<![а-яё])(?:ул\.|улиц\w*|просп\w*|пр-т|пер\.|переул\w*|бульвар\w*|б-р"
+    r"|площад\w*|пл\.|наб\.|набережн\w*|шоссе|имени|им\.|г\.|город\w*|пос\.|посёл\w*"
+    r"|посел\w*|с\.|сел[оеау]|деревн\w*|район\w*)\s*$"
+)
+
+
+def _hide_lone_surnames(text: str, pii: PiiMap) -> str:
+    """Одиночная фамилия без имени и инициалов: «выступили Орлова, Синицын и Крылова».
+
+    Внутри фразы скрывается каждое слово с заглавной, похожее на фамилию. В начале
+    фразы — только если оно не похоже на обычное слово материалов («Участников»
+    при «участие»): с заглавной там пишется любое слово.
+    """
+    common = sorted(pii.common)
+
+    def hide(m: re.Match[str]) -> str:
+        word = m.group()
+        if word.lower() in _NOT_SURNAME or not surname_shape(word):
+            return word
+        # «улица Ленина», «г. Серов», «имени Пушкина» — название, а не человек.
+        if _PLACE_BEFORE_RE.search(text, 0, m.start()):
+            return word
+        # Без словаря материалов слово в начале фразы не отличить от обычного.
+        if sentence_start(text, m.start()) and (
+            not common or common_like(word, common)
+        ):
+            return word
+        return pii.label_for("ФИО", word)
+
+    return _CAP_WORD_RE.sub(hide, text)

@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
+from .source_index import SourceIndex
+
 # Версия контракта сообщений очереди. Меняется при несовместимых правках моделей ниже.
 CONTRACT_VERSION = 6
 
@@ -314,6 +316,10 @@ class JobResult(BaseModel):
     export_key: str | None = None
     # Export: формат файла по export_key.
     export_format: ExportFormat | None = None
+    # Generate: что есть в докладе — для автопроверки цифр, дат и фамилий.
+    # Хранит только api, в LLM и клиенту не уходит. Поле необязательное:
+    # api и generator разных версий понимают друг друга.
+    check_index: SourceIndex | None = None
 
 
 class DraftDeck(BaseModel):

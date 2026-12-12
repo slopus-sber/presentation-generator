@@ -163,7 +163,7 @@ def test_generate_publishes_draft(monkeypatch: pytest.MonkeyPatch) -> None:
         slides=4,
         speaker="Петров П. П.",
     )
-    deck = asyncio.run(pipeline.generate(job, deps, progress))
+    deck, _ = asyncio.run(pipeline.generate(job, deps, progress))
     drafts = [e["draft"] for e in events if e.get("draft")]
     assert drafts, "черновик не отправлен"
     last = drafts[-1]
@@ -280,7 +280,7 @@ def test_auto_slides_lets_model_choose(monkeypatch: pytest.MonkeyPatch) -> None:
         template=Path(),
     )
     job = GenerateJob(run_id="r", project_id="p", prompt="Летняя кампания", slides=0)
-    deck = asyncio.run(pipeline.generate(job, deps, progress))
+    deck, _ = asyncio.run(pipeline.generate(job, deps, progress))
     assert "выбери сам" in prompts[0]
     content = len(deck.slides) - 2
     # Предупреждения «получилось N из M» при «Авто» нет: число выбрала модель.
