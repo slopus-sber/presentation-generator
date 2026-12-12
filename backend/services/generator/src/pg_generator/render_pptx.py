@@ -35,7 +35,7 @@ from pptx.enum.chart import (
 from pptx.enum.shapes import MSO_SHAPE, PP_PLACEHOLDER
 from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
 from pptx.oxml.ns import qn
-from pptx.oxml.xmlchemy import OxmlElement
+from pptx.oxml.xmlchemy import BaseOxmlElement, OxmlElement
 from pptx.presentation import Presentation as PresentationType
 from pptx.shapes.autoshape import Shape
 from pptx.shapes.base import BaseShape
@@ -1327,12 +1327,52 @@ def _add(prs: PresentationType, s: Slide, *, number: bool) -> None:
         _add_slide_number(slide)
 
 
+# Язык текста презентации. python-pptx пишет текст без языка, и PowerPoint
+# проверяет орфографию по языку системы (обычно английскому): весь текст
+# подчёркнут красным. Титульные макеты шаблона к тому же размечены en-US.
+LANG = "ru-RU"
+_LANG_TAGS = (qn("a:rPr"), qn("a:endParaRPr"), qn("a:defRPr"))
+_RUN_TAGS = (qn("a:r"), qn("a:fld"))
+
+
+def _russian(root: BaseOxmlElement) -> None:
+    """Русский язык всему тексту внутри root: фрагментам, концам абзацев, стилям."""
+    for run in root.iter(*_RUN_TAGS):
+        if run.find(qn("a:rPr")) is None:
+            # Свойства фрагмента — первый дочерний элемент a:r и a:fld.
+            run.insert(0, OxmlElement("a:rPr"))
+    for el in root.iter(*_LANG_TAGS):
+        el.set("lang", LANG)
+    # Язык диаграммы (подписи осей и данных).
+    for el in root.iter(qn("c:lang")):
+        el.set("val", LANG)
+
+
+def _set_language(prs: PresentationType) -> None:
+    """Русский язык во всех частях презентации, где есть текст.
+
+    Слайды, заметки, диаграммы, макеты, мастер и стили по умолчанию.
+    """
+    roots: list[BaseOxmlElement] = [prs.element]
+    for master in prs.slide_masters:
+        roots.append(master.element)
+        roots.extend(layout.element for layout in master.slide_layouts)
+    for slide in prs.slides:
+        roots.append(slide.element)
+        if slide.has_notes_slide:
+            roots.append(slide.notes_slide.element)
+        roots.extend(shape.chart.element for shape in slide.shapes if shape.has_chart)
+    for root in roots:
+        _russian(root)
+
+
 def render(deck: Deck, template: Path) -> bytes:
     """Собирает PPTX в памяти: файл сразу уходит в хранилище."""
     prs = Presentation(str(template))
     _drop_sample_slides(prs)
     for i, s in enumerate(deck.slides):
         _add(prs, s, number=i > 0)
+    _set_language(prs)
     buf = io.BytesIO()
     prs.save(buf)
     return buf.getvalue()
