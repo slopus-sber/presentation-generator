@@ -128,3 +128,4 @@ export type ServerEvent =
   | { t: 'export'; ok: boolean; export_id?: string; error?: string; format?: ExportFormat | null }
   | { t: 'disk'; ok: boolean; name?: string; url?: string; folder_url?: string; error?: string; reconnect?: boolean }
   | { t: 'pong' }
+  | { t: 'cursor'; conn: string; principal: string; name: string; slide: string | null; x: number | null; y: number | null; field: number | null; sel: [number, number] | null }

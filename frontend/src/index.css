@@ -1496,6 +1496,7 @@ textarea {
 }
 
 .thumbs > li {
+  position: relative;
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr);
   align-items: start;
@@ -1569,8 +1570,137 @@ textarea {
 
 /* Слайд вписан в высоту окна: под ним видны подсказка и заметки, без прокрутки */
 .stage-slide {
+  position: relative;
   max-width: min(1100px, max(560px, (100vh - 330px) * 16 / 9));
   margin: 0 auto;
+}
+
+/* Живые курсоры других участников поверх слайда */
+.live-cursors {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.rc-pointer,
+.rc-field,
+.rc-sel,
+.rc-caret {
+  position: absolute;
+}
+
+.rc-pointer {
+  transition:
+    left 0.12s linear,
+    top 0.12s linear;
+  animation: rc-in 0.2s ease-out;
+}
+
+.rc-pointer svg {
+  display: block;
+  fill: var(--c);
+  stroke: var(--white);
+  stroke-width: 1.5;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 30%));
+}
+
+.rc-name,
+.rc-tag {
+  background: var(--c);
+  color: var(--white);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 4px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
+}
+
+.rc-name {
+  position: absolute;
+  left: 14px;
+  top: 16px;
+  border-top-left-radius: 2px;
+}
+
+.rc-field {
+  border: 2px solid var(--c);
+  border-radius: 6px;
+  margin: -4px 0 0 -4px;
+  padding: 2px;
+  box-sizing: content-box;
+  transition:
+    left 0.15s ease,
+    top 0.15s ease,
+    width 0.15s ease,
+    height 0.15s ease;
+  animation: rc-in 0.2s ease-out;
+}
+
+.rc-tag {
+  position: absolute;
+  left: -2px;
+  bottom: 100%;
+  margin-bottom: 2px;
+  border-bottom-left-radius: 0;
+}
+
+.rc-sel {
+  background: color-mix(in srgb, var(--c) 28%, transparent);
+  border-radius: 2px;
+}
+
+.rc-caret {
+  width: 2px !important;
+  margin-left: -1px;
+  background: var(--c);
+  animation: rc-blink 1s steps(1) infinite;
+}
+
+@keyframes rc-in {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+@keyframes rc-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rc-pointer,
+  .rc-field,
+  .rc-caret {
+    transition: none;
+    animation: none;
+  }
+}
+
+.thumb-viewers {
+  position: absolute;
+  top: -6px;
+  right: -4px;
+  display: flex;
+  pointer-events: none;
+}
+
+.thumb-viewers .avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: -6px;
+  border-radius: 50%;
+  border: 2px solid var(--white);
+  color: var(--white);
+  font-size: 10px;
+  font-weight: 700;
+  animation: rc-in 0.2s ease-out;
 }
 
 .edit-hint {
@@ -2007,6 +2137,18 @@ textarea {
   font-size: 14px;
   font-weight: 600;
   margin-left: -8px;
+}
+
+button.avatar {
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.15s;
+}
+
+button.avatar:hover,
+button.avatar:focus-visible {
+  transform: translateY(-2px);
+  z-index: 1;
 }
 
 .presence .avatar:first-child {

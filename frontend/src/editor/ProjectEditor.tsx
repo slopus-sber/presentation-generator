@@ -74,7 +74,7 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
 
   return (
     <div className={`page editor${chatOpen ? ' with-chat' : ''}${gen.entered ? ' editor-enter' : ''}`}>
-      <EditorTop state={state} project={project} readOnly={readOnly} slides={slides} index={index} chatOpen={chatOpen} disk={disk} commit={commit} onSelect={setCurrent} onSharing={setSharing} onToggleChat={toggleChat} onExport={exportDeck} onDisk={exportToDisk} onDiskDisconnect={disconnect} />
+      <EditorTop state={state} cursors={editor.cursors} project={project} readOnly={readOnly} slides={slides} index={index} chatOpen={chatOpen} disk={disk} commit={commit} onSelect={setCurrent} onSharing={setSharing} onToggleChat={toggleChat} onExport={exportDeck} onDisk={exportToDisk} onDiskDisconnect={disconnect} />
       {state.revoked && (
         <div className="notice" role="alert">
           <span>
@@ -87,7 +87,7 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
       {showDeck && !readOnly && <EditorToolbar state={state} slide={slide} index={index} count={slides.length} actions={actions} undo={undo} redo={redo} />}
       {state.notice !== null && <Notice notice={state.notice} link={state.noticeLink} onDismiss={dismissNotice} />}
       <div className={`ebody${showDeck ? '' : ' no-deck'}`}>
-        {showDeck && <Workspace slides={slides} slide={slide} index={index} readOnly={readOnly} deleted={deleted} edited={state.undo.length > 0} flash={flash} actions={actions} onSelect={setCurrent} />}
+        {showDeck && <Workspace slides={slides} slide={slide} index={index} readOnly={readOnly} deleted={deleted} cursors={editor.cursors} edited={state.undo.length > 0} flash={flash} actions={actions} onSelect={setCurrent} />}
         {gen.show && (
           <main className="live-main">
             <LiveGeneration draft={gen.draft} run={gen.run} planned={gen.planned} stages={gen.stages} finished={gen.finished} onDone={gen.finish} />

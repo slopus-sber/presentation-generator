@@ -6,6 +6,7 @@ import type { EditorState } from './editorState'
 import { ExportMenu } from './ExportMenu'
 import { Presence } from './Presence'
 import { ShareDialog } from './ShareDialog'
+import type { CursorHub } from './cursorHub'
 import { Slideshow } from './Slideshow'
 
 const blurOnEnter = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -78,9 +79,10 @@ type Props = {
   onExport: (format: ExportFormat) => void
   onDisk: () => void
   onDiskDisconnect: () => void
+  cursors: CursorHub
 }
 
-export function EditorTop({ state, project, readOnly, slides, index, chatOpen, disk, commit, onSelect, onSharing, onToggleChat, onExport, onDisk, onDiskDisconnect }: Props) {
+export function EditorTop({ state, cursors, project, readOnly, slides, index, chatOpen, disk, commit, onSelect, onSharing, onToggleChat, onExport, onDisk, onDiskDisconnect }: Props) {
   const { deck } = state
   const save = saveState(state, readOnly)
   return (
@@ -91,7 +93,7 @@ export function EditorTop({ state, project, readOnly, slides, index, chatOpen, d
         {deck && <span className={`save ${save.cls}`}>{save.text}</span>}
       </div>
       <div className="top-actions">
-        <Presence users={state.presence} me={state.me?.principal ?? null} />
+        <Presence users={state.presence} me={state.me?.principal ?? null} cursors={cursors} slides={slides} onSelect={onSelect} />
         <a href="/help" target="_blank" rel="noopener" className="icon-btn help-link" title="Как пользоваться — откроется в новой вкладке" aria-label="Как пользоваться (в новой вкладке)">
           ?
         </a>

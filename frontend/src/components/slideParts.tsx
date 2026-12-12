@@ -26,7 +26,9 @@ export function field(editing: boolean, segs: Segment[], set: (v: Segment[]) => 
   return editing ? (
     <EditableText segs={segs} onCommit={set} label={label} placeholder={placeholder} className={className} {...extra} />
   ) : (
-    <div className={className}>{slideText(segs)}</div>
+    <div className={className} data-f="">
+      {slideText(segs)}
+    </div>
   )
 }
 

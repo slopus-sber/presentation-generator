@@ -94,7 +94,7 @@ function useKeys(segs: Segment[], skipBlurRef: RefObject<boolean>, onEnter: Prop
   )
 }
 
-export function EditableText({ segs, onCommit, onEnter, onBackspaceEmpty, placeholder, className, label, tag = 'div' }: Props) {
+export function EditableText({ segs, onCommit, onEnter, onBackspaceEmpty, placeholder, className, label, tag: Tag = 'div' }: Props) {
   const ref = useRef<HTMLElement | null>(null)
   const skipBlurRef = useRef(false)
   useCommitOnUnmount(ref, segs, onCommit)
@@ -126,13 +126,13 @@ export function EditableText({ segs, onCommit, onEnter, onBackspaceEmpty, placeh
   )
   const keyDown = useKeys(segs, skipBlurRef, onEnter, onBackspaceEmpty)
 
-  const Tag = tag
   return (
     <Tag
       ref={setRef}
       className={`edit ${className ?? ''}`}
       contentEditable
       suppressContentEditableWarning
+      data-f=""
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- поле contentEditable внутри заголовка слайда, input/textarea здесь не подходят
       role="textbox"
       aria-label={label}

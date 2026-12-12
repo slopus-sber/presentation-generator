@@ -3,13 +3,15 @@
 События: прогресс, сообщения чата, экспорт.
 
 Клиент → сервер:
-    {"t": "ops", "cid": "...", "base": 7, "ops": [...]}, {"t": "ping"}
+    {"t": "ops", "cid": "...", "base": 7, "ops": [...]}, {"t": "ping"},
+    {"t": "cursor", "slide", "x", "y", "field", "sel"}
 Сервер → клиент:
     {"t": "hello", "conn", "principal", "role"},
     {"t": "presence", "users": [...]},
     {"t": "ack", "cid", "revision"},
     {"t": "reject", "cid", "error", "revision", "deck"},
     {"t": "ops", "revision", "ops", "author", "cid", "by"},
+    {"t": "cursor", "conn", "principal", "name", "slide", "x", "y", "field", "sel"},
     {"t": "access", "role", "access"},
     {"t": "run" | "message" | "deck" | "export", ...}
 
@@ -45,6 +47,11 @@ log = logging.getLogger("api.ws")
 router = APIRouter()
 MAX_OPS_PER_MESSAGE = 50
 MAX_MESSAGE_CHARS = 2_000_000
+MAX_FIELDS = 500
+MAX_OFFSET = 100_000
+MAX_ID = 64
+# Выделение: начало и конец в символах поля.
+SPAN = 2
 
 
 class Conn:
@@ -239,6 +246,46 @@ async def _apply(ws: WebSocket, conn: Conn, data: dict[str, Any]) -> None:
     )
 
 
+def _unit(v: object) -> float | None:
+    """Координата указателя в долях слайда (0..1) или None."""
+    if isinstance(v, bool) or not isinstance(v, int | float):
+        return None
+    return float(v) if 0 <= v <= 1 else None
+
+
+def _index(v: object, limit: int) -> int | None:
+    if isinstance(v, bool) or not isinstance(v, int):
+        return None
+    return v if 0 <= v <= limit else None
+
+
+def cursor_event(presence: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
+    """Где сейчас участник: слайд, указатель, поле и выделение в нём.
+
+    Ничего не хранится: событие сразу рассылается остальным. Неверные
+    значения превращаются в None, а не отклоняются.
+    """
+    slide = data.get("slide")
+    field = _index(data.get("field"), MAX_FIELDS)
+    sel = data.get("sel")
+    span: list[int] | None = None
+    if field is not None and isinstance(sel, list) and len(sel) == SPAN:
+        a, b = (_index(x, MAX_OFFSET) for x in sel)
+        if a is not None and b is not None:
+            span = [a, b]
+    return {
+        "t": "cursor",
+        "conn": presence["conn"],
+        "principal": presence["principal"],
+        "name": presence["name"],
+        "slide": slide if isinstance(slide, str) and len(slide) <= MAX_ID else None,
+        "x": _unit(data.get("x")),
+        "y": _unit(data.get("y")),
+        "field": field,
+        "sel": span,
+    }
+
+
 async def _handle(
     ws: WebSocket, conn: Conn, project_id: str, data: dict[str, Any]
 ) -> None:
@@ -253,6 +300,8 @@ async def _handle(
             log.exception("Не удалось применить правку")
             cid = str(data.get("cid", ""))[:64]
             await _reject(ws, cid, "Не удалось сохранить правку")
+    elif data.get("t") == "cursor":
+        await bus.publish(project_id, cursor_event(conn.presence, data))
     elif data.get("t") == "ping":
         await access.presence_touch(project_id, conn.presence)
         await ws.send_json({"t": "pong"})
