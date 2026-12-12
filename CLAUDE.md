@@ -63,6 +63,8 @@ npm run dev          # dev-сервер
 npm run build        # tsc + сборка в dist/
 npm run lint         # oxlint + stylelint
 npm run check        # tsc + lint
+npm test             # тесты (vitest, jsdom)
+npm run test:coverage  # тесты + покрытие в ../coverage/lcov.info (его читает SonarQube)
 ```
 
 ## Проверки кода
