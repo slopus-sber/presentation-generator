@@ -25,7 +25,7 @@ from pg_core.storage import Storage
 from pydantic import ValidationError
 
 from . import context, pipeline, render_pptx
-from .llm import LLMError, make_provider
+from .llm import FallbackProvider, LLMError, LLMProvider, make_provider
 
 log = logging.getLogger("generator")
 
@@ -141,17 +141,27 @@ async def _process(r: redis.Redis, raw: bytes | str, deps: pipeline.Deps) -> Non
     await _push_result(r, result)
 
 
+def _llm(prefix: str) -> LLMProvider:
+    """Провайдер из переменных окружения с префиксом prefix (LLM_, LLM_FALLBACK_)."""
+    return make_provider(
+        _env(f"{prefix}PROVIDER", "openai_compat"),
+        base_url=_env(f"{prefix}BASE_URL"),
+        api_key=_env(f"{prefix}API_KEY"),
+        model=_env(f"{prefix}MODEL"),
+        stream=_env("LLM_STREAM", "1"),
+        user_agent=_env(f"{prefix}USER_AGENT", ""),
+        session_header=_env(f"{prefix}SESSION_HEADER", ""),
+        reasoning_effort=_env("LLM_REASONING_EFFORT", ""),
+    )
+
+
 async def _serve() -> None:
     """Цикл чтения очереди заданий с ограничением параллельности."""
     context.require_key()
     r = redis.from_url(_env("REDIS_URL", "redis://localhost:6379/0"), socket_timeout=30)
-    llm = make_provider(
-        _env("LLM_PROVIDER", "openai_compat"),
-        base_url=_env("LLM_BASE_URL"),
-        api_key=_env("LLM_API_KEY"),
-        model=_env("LLM_MODEL"),
-        stream=_env("LLM_STREAM", "1"),
-    )
+    llm = _llm("LLM_")
+    if os.environ.get("LLM_FALLBACK_BASE_URL"):
+        llm = FallbackProvider(llm, _llm("LLM_FALLBACK_"))
     template = Path(_env("TEMPLATE_PATH", str(render_pptx.TEMPLATE)))
     if not await asyncio.to_thread(template.exists):
         msg = f"Не найден шаблон PPTX: {template}"

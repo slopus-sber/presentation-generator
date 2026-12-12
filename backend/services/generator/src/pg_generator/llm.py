@@ -1,13 +1,14 @@
 """Доступ к LLM через реестр провайдеров.
 
-На старте один провайдер — OpenAI-совместимый API
-(GigaChat в Cloud.ru Foundation Models). Новый провайдер — ещё один класс
-с @register_provider и строка LLM_PROVIDER в .env.
+Провайдер — OpenAI-совместимый API: DeepSeek через OpenRouter, запасной —
+тот же DeepSeek через opencode-go (FallbackProvider). Новый провайдер — ещё
+один класс с @register_provider и строка LLM_PROVIDER в .env.
 """
 
 import asyncio
 import json
 import logging
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from http import HTTPStatus
@@ -53,11 +54,10 @@ _RETRY_LIMIT = 3
 # Пауза перед повтором растёт: 2, 4 секунды — перегруженный провайдер успевает
 # освободиться, а общий срок задания (GENERATOR_JOB_TIMEOUT) не съедается.
 _BACKOFF_SECONDS = 2.0
-# Предел ответа по умолчанию. GigaChat-4 рассуждает перед ответом, и
-# рассуждение входит в этот предел: на 10 слайдов уходит от 6 до 11 тыс. токенов.
+# Предел ответа по умолчанию. Модель рассуждает перед ответом, и
+# рассуждение входит в этот предел.
 DEFAULT_MAX_TOKENS = 12000
-# Таймаут одного запроса: модель пишет около 100 токенов в секунду, длинный
-# ответ с рассуждением (до 36 тыс. токенов) идёт до 6 минут.
+# Таймаут одного запроса: длинный ответ с рассуждением идёт несколько минут.
 DEFAULT_TIMEOUT = 600.0
 
 
@@ -107,7 +107,7 @@ class ContentFilterError(LLMError):
         )
 
 
-# finish_reason, с которым провайдер (GigaChat) отказывает по теме запроса.
+# finish_reason, с которым провайдер отказывает по теме запроса.
 CONTENT_FILTER = "content_filter"
 
 
@@ -180,35 +180,59 @@ def _stream_delta(line: str) -> tuple[str, str | None, dict[str, Any]] | None:
 
 
 @register_provider("openai_compat")
+@dataclass
 class OpenAICompatProvider:
-    """Любой OpenAI-совместимый Chat Completions API со structured output."""
+    """Любой OpenAI-совместимый Chat Completions API со structured output.
 
-    def __init__(
-        self,
-        base_url: str,
-        api_key: str,
-        model: str,
-        timeout: float = DEFAULT_TIMEOUT,
-        stream: str = "1",
-    ) -> None:
-        """Адрес API, ключ, модель, таймаут запроса в секундах.
+    timeout — таймаут запроса в секундах. stream — «0» выключает потоковый
+    режим (LLM_STREAM): тогда черновик слайдов во время генерации не
+    показывается. user_agent — заголовок User-Agent (пустой — заголовок
+    httpx). session_header — имя заголовка с ID сессии, которого требует
+    провайдер (opencode-go: x-opencode-session); пустое — не шлём.
+    reasoning_effort — глубина рассуждения модели (low, high…); пустое —
+    по умолчанию у провайдера.
+    """
 
-        stream — «0» выключает потоковый режим (LLM_STREAM): тогда черновик
-        слайдов во время генерации не показывается.
+    base_url: str
+    api_key: str
+    model: str
+    timeout: float = DEFAULT_TIMEOUT
+    stream: str = "1"
+    user_agent: str = ""
+    session_header: str = ""
+    reasoning_effort: str = ""
+    streaming: bool = field(init=False)
+    headers: dict[str, str] = field(init=False)
+
+    def __post_init__(self) -> None:
+        """Настройки из окружения — в вид для запросов."""
+        self.base_url = self.base_url.rstrip("/")
+        self.streaming = self.stream.strip().lower() not in {"0", "false", "no", ""}
+        self.headers = {"Authorization": f"Bearer {self.api_key}"}
+        if self.user_agent:
+            self.headers["User-Agent"] = self.user_agent
+
+    def _session_headers(self) -> dict[str, str]:
+        """Заголовки запроса; с session_header — новый ID сессии на каждый вызов.
+
+        shortcut: ID живёт один вызов complete_json (с его повторами), а не весь
+        проект; если провайдер начнёт требовать ID на разговор — передавать
+        ID проекта из pipeline.
         """
-        self.base_url = base_url.rstrip("/")
-        self.api_key = api_key
-        self.model = model
-        self.timeout = timeout
-        self.stream = stream.strip().lower() not in {"0", "false", "no", ""}
+        if not self.session_header:
+            return self.headers
+        return {**self.headers, self.session_header: str(uuid.uuid4())}
 
     async def _post(
-        self, client: httpx.AsyncClient, body: dict[str, Any], on_text: TextSink | None
+        self,
+        client: httpx.AsyncClient,
+        body: dict[str, Any],
+        on_text: TextSink | None,
+        headers: dict[str, str],
     ) -> _Reply:
         """Запрос к Chat Completions; с on_text — потоком, с черновиком по ходу."""
         url = f"{self.base_url}/chat/completions"
-        headers = {"Authorization": f"Bearer {self.api_key}"}
-        if on_text is None or not self.stream:
+        if on_text is None or not self.streaming:
             resp = await client.post(url, headers=headers, json=body)
             if resp.status_code != HTTPStatus.OK:
                 return _Reply(resp.status_code, error=resp.text[:300])
@@ -260,7 +284,7 @@ class OpenAICompatProvider:
                 try:
                     resp = await client.post(
                         f"{self.base_url}/chat/completions",
-                        headers={"Authorization": f"Bearer {self.api_key}"},
+                        headers=self._session_headers(),
                         json=body,
                     )
                 except httpx.TransportError as e:
@@ -277,6 +301,31 @@ class OpenAICompatProvider:
         # придёт в основном запросе.
         return False
 
+    def _body(
+        self,
+        messages: list[dict[str, str]],
+        schema: dict[str, Any],
+        name: str,
+        max_tokens: int,
+    ) -> dict[str, Any]:
+        """Тело запроса complete_json."""
+        body = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": 0.2,
+            # Предел длины ответа. max_tokens часть провайдеров вместе с
+            # json_schema не соблюдает (Cloud.ru: зациклившаяся модель писала
+            # до 40 тыс. токенов); max_completion_tokens соблюдается.
+            "max_completion_tokens": max_tokens,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": name, "strict": True, "schema": schema},
+            },
+        }
+        if self.reasoning_effort:
+            body["reasoning_effort"] = self.reasoning_effort
+        return body
+
     async def complete_json(
         self,
         messages: list[dict[str, str]],
@@ -289,32 +338,21 @@ class OpenAICompatProvider:
 
         С on_text ответ идёт потоком: on_text получает написанный текст.
         """
-        body = {
-            "model": self.model,
-            "messages": messages,
-            "temperature": 0.2,
-            # Предел длины ответа. max_tokens провайдер (Cloud.ru) вместе с
-            # json_schema не соблюдает, и зациклившаяся модель писала до 40 тыс.
-            # токенов за несколько минут; max_completion_tokens соблюдается.
-            "max_completion_tokens": max_tokens,
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {"name": name, "strict": True, "schema": schema},
-            },
-        }
+        body = self._body(messages, schema, name, max_tokens)
+        headers = self._session_headers()
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             for attempt in range(_RETRY_LIMIT):
                 try:
-                    reply = await self._post(client, body, on_text)
+                    reply = await self._post(client, body, on_text, headers)
                     if (
                         reply.status == HTTPStatus.BAD_REQUEST
                         and on_text is not None
-                        and self.stream
+                        and self.streaming
                     ):
                         # Провайдер не принял потоковый запрос: без потока
                         # черновика не будет, но генерация пройдёт.
                         log.warning("LLM не приняла поток: %s", reply.error)
-                        reply = await self._post(client, body, None)
+                        reply = await self._post(client, body, None, headers)
                 except httpx.TimeoutException as e:
                     # Модель молчала дольше self.timeout: повтор занял бы столько
                     # же, а задание ограничено по времени.
@@ -370,3 +408,41 @@ class OpenAICompatProvider:
                     continue
         msg = "Попробуйте ещё раз или сформулируйте просьбу иначе."
         raise LLMError(msg)
+
+
+class FallbackProvider:
+    """Основной провайдер, а при его сбое — запасной с тем же запросом."""
+
+    def __init__(self, primary: LLMProvider, backup: LLMProvider) -> None:
+        """Основной и запасной провайдеры."""
+        self.primary = primary
+        self.backup = backup
+
+    async def blocked(self, text: str) -> bool:
+        """Проба основного: при её сбое он сам отвечает «не отказ»."""
+        return await self.primary.blocked(text)
+
+    async def complete_json(
+        self,
+        messages: list[dict[str, str]],
+        schema: dict[str, Any],
+        name: str,
+        max_tokens: int = DEFAULT_MAX_TOKENS,
+        on_text: TextSink | None = None,
+    ) -> dict[str, Any]:
+        """Ответ основного; при его сбое — запасного.
+
+        Отказ по теме и лимит ответа не зависят от провайдера: их отдаём
+        вызывающему коду сразу.
+        """
+        try:
+            return await self.primary.complete_json(
+                messages, schema, name, max_tokens, on_text
+            )
+        except (ContentFilterError, OutputLimitError):
+            raise
+        except LLMError as e:
+            log.warning("Основная LLM не ответила (%s), пробуем запасную", e)
+            return await self.backup.complete_json(
+                messages, schema, name, max_tokens, on_text
+            )
