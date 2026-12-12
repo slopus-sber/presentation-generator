@@ -1,0 +1,53 @@
+# Сборка образов бэкенда (api и generator) и публикация в GitVerse Packages.
+# На облачном раннере нет docker.sock, поэтому образы собирает kaniko.
+# Нужны секреты репозитория REGISTRY_USER и REGISTRY_TOKEN — см. .claude/docs/ci.md.
+name: Backend image
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - backend/**
+      - .gitverse/workflows/backend-image.yaml
+  workflow_dispatch:
+
+env:
+  REGISTRY: gitverse.ru
+  IMAGE_PREFIX: gitverse.ru/yakovlev05/presentation-generator
+
+jobs:
+  build:
+    name: Сборка ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - api
+          - generator
+    steps:
+      - name: Клонировать репозиторий
+        uses: actions/checkout@v4
+
+      - name: Подготовить доступ kaniko к реестру
+        shell: bash
+        run: |
+          mkdir -p "${{ gitverse.workspace }}/.docker"
+          AUTH=$(printf '%s:%s' "${{ secrets.REGISTRY_USER }}" "${{ secrets.REGISTRY_TOKEN }}" | base64 -w0)
+          cat > "${{ gitverse.workspace }}/.docker/config.json" <<EOF
+          {"auths": {"${{ env.REGISTRY }}": {"auth": "${AUTH}"}}}
+          EOF
+          chmod 600 "${{ gitverse.workspace }}/.docker/config.json"
+
+      - name: Собрать и опубликовать образ
+        uses: docker://gcr.io/kaniko-project/executor:v1.24.0
+        env:
+          DOCKER_CONFIG: ${{ gitverse.workspace }}/.docker
+        with:
+          args: >-
+            --context=dir://${{ gitverse.workspace }}/backend
+            --dockerfile=${{ gitverse.workspace }}/backend/services/${{ matrix.service }}/Dockerfile
+            --destination=${{ env.IMAGE_PREFIX }}-${{ matrix.service }}:${{ gitverse.sha }}
+            --destination=${{ env.IMAGE_PREFIX }}-${{ matrix.service }}:latest
+            --verbosity=info
