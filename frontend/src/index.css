@@ -107,6 +107,7 @@ a {
 .ico.send { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V5M5 12l7-7 7 7'/%3E%3C/svg%3E"); }
 .ico.mic { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='2' width='6' height='12' rx='3'/%3E%3Cpath d='M19 10v1a7 7 0 0 1-14 0v-1M12 18v4'/%3E%3C/svg%3E"); }
 .ico.stop { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='6' y='6' width='12' height='12' rx='2.5' fill='black'/%3E%3C/svg%3E"); }
+.ico.pick { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M4 16v3a1 1 0 0 0 1 1h3'/%3E%3Cpath d='m12 12 8 3-3.5 1.5L15 20z'/%3E%3C/svg%3E"); }
 
 .clip {
   display: inline-block;
@@ -1400,6 +1401,12 @@ textarea {
 
 .tool:hover:not(:disabled) {
   background: var(--light);
+}
+
+.tool.on {
+  background: var(--light);
+  color: var(--blue-dark);
+  box-shadow: inset 0 0 0 1.5px var(--blue);
 }
 
 .tool.primary {
@@ -3045,4 +3052,163 @@ button.avatar:focus-visible {
   margin: 0 0 8px;
   font-size: 13px;
   color: var(--muted);
+}
+
+/* Выделение элементов слайда для ассистента: рамки выделенного и режим выделения мышью */
+.target-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.tg-catcher {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: none;
+  border-radius: 4px;
+  outline: 2px dashed var(--blue);
+  outline-offset: 3px;
+}
+
+.target-layer.picking .tg-catcher:hover {
+  background: rgb(0 131 199 / 4%);
+}
+
+.tg-box {
+  position: absolute;
+  border: 2px solid var(--blue);
+  border-radius: 4px;
+  background: rgb(0 131 199 / 8%);
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 70%);
+}
+
+.tg-box.whole {
+  background: none;
+}
+
+.tg-tag {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--blue-dark);
+  color: var(--white);
+  font: 600 11px/1.4 Geologica, system-ui, sans-serif;
+  white-space: nowrap;
+  box-shadow: var(--sh-1);
+}
+
+/* Крестик в углу рамки: снимает выделение, не перекрывая текст слайда */
+.tg-x {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  pointer-events: auto;
+  border: 0;
+  border-radius: 50%;
+  background: var(--blue-dark);
+  color: var(--white);
+  font: 600 13px/1 Geologica, system-ui, sans-serif;
+  cursor: pointer;
+  box-shadow: var(--sh-1);
+}
+
+.tg-x:hover,
+.tg-x:focus-visible {
+  background: var(--navy);
+}
+
+.tg-box.whole .tg-x {
+  top: 6px;
+  right: 6px;
+}
+
+.tg-band {
+  position: absolute;
+  border: 1.5px solid var(--blue);
+  background: rgb(0 131 199 / 10%);
+  border-radius: 2px;
+}
+
+.chat-targets {
+  padding: 10px 16px 0;
+  border-top: 1px solid var(--border);
+}
+
+.chat-targets-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.chat-targets ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 96px;
+  overflow-y: auto;
+}
+
+.tchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 2px 2px 10px;
+  border: 1.5px solid var(--blue);
+  border-radius: 999px;
+  background: var(--light);
+  color: var(--blue-dark);
+  font-size: 13px;
+}
+
+.tchip-x {
+  border: 0;
+  border-radius: 999px;
+  width: 24px;
+  height: 24px;
+  background: none;
+  color: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tchip-x:hover,
+.tchip-x:focus-visible {
+  background: rgb(0 131 199 / 15%);
+}
+
+.chat-targets + .chat-form {
+  border-top: 0;
+}
+
+.bubble-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.bubble-targets li {
+  padding: 0 8px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 22%);
+  font-size: 12px;
 }

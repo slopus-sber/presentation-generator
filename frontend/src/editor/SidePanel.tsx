@@ -1,8 +1,9 @@
 // Copyright (c) 2026 SLOPUS Team
-import type { ChatMessage, RunInfo } from '../api/types'
+import type { ChatMessage, RunInfo, Slide } from '../api/types'
 import { ChatPanel } from './ChatPanel'
 import { CheckPanel } from './CheckPanel'
 import type { useCheck } from './pageHooks'
+import type { Targets } from './useTargets'
 
 type Props = {
   chatOpen: boolean
@@ -19,12 +20,14 @@ type Props = {
   onSend: (text: string) => Promise<boolean>
   onCloseChat: () => void
   onSelect: (i: number) => void
+  slides: Slide[]
+  sel: Targets
 }
 
 // Правая панель редактора: чат с ассистентом или отчёт проверки по докладу — одна из двух.
-export function SidePanel({ chatOpen, check, showDeck, messages, run, hasDeck, canUndoAi, readOnly, onUndoAi, onShowAi, onSend, onCloseChat, onSelect }: Props) {
+export function SidePanel({ chatOpen, check, showDeck, messages, run, hasDeck, canUndoAi, readOnly, onUndoAi, onShowAi, onSend, onCloseChat, onSelect, slides, sel }: Props) {
   if (chatOpen) {
-    return <ChatPanel messages={messages} run={run} hasDeck={hasDeck} canUndoAi={canUndoAi} onUndoAi={onUndoAi} onShowAi={onShowAi} readOnly={readOnly} onSend={onSend} onClose={onCloseChat} />
+    return <ChatPanel messages={messages} run={run} hasDeck={hasDeck} canUndoAi={canUndoAi} onUndoAi={onUndoAi} onShowAi={onShowAi} readOnly={readOnly} onSend={onSend} onClose={onCloseChat} slides={slides} sel={sel} />
   }
   if (!check.open || !showDeck) {
     return null

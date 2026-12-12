@@ -3,7 +3,7 @@ import type { CheckEntry, Slide } from '../api/types'
 import { exportFallback, plain } from '../lib/ops'
 import type { EditorState } from './editorState'
 import { NotesField } from './NotesField'
-import { CheckHint, Stage, type CursorHub } from './Stage'
+import { CheckHint, PickHint, Stage, type CursorHub, type Targets } from './Stage'
 import { Thumbs } from './Thumbs'
 import { Toolbar } from './Toolbar'
 import type { useDeleteUndo } from './pageHooks'
@@ -12,9 +12,9 @@ import type { useSlideActions } from './useSlideActions'
 
 type Actions = ReturnType<typeof useSlideActions>
 
-type ToolbarProps = { state: EditorState; slide: Slide | null; index: number; count: number; actions: Actions; undo: () => void; redo: () => void }
+type ToolbarProps = { state: EditorState; slide: Slide | null; index: number; count: number; actions: Actions; undo: () => void; redo: () => void; sel: Targets }
 
-export function EditorToolbar({ state, slide, index, count, actions, undo, redo }: ToolbarProps) {
+export function EditorToolbar({ state, slide, index, count, actions, undo, redo, sel }: ToolbarProps) {
   return (
     <Toolbar
       slide={slide}
@@ -31,6 +31,8 @@ export function EditorToolbar({ state, slide, index, count, actions, undo, redo 
       onDelete={actions.onDelete}
       onMove={actions.onMove}
       onTransition={actions.onTransition}
+      picking={sel.picking}
+      onTogglePicking={sel.togglePicking}
     />
   )
 }
@@ -48,6 +50,7 @@ type Props = {
   // Неподтверждённые докладом значения по слайдам.
   unconfirmed: Map<string, CheckEntry[]>
   onOpenCheck: (e: CheckEntry | null) => void
+  sel: Targets
 }
 
 const NONE: CheckEntry[] = []
@@ -66,7 +69,7 @@ function speakerNotes(slide: Slide) {
 }
 
 // Миниатюры, текущий слайд с правкой на месте и заметки докладчика.
-export function Workspace({ slides, slide, index, readOnly, flash, actions, deleted, cursors, onSelect, unconfirmed, onOpenCheck }: Props) {
+export function Workspace({ slides, slide, index, readOnly, flash, actions, deleted, cursors, onSelect, unconfirmed, onOpenCheck, sel }: Props) {
   const here = slide ? (unconfirmed.get(slide.id) ?? NONE) : NONE
   // Почему слайд в PPTX выйдет обычным списком.
   const fallback = slide ? exportFallback(slide) : null
@@ -74,7 +77,8 @@ export function Workspace({ slides, slide, index, readOnly, flash, actions, dele
     <>
       <Thumbs slides={slides} current={index} cursors={cursors} onSelect={onSelect} flash={flash} onMove={readOnly ? undefined : actions.onThumbMove} unconfirmed={unconfirmed} />
       <main className="canvas">
-        {slide && <Stage count={slides.length} onSelect={onSelect} cursors={cursors} slide={slide} n={index + 1} edit={readOnly ? undefined : actions.edit} unconfirmed={here} onOpenCheck={onOpenCheck} />}
+        {slide && <Stage count={slides.length} onSelect={onSelect} cursors={cursors} slide={slide} n={index + 1} edit={readOnly ? undefined : actions.edit} unconfirmed={here} onOpenCheck={onOpenCheck} sel={readOnly ? undefined : sel} />}
+        {sel.picking && !readOnly && <PickHint onDone={sel.stopPicking} />}
         <CheckHint entries={here} onOpen={onOpenCheck} />
         {fallback !== null && <p className="edit-hint warn">{fallback}</p>}
         {readOnly && <p className="edit-hint">У вас доступ только на просмотр. Скачать презентацию можно кнопкой «Скачать» сверху.</p>}

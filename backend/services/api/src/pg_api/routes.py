@@ -29,8 +29,10 @@ from pg_core.models import (
     ExportJob,
     GenerateJob,
     SourceFile,
+    Target,
 )
 from pg_core.storage import EXPORT_MIME, Storage, export_suffix
+from pg_core.targets import MAX_TARGETS, resolve
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -588,10 +590,14 @@ def _retry_settings(first: Message | None, text: str) -> tuple[str, int, str]:
 
 
 class MessageIn(BaseModel):
-    """Сообщение в чат; slide — слайд, открытый в редакторе."""
+    """Сообщение в чат.
+
+    slide — слайд, открытый в редакторе; targets — элементы, выделенные мышью.
+    """
 
     text: str = Field(min_length=1, max_length=4000)
     slide: int | None = Field(default=None, ge=1, le=100)
+    targets: list[Target] = Field(default_factory=list, max_length=MAX_TARGETS)
 
 
 @router.post(
@@ -627,9 +633,13 @@ async def post_message(
             .limit(1)
         )
     ).scalar_one_or_none()
-    msg = await service.add_message(db, project.id, "user", body.text.strip())
     deck_row = await db.get(DeckRow, project.id)
-    if deck_row is None:
+    deck = Deck.model_validate(deck_row.document) if deck_row else None
+    # Выделенное ищем в текущем документе: удалённые элементы пропадают.
+    picked = resolve(deck, body.targets) if deck else []
+    meta: dict[str, Any] = {"targets": [r.label() for r in picked]} if picked else {}
+    msg = await service.add_message(db, project.id, "user", body.text.strip(), meta)
+    if deck_row is None or deck is None:
         # Генерация не удалась раньше: повторяем с исходными материалами —
         # файлами, вставленным текстом доклада, числом слайдов и докладчиком —
         # и дописываем к ним новую просьбу.
@@ -672,9 +682,10 @@ async def post_message(
                 run_id=str(run.id),
                 project_id=str(project.id),
                 instruction=body.text,
-                deck=Deck.model_validate(deck_row.document),
+                deck=deck,
                 revision=deck_row.revision,
                 focus_slide=body.slide,
+                targets=[r.target for r in picked],
             )
         )
     view = service.message_view(msg)

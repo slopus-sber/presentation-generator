@@ -33,6 +33,9 @@ type Props = {
   onUndo: () => void
   onRedo: () => void
   disabled: boolean
+  // Режим выделения элементов слайда для ассистента.
+  picking: boolean
+  onTogglePicking: () => void
 }
 
 function AddItem({ kind, onPick }: { kind: SlideKind; onPick: (k: SlideKind) => void }) {
@@ -167,6 +170,19 @@ export function Toolbar(p: Props) {
       </div>
       <div className="tgroup">
         <AddMenu onAdd={p.onAdd} disabled={p.disabled} />
+      </div>
+      <div className="tgroup">
+        <button
+          type="button"
+          className={`tool${p.picking ? ' on' : ''}`}
+          onClick={p.onTogglePicking}
+          disabled={p.disabled || p.slide === null}
+          aria-pressed={p.picking}
+          title="Выделить на слайде, что изменить, и написать просьбу ассистенту (Esc — выйти)"
+        >
+          <span className="ico pick" aria-hidden="true" />
+          <span className="tlabel">Выделить для ассистента</span>
+        </button>
       </div>
       <SlideActions {...p} />
       <div className="tgroup">

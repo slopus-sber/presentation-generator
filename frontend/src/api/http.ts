@@ -1,5 +1,5 @@
 // Copyright (c) 2026 SLOPUS Team
-import type { AccessMode, ChatMessage, ExportFormat, Project, ProjectBrief, Role, Sharing, User, YandexStatus } from './types'
+import type { AccessMode, ChatMessage, ExportFormat, Project, ProjectBrief, Role, Sharing, Target, User, YandexStatus } from './types'
 
 const SOMETHING_WRONG = 'Что-то пошло не так. Обновите страницу и попробуйте ещё раз.'
 
@@ -102,7 +102,7 @@ export const api = {
   resetLink: (id: string) => call<Sharing>(`/projects/${id}/access/reset`, { method: 'POST' }),
   openShared: (token: string) => call<{ id: string; role: Role }>(`/shared/${encodeURIComponent(token)}`, { method: 'POST' }),
   shareUrl: (token: string) => `${location.origin}/s/${token}`,
-  sendMessage: (id: string, text: string, slide?: number) => call<ChatMessage>(`/projects/${id}/messages`, json({ text, slide })),
+  sendMessage: (id: string, text: string, slide?: number, targets: Target[] = []) => call<ChatMessage>(`/projects/${id}/messages`, json({ text, slide, targets })),
   requestExport: (id: string, format: ExportFormat, destination: 'download' | 'yandex_disk' = 'download') =>
     call<{ ready: boolean; export_id?: string; run_id?: string }>(`/projects/${id}/exports`, json({ format, destination })),
   exportUrl: (exportId: string) => `/api/exports/${exportId}/file`,

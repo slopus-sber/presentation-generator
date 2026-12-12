@@ -11,7 +11,7 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib import resources
 from typing import Any, cast
 
@@ -24,8 +24,10 @@ from pg_core.models import (
     Segment,
     Slide,
     SlideKind,
+    Target,
 )
 from pg_core.numbers import DIGIT_RE, NUMBER_RE, parse_value, split_value, unit_key
+from pg_core.targets import Resolved, resolve
 
 from . import partial_json
 from .facts import FACT_TOKEN_RE, normalize_refs, strip_marks
@@ -1298,6 +1300,57 @@ def deck_to_llm(deck: Deck, pii: PiiMap) -> dict[str, Any]:
     }
 
 
+@dataclass(frozen=True)
+class Focus:
+    """На что указывает пользователь: открытый слайд и выделенные элементы."""
+
+    # Номер открытого слайда (с 1).
+    slide: int | None = None
+    targets: list[Target] = field(default_factory=list)
+
+
+# Длиннее этого текст выделенного элемента в просьбе обрезается.
+TARGET_TEXT_CHARS = 300
+
+
+def _target_text(r: Resolved, pii: PiiMap) -> str:
+    """Текст выделенного элемента для LLM: обезличен, цифры — ссылками на факты."""
+    if r.part == "title":
+        text = _segments_to_llm(r.slide.title, pii)
+    elif r.part == "subtitle":
+        text = _segments_to_llm(r.slide.subtitle, pii)
+    elif r.item is not None:
+        parts = _item_to_llm(r.slide.kind, r.item, pii)
+        text = " — ".join(p for p in (parts["value"], parts["text"]) if p.strip())
+    else:
+        text = _segments_to_llm(r.slide.title, pii)
+    text = " ".join(text.split())
+    if len(text) > TARGET_TEXT_CHARS:
+        text = text[:TARGET_TEXT_CHARS].rstrip() + "…"
+    return text
+
+
+def targets_prompt(deck: Deck, targets: list[Target], pii: PiiMap) -> str:
+    """Часть просьбы о выделенных элементах; пусто, если ничего не выделено."""
+    picked = resolve(deck, targets)
+    if not picked:
+        return ""
+    lines = []
+    for r in picked:
+        text = _target_text(r, pii)
+        what = r.what()
+        if r.part == "slide":
+            what = f"весь слайд «{text}»" if text else what
+            lines.append(f"- слайд {r.number}, {what}")
+        else:
+            lines.append(f"- слайд {r.number}, {what}: «{text}»")
+    return (
+        "Пользователь выделил на слайдах элементы — просьба относится к ним, "
+        "«это», «этот», «эти» в просьбе означают выделенное. "
+        "Остальное не меняй, если просьба этого не требует:\n" + "\n".join(lines) + "\n"
+    )
+
+
 def manual_numbers(deck: Deck) -> set[str]:
     """Цифры, вписанные пользователем вручную.
 
@@ -1322,15 +1375,17 @@ async def edit(
     deck: Deck,
     instruction: str,
     source: Source,
-    focus: int | None = None,
+    focus: Focus | None = None,
 ) -> tuple[str, list[Slide], str, list[str]]:
     """Название, слайды, ответ пользователю и предупреждения после правки."""
     mode = deck.mode
     current = deck_to_llm(deck, pii=source.pii)
-    where = (
-        f"Пользователь сейчас смотрит на слайд {focus}: "
+    focus = focus or Focus()
+    # Выделенное точнее открытого слайда: «этот слайд» тогда — выделенный.
+    where = targets_prompt(deck, focus.targets, source.pii) or (
+        f"Пользователь сейчас смотрит на слайд {focus.slide}: "
         "«этот слайд» в просьбе означает его.\n"
-        if focus
+        if focus.slide
         else ""
     )
     user = (

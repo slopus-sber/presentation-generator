@@ -8,6 +8,11 @@ export { CheckHint } from './CheckMarks'
 import { useCursorLayout, useLocalCursor } from './cursorHooks'
 import type { CursorHub } from './cursorHub'
 import { LiveCursors } from './LiveCursors'
+import { TargetLayer } from './TargetLayer'
+import type { Targets } from './useTargets'
+
+export { PickHint } from './TargetLayer'
+export type { Targets } from './useTargets'
 import { useSlideWheel } from './useSlideWheel'
 
 export type { CursorHub } from './cursorHub'
@@ -22,11 +27,13 @@ type Props = {
   // Значения этого слайда, не подтверждённые докладом.
   unconfirmed: CheckEntry[]
   onOpenCheck: (e: CheckEntry) => void
+  // Выделение для ассистента; нет — только просмотр.
+  sel: Targets | undefined
 }
 
 // Открытый слайд с правкой на месте и курсорами других участников поверх него.
 // Курсоры лежат рядом со слайдом, а не внутри: их перерисовка не считается изменением текста.
-export function Stage({ cursors, slide, n, edit, count, onSelect, unconfirmed, onOpenCheck }: Props) {
+export function Stage({ cursors, slide, n, edit, count, onSelect, unconfirmed, onOpenCheck, sel }: Props) {
   const stage = useSlideWheel(n - 1, count, onSelect)
   const [box, setBox] = useState<HTMLDivElement | null>(null)
   useLocalCursor(cursors, slide.id, box)
@@ -39,6 +46,7 @@ export function Stage({ cursors, slide, n, edit, count, onSelect, unconfirmed, o
         </div>
         <CheckMarks root={box} entries={unconfirmed} onOpen={onOpenCheck} />
         <LiveCursors layout={layout} />
+        {sel && <TargetLayer root={box} slide={slide} targets={sel.targets} picking={sel.picking} onToggle={sel.toggle} onRemove={sel.remove} />}
       </div>
     </div>
   )

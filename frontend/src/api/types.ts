@@ -29,6 +29,9 @@ export type SlideKind =
   | 'quote'
 export type Transition = 'none' | 'fade' | 'cover' | 'wipe'
 export type Slide = { id: string; kind: SlideKind; title: Segment[]; subtitle: Segment[]; items: Item[]; notes: string; transition?: Transition }
+// Элемент слайда, выделенный мышью для просьбы ассистенту (pg_core.models.Target)
+export type TargetPart = 'slide' | 'title' | 'subtitle' | 'item'
+export type Target = { slide_id: string; part: TargetPart; item_id?: string | null }
 export type Fact = { id: string; raw: string; value: number | null; ref: { source: string; block: number }; context: string }
 export type Deck = {
   schema_version: number
@@ -73,7 +76,7 @@ export type ChatMessage = {
   id: string
   role: 'user' | 'assistant'
   text: string
-  meta: { files?: string[]; error?: boolean; slides?: number; speaker?: string; revision?: number }
+  meta: { files?: string[]; error?: boolean; slides?: number; speaker?: string; revision?: number; targets?: string[] }
   created_at: string
 }
 
