@@ -88,7 +88,7 @@ export type ExportFormat = 'pptx' | 'pdf'
 export type ExportTarget = ExportFormat | 'disk'
 export type YandexStatus = { available: boolean; connected: boolean; login: string }
 
-export type User = { id: string; email: string; name: string }
+export type User = { id: string; email: string | null; name: string }
 
 // События WebSocket канала проекта
 export type ServerEvent =

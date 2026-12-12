@@ -251,7 +251,11 @@ async def login(
     user = (
         await db.execute(select(User).where(User.email == _check_email(body.email)))
     ).scalar_one_or_none()
-    if user is None or not auth.check_password(user.password_hash, body.password):
+    if (
+        user is None
+        or not user.password_hash
+        or not auth.check_password(user.password_hash, body.password)
+    ):
         raise HTTPException(401, "Неверная почта или пароль")
     guest = await auth.known_principal(request, db)
     owner = await auth.principal_of(db, user)

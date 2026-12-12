@@ -138,7 +138,7 @@ async def display_name(db: AsyncSession, principal_id: uuid.UUID) -> str:
     if principal is not None and principal.user_id is not None:
         user = await db.get(User, principal.user_id)
         if user is not None:
-            return user.name or user.email.split("@")[0]
+            return user.name or (user.email or "Участник").split("@")[0]
     return "Гость"
 
 
