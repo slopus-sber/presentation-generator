@@ -135,7 +135,7 @@ class Box(NamedTuple):
     h: int
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TextStyle:
     """Оформление текста в надписи."""
 
@@ -154,7 +154,7 @@ class TextStyle:
         return replace(self, size=size, min_size=min_size)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Look:
     """Заливка, контур и скругление фигуры; без заливки фигура прозрачная."""
 
@@ -175,6 +175,7 @@ def _clean(text: str) -> str:
 
 
 def _nbsp(m: re.Match[str]) -> str:
+    """Неразрывный пробел после найденного короткого слова."""
     return m.group(1) + NBSP
 
 
@@ -371,6 +372,10 @@ def text_lines(text: str, width: int, size: float) -> int:
     return lines
 
 
+# В каждой части переноса — не меньше двух букв.
+_MIN_HYPHEN_PART = 2
+
+
 def _can_break(low: str, i: int) -> bool:
     """Можно ли перенести слово между low[i - 1] и low[i].
 
@@ -379,16 +384,17 @@ def _can_break(low: str, i: int) -> bool:
     после «й», «ь», «ъ».
     """
     left, right = low[:i], low[i:]
-    if len(left) < 2 or len(right) < 2 or right[0] in _SIGNS:  # noqa: PLR2004 — две буквы
+    if (
+        len(left) < _MIN_HYPHEN_PART
+        or len(right) < _MIN_HYPHEN_PART
+        or right[0] in _SIGNS
+        or not (_VOWELS & set(left) and _VOWELS & set(right))
+    ):
         return False
-    if not (_VOWELS & set(left) and _VOWELS & set(right)):
-        return False
-    if left[-1] in _SIGNS:
-        return True
     consonant_vowel = right[0] not in _VOWELS and right[1] in _VOWELS
-    if left[-1] in _VOWELS:
-        return consonant_vowel
-    return consonant_vowel and left[-2] in _VOWELS
+    return left[-1] in _SIGNS or (
+        consonant_vowel and (left[-1] in _VOWELS or left[-2] in _VOWELS)
+    )
 
 
 def hyphenate(word: str) -> str:
@@ -420,6 +426,7 @@ def _hyphenate_over(text: str, limit: float) -> str:
     """Мягкие переносы в словах длиннее limit букв."""
 
     def split(m: re.Match[str]) -> str:
+        """Длинное слово — с мягкими переносами, короткое — как есть."""
         word = m.group()
         return hyphenate(word) if len(word) > limit else word
 
@@ -472,6 +479,7 @@ def text_height(text: str, width: int, size: float) -> int:
 
 
 def _no_margins(tf: TextFrame) -> None:
+    """Надпись без внутренних полей."""
     tf.margin_left = tf.margin_right = Emu(0)
     tf.margin_top = tf.margin_bottom = Emu(0)
 
@@ -526,10 +534,20 @@ def _block(slide: SlideType, box: Box, look: Look) -> Shape:
 
 
 def _number(segs: list[Segment]) -> float | None:
+    """Число из текста поля; None — текст не число."""
     return parse_value(_text(segs))
 
 
 # --- Виды слайдов ---
+
+
+# Начальный кегль цифры kpi: (длинные значения, мало карточек) → пт.
+_KPI_START_PT = {
+    (True, True): 32,
+    (True, False): 26,
+    (False, True): 44,
+    (False, False): 34,
+}
 
 
 def _kpi_sizes(
@@ -539,7 +557,7 @@ def _kpi_sizes(
     inner = int((area.w - Cm(0.8) * (n - 1)) / n) - Cm(1.0)
     few = n <= FEW_ITEMS
     long_value = any(len(v) > LONG_VALUE_CHARS for v in values)
-    start = (32 if few else 26) if long_value else (44 if few else 34)
+    start = _KPI_START_PT[long_value, few]
     v_size = common_size(values, (inner, Cm(2.6)), start, 20)
     # Место под подпись, если карточка займёт всю высоту.
     room = area.h - Cm(0.5) - Cm(1.2) - Pt(v_size * LINE + 6)
@@ -548,6 +566,7 @@ def _kpi_sizes(
 
 
 def _kpi_cards(slide: SlideType, s: Slide) -> None:
+    """Слайд «Ключевые цифры»: карточки с крупной цифрой и подписью."""
     area = _take_area(slide)
     left, top, width, height = area.x, area.y + Cm(0.5), area.w, area.h
     n = len(s.items)
@@ -603,11 +622,11 @@ def number_format(raws: list[str]) -> str:
     if not grouped:
         return small
     thousands = f'[>=1000]#" "##0{frac}{tail}'
-    top = max((v for r in raws if (v := parse_value(r)) is not None), default=0)
-    if top >= MILLION:
-        # Одна группа «# ##0» давала «1547 919,55»: миллионы — второй группой.
-        return f'[>=1000000]#" "###" "##0{frac}{tail};{thousands};{small}'
-    return f"{thousands};{small}"
+    values = (parse_value(r) for r in raws)
+    top = max((v for v in values if v is not None), default=0)
+    # Одна группа «# ##0» давала «1547 919,55»: миллионы — второй группой.
+    millions = f'[>=1000000]#" "###" "##0{frac}{tail};' if top >= MILLION else ""
+    return f"{millions}{thousands};{small}"
 
 
 MILLION = 1_000_000
@@ -716,6 +735,7 @@ def _style_chart(
     # PowerPoint переносит длинную подпись («1 547 919,55 тыс.») на вторую
     # строку; место под неё оставляет _label_room. У DataLabels нет
     # публичного доступа к bodyPr.
+    # У подписей данных в python-pptx нет API свойств надписи: берём XML напрямую.
     body = labels_fmt._element.get_or_add_txPr().find(qn("a:bodyPr"))  # noqa: SLF001
     if body is not None:
         body.set("wrap", "none")
@@ -800,6 +820,7 @@ def _pie(slide: SlideType, s: Slide) -> None:
     labels_fmt.font.bold = True
     labels_fmt.font.color.rgb = DEEP
     # Подпись доли не переносится на вторую строку (см. _style_chart).
+    # У подписей данных в python-pptx нет API свойств надписи: берём XML напрямую.
     body = labels_fmt._element.get_or_add_txPr().find(qn("a:bodyPr"))  # noqa: SLF001
     if body is not None:
         body.set("wrap", "none")
@@ -818,6 +839,7 @@ def _share(item: Item, top_value: float) -> float:
 
 
 def _progress(slide: SlideType, s: Slide) -> None:
+    """Слайд «Доли в процентах»: полосы с заполнением по значению."""
     left, top, width, height = _take_area(slide)
     n = len(s.items)
     row = min(Cm(3.0), int(height / n))
@@ -865,6 +887,7 @@ def _progress(slide: SlideType, s: Slide) -> None:
 
 
 def _compare(slide: SlideType, s: Slide) -> None:
+    """Слайд «Было → стало»: два значения со стрелкой между ними."""
     left, top, width, height = _take_area(slide)
     arrow_gap = Cm(3.6)
     card_w = int((width - arrow_gap) / 2)
@@ -905,6 +928,7 @@ def _compare(slide: SlideType, s: Slide) -> None:
 
 
 def _timeline(slide: SlideType, s: Slide) -> None:
+    """Слайд «Шкала времени»: события на горизонтальной оси."""
     left, top, width, height = _take_area(slide)
     n = len(s.items)
     col = int(width / n)
@@ -954,7 +978,7 @@ def _timeline(slide: SlideType, s: Slide) -> None:
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _StepLayout:
     """Раскладка карточки этапа: рамка, поля, высота заголовка и кегли."""
 
@@ -989,6 +1013,7 @@ def _process_layout(s: Slide, area: Box, heads: list[str]) -> _StepLayout:
 
 
 def _process(slide: SlideType, s: Slide) -> None:
+    """Слайд «Схема этапов»: шаги по порядку со стрелками."""
     area = _take_area(slide)
     n = len(s.items)
     gap = Cm(1.0)
@@ -1030,7 +1055,7 @@ CARDS_PER_ROW = 3
 CARDS_SQUARE = 4
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _Grid:
     """Сетка карточек: колонки, ряды, размер карточки, поля и кегли."""
 
@@ -1061,7 +1086,10 @@ CARD_GAP_TIGHT = Cm(0.5)
 def _cards_grid(s: Slide, area: Box) -> _Grid:
     """Раскладка карточек по области и общие кегли."""
     n = len(s.items)
-    cols = n if n <= CARDS_PER_ROW else 2 if n == CARDS_SQUARE else CARDS_PER_ROW
+    cols = min(n, CARDS_PER_ROW)
+    if n == CARDS_SQUARE:
+        # Четыре карточки — квадратом два на два, а не 3 + 1.
+        cols = 2
     rows = math.ceil(n / cols)
     pad, gap, badge_gap = (
         (PAD_CARD, CARD_GAP, BADGE_GAP)
@@ -1101,6 +1129,7 @@ def _badge(slide: SlideType, x: int, y: int, k: int) -> None:
 
 
 def _cards(slide: SlideType, s: Slide) -> None:
+    """Слайд «Смысловые блоки»: карточки с номером, заголовком и текстом."""
     area = _take_area(slide)
     n = len(s.items)
     g = _cards_grid(s, area)
@@ -1141,6 +1170,7 @@ FOCUS_POINTS = 4
 
 
 def _focus(slide: SlideType, s: Slide) -> None:
+    """Слайд «Главная цифра»: крупное значение и пояснения рядом."""
     left, top, width, height = _take_area(slide)
     main, points = s.items[0], s.items[1 : 1 + FOCUS_POINTS]
     big_w = Cm(11.5)
@@ -1326,7 +1356,9 @@ def _table(slide: SlideType, s: Slide) -> None:
     for r, (row, h) in enumerate(zip(rows, heights, strict=True)):
         table.rows[r].height = Emu(h)
         head = r == 0
-        fill = DEEP if head else (PALE if r % 2 == 0 else WHITE)
+        fill = PALE if r % 2 == 0 else WHITE
+        if head:
+            fill = DEEP
         for c, text in enumerate(row):
             _table_cell(table.cell(r, c), text, _cell_style(r, c, text, size), fill)
 
@@ -1430,7 +1462,7 @@ def _line(slide: SlideType, s: Slide) -> None:
     value_axis = chart.value_axis
     value_axis.visible = False
     value_axis.has_major_gridlines = False
-    value_axis.minimum_scale = 0.0 if lo >= 0 and lo - pad < 0 else lo - pad
+    value_axis.minimum_scale = 0.0 if lo - pad < 0 <= lo else lo - pad
     value_axis.maximum_scale = hi + pad
     cat = chart.category_axis
     cat.has_major_gridlines = False
