@@ -3,12 +3,18 @@ import { useCallback } from 'react'
 import type { Item, Segment, Slide } from '../api/types'
 import { blankNote, KIND_ITEMS, parseNumber, plain, splitMixed } from '../lib/ops'
 import { ItemTools } from './ItemTools'
+import { barHeight, classes } from './slide-classes'
 import { field, itemFields, plainLen, type Actions, type KindProps } from './slideParts'
 
 // Виды из слайдов-образцов шаблона: таблица, линейный график, пункты с галочками и шевронами,
 // цифры с пояснением, диаграмма с выводами и цитата. Вёрстка повторяет render_pptx.py.
 
-const cssVars = (vars: Record<string, number>) => vars as React.CSSProperties
+const cssVariables = (variables: Record<string, number>) => variables as React.CSSProperties
+
+// Запас шкалы графика сверху и снизу — четверть размаха (render_pptx.LINE_PAD).
+const LINE_PAD = 0.25
+// Шаг точек графика в единицах viewBox: точка — в середине своего шага.
+const POINT_STEP = 100
 
 /** Шкала графика, как в render_pptx._line: запас четверть размаха сверху и снизу, ноль — если близко. */
 function lineScale(values: (number | null)[]) {
@@ -18,29 +24,38 @@ function lineScale(values: (number | null)[]) {
   }
   const lo = Math.min(...known)
   const hi = Math.max(...known)
-  const pad = (hi - lo) * 0.25 || Math.abs(hi) * 0.25 || 1
-  const min = lo >= 0 && lo - pad < 0 ? 0 : lo - pad
+  const pad = (hi - lo) * LINE_PAD || Math.abs(hi) * LINE_PAD || 1
+  let min = lo - pad
+  if (lo >= 0 && min < 0) {
+    // Положительные значения рядом с нулём — ось от нуля.
+    min = 0
+  }
   const max = hi + pad
-  return (v: number | null) => (v === null ? 0 : (v - min) / (max - min))
+  return (v: number | null | undefined) => {
+    if (typeof v !== 'number') {
+      return 0
+    }
+    return (v - min) / (max - min)
+  }
 }
 
-export function Line({ slide, editing, actions }: KindProps) {
+export function Line({ slide, editing, actions }: Readonly<KindProps>) {
   const { value, caption } = itemFields(editing, actions)
-  const values = slide.items.map((it) => parseNumber(plain(it.value)))
+  const values = slide.items.map(it => parseNumber(plain(it.value)))
   const y = lineScale(values)
   const n = slide.items.length
-  const points = values.map((v, k) => `${String(k * 100 + 50)},${String((1 - y(v)) * 100)}`).join(' ')
+  const points = values.map((v, k) => `${String(k * POINT_STEP + POINT_STEP / 2)},${String((1 - y(v)) * 100)}`).join(' ')
   return (
-    <div className="sline" style={cssVars({ '--n': n })}>
+    <div className="sline" style={cssVariables({ '--n': n })}>
       <svg className="lpath" viewBox={`0 0 ${String(n * 100)} 100`} preserveAspectRatio="none" aria-hidden="true">
         <polyline points={points} vectorEffect="non-scaling-stroke" />
       </svg>
-      {slide.items.map((it, i) => (
-        <div key={it.id} className="pt" data-item={it.id} style={cssVars({ '--y': y(values[i] ?? null) })}>
+      {slide.items.map((it, index) => (
+        <div key={it.id} className="pt" data-item={it.id} style={cssVariables({ '--y': y(values[index]) })}>
           <span className="ldot" aria-hidden="true" />
-          {value(it, i, 'Значение', '0', 'lval')}
-          {caption(it, i, 'Период', 'период', 'llabel', true)}
-          {editing && <ItemTools slide={slide} i={i} actions={actions} />}
+          {value(it, index, 'Значение', '0', 'lval')}
+          {caption(it, index, 'Период', 'период', 'llabel', true)}
+          {editing && <ItemTools slide={slide} i={index} actions={actions} />}
         </div>
       ))}
     </div>
@@ -48,18 +63,18 @@ export function Line({ slide, editing, actions }: KindProps) {
 }
 
 /** Пункты с маркером слева: галочкой (образец 9) или шевроном (образец 10). */
-function Marked({ slide, editing, actions, mark }: KindProps & { mark: 'check' | 'chevron' }) {
+function Marked({ slide, editing, actions, mark }: Readonly<KindProps & { mark: 'check' | 'chevron' }>) {
   const { value, caption } = itemFields(editing, actions)
   return (
-    <ul className={`smarked ${mark}`} style={cssVars({ '--n': slide.items.length })}>
-      {slide.items.map((it, i) => (
+    <ul className={`smarked ${mark}`} style={cssVariables({ '--n': slide.items.length })}>
+      {slide.items.map((it, index) => (
         <li key={it.id} data-item={it.id} className="mrow">
-          <span className={`mk${i % 2 ? ' alt' : ''}`} aria-hidden="true" />
+          <span className={classes('mk', index % 2 === 1 && 'alt')} aria-hidden="true" />
           <div className="mbody">
-            {(editing || plainLen(it.value) > 0) && value(it, i, 'Суть пункта', 'Пункт', 'mhead')}
-            {(editing || plainLen(it.text) > 0) && caption(it, i, 'Пояснение', 'пояснение', 'mtext', true)}
+            {(editing || plainLen(it.value) > 0) && value(it, index, 'Суть пункта', 'Пункт', 'mhead')}
+            {(editing || plainLen(it.text) > 0) && caption(it, index, 'Пояснение', 'пояснение', 'mtext', true)}
           </div>
-          {editing && <ItemTools slide={slide} i={i} actions={actions} />}
+          {editing && <ItemTools slide={slide} i={index} actions={actions} />}
         </li>
       ))}
     </ul>
@@ -69,60 +84,70 @@ function Marked({ slide, editing, actions, mark }: KindProps & { mark: 'check' |
 export const Checklist = (p: KindProps) => <Marked {...p} mark="check" />
 export const Chevrons = (p: KindProps) => <Marked {...p} mark="chevron" />
 
-/** Поле пояснения: пустое пояснение хранит пустой фрагмент, чтобы не стать цифрой (ops.isNote). */
-function noteField(editing: boolean, it: Item, i: number, actions: Actions, label: string, className: string) {
-  const set = (v: Segment[]) => { actions.setItem(i, { text: v.length > 0 ? v : [{ text: '' }] }) }
-  return field(editing, it.text, set, `${label} ${i + 1}`, label.toLowerCase(), className, {
-    onBackspaceEmpty: () => { actions.removeItem(i) },
-    onEnter: (segs) => { actions.addItemAfter(i, segs.length > 0 ? segs : [{ text: '' }]) },
+/** Текст пояснения: пустое пояснение хранит пустой фрагмент, чтобы не стать цифрой (ops.isNote). */
+function noteText(segs: Segment[]): Segment[] {
+  if (segs.length > 0) {
+    return segs
+  }
+  return [{ text: '' }]
+}
+
+interface NoteLook { label: string; className: string }
+
+/** Поле пояснения со своим Enter (новое пояснение) и Backspace в пустом поле (удалить). */
+function noteField({ editing, actions }: { editing: boolean; actions: Actions }, it: Item, index: number, { label, className }: NoteLook) {
+  const set = (v: Segment[]) => { actions.setItem(index, { text: noteText(v) }) }
+  return field(editing, it.text, set, `${label} ${String(index + 1)}`, label.toLowerCase(), className, {
+    onBackspaceEmpty: () => { actions.removeItem(index) },
+    onEnter: segs => { actions.addItemAfter(index, noteText(segs)) },
   })
 }
 
 /** Кнопка «Добавить пояснение», когда пояснений ещё нет: «+» у цифр добавляет цифры. */
-function AddNote({ slide, actions, label }: { slide: Slide; actions: Actions; label: string }) {
+function AddNote({ slide, actions, label }: Readonly<{ slide: Slide; actions: Actions; label: string }>) {
   const { setItems } = actions
   const add = useCallback(() => {
     setItems([...slide.items, blankNote()])
   }, [setItems, slide.items])
-  if (slide.items.length >= (KIND_ITEMS[slide.kind]?.max ?? 0)) {
-    return null
-  }
+  const room = slide.items.length < (KIND_ITEMS[slide.kind]?.max ?? 0)
   return (
-    <button type="button" className="add-note" onClick={add}>
-      + {label}
-    </button>
+    room && (
+      <button type="button" className="add-note" onClick={add}>
+        + {label}
+      </button>
+    )
   )
 }
 
 /** Цифры в блоках слева, пояснения одним блоком справа (образцы 7 и 11). */
-export function Blocks({ slide, editing, actions }: KindProps) {
+export function Blocks({ slide, editing, actions }: Readonly<KindProps>) {
   const { value, caption } = itemFields(editing, actions)
   const { numbers, notes } = splitMixed(slide.items)
   const showNotes = notes.length > 0 || editing
   return (
-    <div className={`sblocks${showNotes ? '' : ' solo'}`}>
+    <div className={classes('sblocks', !showNotes && 'solo')}>
       <div className="nums">
-        {numbers.map((i) => {
-          const it = slide.items[i]
-          return it ? (
+        {numbers.map(index => {
+          const it = slide.items[index]
+          return it && (
             <div key={it.id} className="nblock" data-item={it.id}>
-              {value(it, i, 'Цифра', '0', 'bval')}
-              {caption(it, i, 'Подпись к цифре', 'подпись', 'bcap')}
-              {editing && <ItemTools slide={slide} i={i} actions={actions} />}
+              {value(it, index, 'Цифра', '0', 'bval')}
+              {caption(it, index, 'Подпись к цифре', 'подпись', 'bcap')}
+              {editing && <ItemTools slide={slide} i={index} actions={actions} />}
             </div>
-          ) : null
+          )
         })}
       </div>
       {showNotes && (
-        <ol className={`notes${notes.length > 1 ? ' numbered' : ''}`}>
-          {notes.map((i) => {
-            const it = slide.items[i]
-            return it ? (
+        <ol className={classes('notes', notes.length > 1 && 'numbered')}>
+          {notes.map(index => {
+            const it = slide.items[index]
+            return it && (
               <li key={it.id} data-item={it.id}>
-                {noteField(editing, it, i, actions, 'Пояснение', 'ntext')}
-                {editing && <ItemTools slide={slide} i={i} actions={actions} />}
+                {noteField({ editing, actions }, it, index, { label: 'Пояснение', className: 'ntext' })}
+                {editing && <ItemTools slide={slide} i={index} actions={actions} />}
               </li>
-            ) : null
+            )
           })}
           {editing && notes.length === 0 && <AddNote slide={slide} actions={actions} label="Пояснение" />}
         </ol>
@@ -132,38 +157,38 @@ export function Blocks({ slide, editing, actions }: KindProps) {
 }
 
 /** Диаграмма слева, выводы с галочками справа (образец 6). */
-export function Insights({ slide, editing, actions }: KindProps) {
+export function Insights({ slide, editing, actions }: Readonly<KindProps>) {
   const { value, caption } = itemFields(editing, actions)
   const { numbers, notes } = splitMixed(slide.items)
-  const nums = numbers.map((i) => parseNumber(plain(slide.items[i]?.value ?? [])) ?? 0)
+  const nums = numbers.map(index => parseNumber(plain(slide.items[index]?.value ?? [])) ?? 0)
   const top = Math.max(0, ...nums)
   return (
     <div className="sinsights">
-      <div className="schart" style={cssVars({ '--n': Math.max(1, numbers.length) })}>
-        {numbers.map((i, k) => {
-          const it = slide.items[i]
-          return it ? (
+      <div className="schart" style={cssVariables({ '--n': Math.max(1, numbers.length) })}>
+        {numbers.map((index, k) => {
+          const it = slide.items[index]
+          return it && (
             <div key={it.id} className="col" data-item={it.id}>
               <div className="track">
-                {value(it, i, 'Значение', '0', 'cval')}
-                <div className="bar" style={cssVars({ '--v': top > 0 ? Math.max(0.02, (nums[k] ?? 0) / top) : 0 })} />
+                {value(it, index, 'Значение', '0', 'cval')}
+                <div className="bar" style={cssVariables({ '--v': barHeight(nums[k] ?? 0, top) })} />
               </div>
-              {caption(it, i, 'Подпись столбца', 'подпись', 'clabel')}
-              {editing && <ItemTools slide={slide} i={i} actions={actions} />}
+              {caption(it, index, 'Подпись столбца', 'подпись', 'clabel')}
+              {editing && <ItemTools slide={slide} i={index} actions={actions} />}
             </div>
-          ) : null
+          )
         })}
       </div>
       <ul className="smarked check">
-        {notes.map((i) => {
-          const it = slide.items[i]
-          return it ? (
+        {notes.map(index => {
+          const it = slide.items[index]
+          return it && (
             <li key={it.id} data-item={it.id} className="mrow">
               <span className="mk" aria-hidden="true" />
-              <div className="mbody">{noteField(editing, it, i, actions, 'Вывод', 'mtext')}</div>
-              {editing && <ItemTools slide={slide} i={i} actions={actions} />}
+              <div className="mbody">{noteField({ editing, actions }, it, index, { label: 'Вывод', className: 'mtext' })}</div>
+              {editing && <ItemTools slide={slide} i={index} actions={actions} />}
             </li>
-          ) : null
+          )
         })}
         {editing && notes.length === 0 && <AddNote slide={slide} actions={actions} label="Вывод" />}
       </ul>
@@ -172,20 +197,19 @@ export function Insights({ slide, editing, actions }: KindProps) {
 }
 
 /** Цитата крупным белым текстом на синей заливке; автор — под ней (render_pptx._quote). */
-export function Quote({ slide, editing, actions }: KindProps) {
-  const it = slide.items[0]
-  if (!it) {
-    return null
-  }
+export function Quote({ slide, editing, actions }: Readonly<KindProps>) {
+  const [it] = slide.items
   return (
-    <figure className="squote" data-fit="">
-      <span className="qmark" aria-hidden="true" />
-      <blockquote>
-        {field(editing, it.text, (v) => { actions.setItem(0, { text: v }) }, 'Цитата', 'Текст цитаты', 'qtext')}
-      </blockquote>
-      {(editing || plainLen(it.value) > 0) && (
-        <figcaption>{field(editing, it.value, (v) => { actions.setItem(0, { value: v }) }, 'Автор цитаты', 'Кто сказал или откуда цитата', 'qauthor')}</figcaption>
-      )}
-    </figure>
+    it && (
+      <figure className="squote" data-fit="">
+        <span className="qmark" aria-hidden="true" />
+        <blockquote>
+          {field(editing, it.text, v => { actions.setItem(0, { text: v }) }, 'Цитата', 'Текст цитаты', 'qtext')}
+        </blockquote>
+        {(editing || plainLen(it.value) > 0) && (
+          <figcaption>{field(editing, it.value, v => { actions.setItem(0, { value: v }) }, 'Автор цитаты', 'Кто сказал или откуда цитата', 'qauthor')}</figcaption>
+        )}
+      </figure>
+    )
   )
 }
