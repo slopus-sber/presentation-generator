@@ -13,7 +13,7 @@ from .models import Deck, Item, Slide, Target, TargetPart
 MAX_TARGETS = 30
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Resolved:
     """Выделенный элемент, найденный в документе."""
 
