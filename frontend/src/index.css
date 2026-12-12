@@ -1037,7 +1037,6 @@ textarea {
   color: var(--muted);
   font-size: 15px;
   white-space: nowrap;
-  cursor: help;
 }
 
 .kind-badge b {
