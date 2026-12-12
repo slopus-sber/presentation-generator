@@ -68,12 +68,24 @@ SCALE = 1.0
 _PREVIEW = 40
 
 
+# Константы формулы относительной яркости WCAG 2.x (перевод sRGB в линейный цвет).
+_CHANNEL_MAX = 255
+_LINEAR_LIMIT = 0.04045
+_LINEAR_SLOPE = 12.92
+_GAMMA_OFFSET = 0.055
+_GAMMA_SCALE = 1.055
+_GAMMA = 2.4
+
+
 def luminance(rgb: RGB) -> float:
     """Относительная яркость цвета по WCAG."""
 
     def channel(c: int) -> float:
-        s = c / 255
-        return s / 12.92 if s <= 0.04045 else ((s + 0.055) / 1.055) ** 2.4  # noqa: PLR2004 — константы формулы WCAG
+        """Линейная яркость одного канала sRGB."""
+        s = c / _CHANNEL_MAX
+        if s <= _LINEAR_LIMIT:
+            return s / _LINEAR_SLOPE
+        return math.pow((s + _GAMMA_OFFSET) / _GAMMA_SCALE, _GAMMA)
 
     r, g, b = (channel(c) for c in rgb)
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
@@ -90,7 +102,7 @@ def hex_rgb(value: str) -> RGB:
     return int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TextCheck:
     """Проверка одного фрагмента текста."""
 
@@ -125,8 +137,10 @@ class TextCheck:
         return self.contrast_ok and self.size_ok
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _Run:
+    """Фрагмент текста на слайде с итоговым оформлением."""
+
     slide: int
     box: tuple[int, int, int, int]
     text: str
@@ -140,6 +154,7 @@ class _Run:
 
 
 def _theme(prs: "PresentationType") -> dict[str, RGB]:
+    """Цвета темы шаблона по именам (dk1, lt1, accent1…)."""
     master = prs.slide_master
     theme = parse_xml(master.part.part_related_by(RT.THEME).blob)
     colors: dict[str, RGB] = {}
@@ -178,17 +193,16 @@ def _modify(rgb: RGB, clr: "Element") -> RGB:
 
 
 def _fill_color(fill: "Element | None", theme: dict[str, RGB]) -> RGB | None:
-    if fill is None:
-        return None
-    srgb = fill.find("a:srgbClr", _NS)
+    """Цвет заливки: явный RGB или цвет темы с поправками; None — цвета нет."""
+    srgb = fill.find("a:srgbClr", _NS) if fill is not None else None
     if srgb is not None:
         return _modify(hex_rgb(srgb.get("val", "000000")), srgb)
-    scheme = fill.find("a:schemeClr", _NS)
-    if scheme is not None:
-        name = scheme.get("val", "tx1")
-        base = theme.get(_MAP.get(name, name))
-        return _modify(base, scheme) if base else None
-    return None
+    scheme = fill.find("a:schemeClr", _NS) if fill is not None else None
+    if scheme is None:
+        return None
+    name = scheme.get("val", "tx1")
+    base = theme.get(_MAP.get(name, name))
+    return _modify(base, scheme) if base else None
 
 
 def _styles(shape: "BaseShape", level: int) -> Iterator["Element"]:
@@ -222,6 +236,7 @@ def _styles(shape: "BaseShape", level: int) -> Iterator["Element"]:
 
 
 def _is_oval(shape: "BaseShape") -> bool:
+    """Фигура — эллипс (у неё фон текста меньше рамки)."""
     geom = shape.element.find(f".//{_A}prstGeom")
     return geom is not None and geom.get("prst") == "ellipse"
 
@@ -239,6 +254,7 @@ def _inscribed(box: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
 
 
 def _font_color(font: Font, default: RGB) -> RGB:
+    """Явный цвет шрифта или цвет по умолчанию."""
     if font.color.type == MSO_COLOR_TYPE.RGB and font.color.rgb is not None:
         return hex_rgb(str(font.color.rgb))
     return default
@@ -293,12 +309,22 @@ def _run_style(
 def _shape_runs(
     n: int, shape: "BaseShape", theme: dict[str, RGB], ink: RGB
 ) -> Iterator[_Run]:
+    """Фрагменты текста фигуры: подписи диаграммы или абзацы надписи."""
     box = (shape.left or 0, shape.top or 0, shape.width or 0, shape.height or 0)
     if isinstance(shape, GraphicFrame) and shape.has_chart:
         yield from _chart_runs(n, box, shape.chart, ink)
-        return
-    if not shape.has_text_frame:
-        return
+    elif shape.has_text_frame:
+        yield from _text_runs(n, shape, box, (theme, ink))
+
+
+def _text_runs(
+    n: int,
+    shape: "BaseShape",
+    box: tuple[int, int, int, int],
+    colors: tuple[dict[str, RGB], RGB],
+) -> Iterator[_Run]:
+    """Фрагменты надписи с оформлением, унаследованным от макета и мастера."""
+    theme, ink = colors
     if _is_oval(shape):
         box = _inscribed(box)
     service = shape.is_placeholder and shape.placeholder_format.type in _SERVICE
@@ -314,6 +340,7 @@ def _shape_runs(
 
 
 def _runs(prs: "PresentationType") -> Iterator[_Run]:
+    """Все фрагменты текста презентации по слайдам."""
     theme = _theme(prs)
     ink = theme.get("dk1", (0, 0, 0))
     for n, slide in enumerate(prs.slides, start=1):
@@ -341,6 +368,7 @@ def _strip_text(data: bytes) -> bytes:
 def _background(
     img: "Image", box: tuple[int, int, int, int], slide_w: int
 ) -> list[RGB]:
+    """Пиксели фона под рамкой текста на отрисованном слайде."""
     k = img.width / slide_w
     x, y, w, h = (round(v * k) for v in box)
     crop = img.crop((x, y, max(x + 1, x + w), max(y + 1, y + h)))
@@ -370,6 +398,7 @@ _PPT_TIMEOUT_S = 300
 
 
 def _has_powerpoint() -> bool:
+    """Установлен ли PowerPoint (только Windows)."""
     if sys.platform != "win32":
         return False
     import winreg  # noqa: PLC0415 — модуль есть только в Windows
@@ -440,7 +469,16 @@ async def check(data: bytes) -> list[TextCheck]:
 
 
 def _hex(rgb: RGB) -> str:
-    return "#{:02X}{:02X}{:02X}".format(*rgb)
+    """Цвет в записи #RRGGBB."""
+    r, g, b = rgb
+    return f"#{r:02X}{g:02X}{b:02X}"
+
+
+def _verdict(check: TextCheck) -> str:
+    """Итог для строки отчёта."""
+    if check.ok:
+        return "OK"
+    return "мелкий кегль" if check.contrast_ok else "контраст"
 
 
 def report(name: str, checks: list[TextCheck]) -> str:
@@ -461,7 +499,7 @@ def report(name: str, checks: list[TextCheck]) -> str:
     ]
     for c in checks:
         text = c.text if len(c.text) <= _PREVIEW else c.text[:_PREVIEW] + "…"
-        verdict = "OK" if c.ok else ("мелкий кегль" if c.contrast_ok else "контраст")
+        verdict = _verdict(c)
         lines.append(
             f"| {c.slide} | {text.replace('|', '/')} | {c.size:g}"
             f"{' b' if c.bold else ''} | {_hex(c.color)} | {_hex(c.background)} | "
