@@ -49,7 +49,7 @@ function bulletsSizeClass(items: Item[]): string {
  * как «Сжать текст при переполнении» в PowerPoint (генератор включает его для заголовка и текста).
  */
 function fitText(canvas: HTMLElement | null) {
-  for (const box of canvas?.querySelectorAll<HTMLElement>('[data-fit]') ?? []) {
+  for (const box of Array.from(canvas?.querySelectorAll<HTMLElement>('[data-fit]') ?? [])) {
     let k = 1
     box.style.setProperty('--fit', '1')
     while (box.scrollHeight > box.clientHeight + 1 && k > MIN_FIT) {
