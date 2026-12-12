@@ -1,0 +1,273 @@
+/*
+ * Слайд 16:9. Содержимое вёрстается на холсте 960×540 (1 px = 1 pt слайда PPTX), холст масштабируется
+ * под ширину слайда (SlideView). Координаты — из макетов шаблона: см. .claude/docs/template.md.
+ */
+.slide {
+  overflow: hidden;
+  position: relative;
+  margin: 0;
+  aspect-ratio: 16 / 9;
+  background: var(--white) url('/brand/bg-content.png') center / cover no-repeat;
+  border-radius: 6px;
+  box-shadow: 0 1px 2px rgb(19 55 91 / 8%), 0 8px 24px rgb(19 55 91 / 8%);
+}
+
+/* Фоны макетов: книги — на титуле и контентных, голубоватые книги — на разделе, заливка — на фразе */
+.slide.k-section {
+  background-image: url('/brand/bg-section.png');
+}
+
+.slide.dark {
+  background: var(--sky) url('/brand/bg-statement.jpg') center / cover no-repeat;
+  color: var(--white);
+}
+
+.scanvas {
+  container-type: inline-size;
+  text-align: left;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 960px;
+  height: 540px;
+  transform-origin: 0 0;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.dark .scanvas {
+  color: var(--white);
+}
+
+/* Логотип: знак справа сверху на контентных макетах (5), полный — на титуле и разделе (9, 10),
+   белый знак слева сверху — на заливке (20) */
+.slogo {
+  position: absolute;
+  object-fit: contain;
+  left: 878px;
+  top: 17.6px;
+  width: 61.8px;
+  height: 40.5px;
+}
+
+.k-title .slogo,
+.k-closing .slogo,
+.k-section .slogo {
+  left: 682px;
+  top: 26.4px;
+  width: 251.7px;
+  height: 34px;
+}
+
+.k-statement .slogo {
+  left: 26px;
+  top: 23.2px;
+  width: 65.8px;
+  height: 43.1px;
+}
+
+/* Рамки плейсхолдеров; поля текста внутри рамки — как у PowerPoint по умолчанию */
+.stitle-box,
+.ssub-box,
+.sbody-box {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  padding: 3.6px 7.2px;
+  overflow: hidden;
+}
+
+.stitle-box {
+  left: 66px;
+  top: 28.7px;
+  width: 738.7px;
+  height: 104.4px;
+}
+
+.k-title .stitle-box,
+.k-closing .stitle-box,
+.k-section .stitle-box {
+  left: 65.5px;
+  top: 134.6px;
+  width: 828px;
+  height: 224.5px;
+}
+
+.stitle {
+  margin: 0;
+  font-size: calc(var(--size, 44px) * var(--fit, 1));
+  font-weight: 400;
+  line-height: 1.08;
+}
+
+/* У титула и раздела заголовок прижат к низу рамки */
+.k-title .stitle,
+.k-closing .stitle,
+.k-section .stitle {
+  margin-top: auto;
+}
+
+.k-statement .stitle-box {
+  left: 66px;
+  top: 130.4px;
+  width: 459.5px;
+  height: 209.5px;
+}
+
+.k-section .stitle-box {
+  --size: 60px;
+}
+
+/* Кегли, которые генератор PPTX задаёт сам (render_pptx.py) */
+.stitle-box.size-36 {
+  --size: 36px;
+}
+
+.stitle-box.size-32 {
+  --size: 32px;
+}
+
+.stitle-box.size-28 {
+  --size: 28px;
+}
+
+.sbody-box.size-24 {
+  --size: 24px;
+}
+
+.sbody-box.size-20 {
+  --size: 20px;
+}
+
+.sbody-box.size-18 {
+  --size: 18px;
+}
+
+.ssub-box {
+  left: 65.5px;
+  top: 361.4px;
+  width: 828px;
+  height: 118.2px;
+}
+
+.ssub {
+  font-size: calc(24px * var(--fit, 1));
+  line-height: 1.08;
+}
+
+.sbody-box {
+  left: 66px;
+  top: 143.7px;
+  width: 828px;
+  height: 342.7px;
+}
+
+.sbullets {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: calc(var(--size, 24px) * var(--fit, 1));
+  line-height: 1.08;
+}
+
+/* Пункт: маркер «•» с висячим отступом 0,635 см и 10 pt перед абзацем, как в стиле текста мастера */
+.sbullets li {
+  position: relative;
+  padding-left: 18px;
+}
+
+.sbullets li + li {
+  margin-top: 10px;
+}
+
+.sbullets li::before {
+  content: '•';
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-family: Arial, sans-serif;
+}
+
+/* Карточки ключевых цифр: та же раскладка, что в _kpi_cards генератора */
+.skpi {
+  position: absolute;
+  left: 66px;
+  top: 179.4px;
+  width: 828px;
+  height: 212.6px;
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
+  gap: 22.7px;
+}
+
+.skpi.cols-2 {
+  --cols: 2;
+}
+
+.skpi.cols-3 {
+  --cols: 3;
+}
+
+.skpi.cols-4 {
+  --cols: 4;
+}
+
+.skpi .card {
+  min-width: 0;
+  background: var(--light);
+  border-radius: 25.5px;
+  padding: 3.6px 14.2px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.skpi .kval {
+  font-size: 44px;
+  font-weight: 700;
+  color: var(--blue);
+  line-height: 1.08;
+  overflow-wrap: anywhere;
+}
+
+.skpi.many .kval {
+  font-size: 34px;
+}
+
+.skpi .card.long .kval {
+  font-size: 32px;
+}
+
+.skpi.many .card.long .kval {
+  font-size: 26px;
+}
+
+.skpi .cap {
+  margin-top: 6px;
+  font-size: 18px;
+  line-height: 1.08;
+  color: var(--ink);
+}
+
+.skpi.many .cap {
+  font-size: 16px;
+}
+
+.snum {
+  position: absolute;
+  left: 724px;
+  top: 500.6px;
+  width: 216px;
+  padding: 3.6px 7.2px;
+  font-size: 12px;
+  line-height: 1.2;
+  text-align: right;
+  color: var(--ink);
+  opacity: 0.7;
+}
+
+.k-statement .snum {
+  left: 678px;
+  text-align: left;
+}

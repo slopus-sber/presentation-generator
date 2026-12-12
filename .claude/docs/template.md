@@ -96,3 +96,11 @@ for i, l in enumerate(p.slide_layouts):
     print(i, l.name, [(ph.placeholder_format.idx, ph.placeholder_format.type) for ph in l.placeholders])
 EOF
 ```
+
+## Превью слайдов во фронтенде
+
+`frontend/src/components/SlideView.tsx` и `slide.css` повторяют макеты, на которых `render_pptx.py` собирает PPTX:
+
+- слайд вёрстается на холсте 960×540 (1 px = 1 pt) с координатами плейсхолдеров из макетов и масштабируется через `transform`, поэтому миниатюры — точные уменьшенные копии (мелкий шрифт браузер не поднимает до минимального кегля);
+- фоны — картинки макетов из шаблона в `frontend/public/brand/`: `bg-content.png` (книги, макеты 5 и 9), `bg-section.png` (макет 10), `bg-statement.jpg` (макет 20); логотипы — `sign-color.png`, `logo-color.svg`, `sign-white.png`;
+- кегли и пороги длины текста те же, что в `render_pptx.py`; меняешь их там — поменяй и во фронтенде. Текст, который не влезает в рамку, ужимается, как «Сжать текст при переполнении».
