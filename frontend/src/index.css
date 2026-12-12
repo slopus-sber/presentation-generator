@@ -926,12 +926,14 @@ textarea {
 .save.ok::before {
   content: '';
   display: inline-block;
-  width: 14px;
-  height: 14px;
-  margin-right: 5px;
-  vertical-align: -2px;
-  background: var(--teal);
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  width: 15px;
+  height: 15px;
+  margin-right: 6px;
+  vertical-align: -3px;
+  border-radius: 50%;
+
+  /* белая галочка на кружке цвета --teal */
+  background: var(--teal) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 12.5 3.5 3.5L17 8.5'/%3E%3C/svg%3E") center / 100% no-repeat;
 }
 
 .save.bad {
@@ -1682,24 +1684,43 @@ textarea {
 }
 
 .chat-form {
-  position: relative;
   padding: 10px 16px 4px;
   border-top: 1px solid var(--line);
 }
 
-.chat-form textarea {
-  display: block;
-  resize: none;
-  font-size: 15.5px;
-  max-height: 160px;
-  padding-right: 48px;
+/* Рамка поля на обёртке: кнопка стоит рядом с textarea, а не поверх её прокрутки */
+.chat-field {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 0 6px 6px 0;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--white);
 }
 
-/* Кнопка отправки внутри поля, в правом нижнем углу */
+.chat-field:has(textarea:focus-visible) {
+  outline: 3px solid var(--sky);
+  outline-offset: 2px;
+}
+
+.chat-field textarea {
+  flex: 1;
+  resize: none;
+  border: none;
+  background: transparent;
+  padding: 11px 6px 5px 14px;
+  font-size: 15.5px;
+  field-sizing: content;
+  min-height: calc(2lh + 16px);
+  max-height: 160px;
+}
+
+.chat-field textarea:focus-visible {
+  outline: none;
+}
+
 .send-ico {
-  position: absolute;
-  right: 24px;
-  bottom: 12px;
   width: 36px;
   min-width: 36px;
   height: 36px;
