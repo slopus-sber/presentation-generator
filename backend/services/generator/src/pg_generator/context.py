@@ -17,8 +17,22 @@ from pydantic import BaseModel
 from .privacy import PiiMap
 
 
+def _secret() -> str:
+    """Ключ шифрования карты ПДн: PII_KEY, иначе SECRET_KEY; без ключа — ошибка."""
+    secret = os.environ.get("PII_KEY") or os.environ.get("SECRET_KEY")
+    if not secret:
+        msg = "PII_KEY не задан: сгенерируй ключ и добавь его в .env (см. .env.example)"
+        raise RuntimeError(msg)
+    return secret
+
+
+def require_key() -> None:
+    """Проверка при старте generator: без ключа карту ПДн не зашифровать."""
+    _secret()
+
+
 def _fernet() -> Fernet:
-    secret = os.environ.get("PII_KEY") or os.environ.get("SECRET_KEY") or "dev-only-key"
+    secret = _secret()
     return Fernet(base64.urlsafe_b64encode(hashlib.sha256(secret.encode()).digest()))
 
 

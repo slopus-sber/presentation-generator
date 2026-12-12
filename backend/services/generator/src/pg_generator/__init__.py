@@ -14,7 +14,7 @@ from pg_core.queue import JOBS_KEY, RESULTS_KEY, RUN_TTL, project_channel, run_k
 from pg_core.storage import Storage
 from pydantic import ValidationError
 
-from . import pipeline
+from . import context, pipeline
 from .llm import LLMError, make_provider
 
 log = logging.getLogger("generator")
@@ -62,6 +62,7 @@ async def _process(r: redis.Redis, raw: bytes, deps: pipeline.Deps) -> None:
 
 
 async def _serve() -> None:
+    context.require_key()
     r = redis.from_url(_env("REDIS_URL", "redis://localhost:6379/0"), socket_timeout=30)
     llm = make_provider(
         _env("LLM_PROVIDER", "openai_compat"),

@@ -19,7 +19,11 @@ from .db import Principal, Project, User
 
 COOKIE = "pg_sid"
 COOKIE_MAX_AGE = 60 * 60 * 24 * 90
-SECRET_KEY = os.environ.get("SECRET_KEY", "dev-secret-change-me")
+SECRET_KEY = os.environ.get("SECRET_KEY", "")
+if not SECRET_KEY:
+    # Ключом подписываются cookie сессий: известный ключ позволяет их подделать.
+    msg = "SECRET_KEY не задан: сгенерируй ключ и добавь его в .env (см. .env.example)"
+    raise RuntimeError(msg)
 _signer = URLSafeSerializer(SECRET_KEY, salt="session")
 _hasher = PasswordHasher()
 
