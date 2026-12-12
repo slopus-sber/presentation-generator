@@ -64,4 +64,11 @@ jobs:
             --dockerfile=${{ gitverse.workspace }}/backend/services/${{ matrix.service }}/Dockerfile
             --destination=${{ env.IMAGE_PREFIX }}-${{ matrix.service }}:${{ gitverse.sha }}
             --destination=${{ env.IMAGE_PREFIX }}-${{ matrix.service }}:latest
+            --registry-mirror=dh-mirror.gitverse.ru
+            --cache=true
+            --cache-repo=${{ env.REGISTRY }}/yakovlev05/presentation-generator-cache
+            --cache-ttl=336h
+            --snapshot-mode=redo
+            --use-new-run
+            --compressed-caching=false
             --verbosity=info
