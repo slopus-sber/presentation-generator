@@ -19,6 +19,7 @@ pg-generator = { workspace = true }
 
 [dependency-groups]
 dev = [
+    "aiosqlite>=0.22.1",
     "botocore-stubs>=1.43.126",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
