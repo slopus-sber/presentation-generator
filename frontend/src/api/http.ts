@@ -91,5 +91,5 @@ export const api = {
   yandexStatus: () => call<YandexStatus>('/integrations/yandex'),
   // Вход через Яндекс ID: полная навигация, после согласия Яндекс вернёт на next с ?yandex=connected|denied|error
   yandexLoginUrl: (next: string) => `/api/integrations/yandex/login?next=${encodeURIComponent(next)}`,
-  yandexDisconnect: () => call<void>('/integrations/yandex', { method: 'DELETE' }),
+  yandexDisconnect: () => call<undefined>('/integrations/yandex', { method: 'DELETE' }),
 }
