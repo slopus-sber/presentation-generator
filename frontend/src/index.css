@@ -268,6 +268,11 @@ textarea {
     cursor: pointer;
   }
 
+  select:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
   select::picker-icon {
     content: '';
     width: 7px;
@@ -1693,7 +1698,7 @@ textarea {
   display: flex;
   align-items: flex-end;
   gap: 4px;
-  padding: 0 6px 6px 0;
+  padding: 6px 6px 6px 0;
   border: 1.5px solid var(--line);
   border-radius: 12px;
   background: var(--white);
@@ -1709,10 +1714,10 @@ textarea {
   resize: none;
   border: none;
   background: transparent;
-  padding: 11px 6px 5px 14px;
+  padding: 5px 6px 5px 14px;
   font-size: 15.5px;
   field-sizing: content;
-  min-height: calc(2lh + 16px);
+  min-height: calc(2lh + 10px);
   max-height: 160px;
 }
 
