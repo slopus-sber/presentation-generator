@@ -65,9 +65,9 @@ function AddMenu({ onAdd, disabled }: { onAdd: (k: SlideKind) => void; disabled:
   )
   return (
     <div className="menu-wrap" ref={ref}>
-      <button type="button" className="tool primary" aria-haspopup="menu" aria-expanded={open} onClick={toggle} disabled={disabled} title="Новый слайд появится после открытого">
+      <button type="button" className="tool primary" aria-label="Добавить слайд" aria-haspopup="menu" aria-expanded={open} onClick={toggle} disabled={disabled} title="Новый слайд появится после открытого">
         <span className="ico plus" aria-hidden="true" />
-        {'Добавить слайд'}
+        {'Слайд'}
       </button>
       {open && (
         <div className="menu kinds" role="menu">
