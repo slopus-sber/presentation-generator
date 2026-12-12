@@ -19,7 +19,7 @@ from pg_core.models import (
     SetTitle,
 )
 from pg_core.ops import OpError, apply_op
-from pg_core.queue import RESULTS_KEY
+from pg_core.queue import FOREIGN_RETRY_SECONDS, RESULTS_KEY, from_newer_contract
 from pg_core.text import plural
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -294,6 +294,11 @@ async def consume() -> None:
         try:
             popped = await bus.r.blpop([RESULTS_KEY], timeout=5)
             if popped is None:
+                continue
+            if from_newer_contract(popped[1]):
+                log.warning("Итог новой версии контракта: возвращаю в очередь")
+                await bus.r.lpush(RESULTS_KEY, popped[1])
+                await asyncio.sleep(FOREIGN_RETRY_SECONDS)
                 continue
             res = JobResult.model_validate_json(popped[1])
             if res.contract_version != CONTRACT_VERSION:
