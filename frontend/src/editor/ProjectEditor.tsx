@@ -22,6 +22,8 @@ function useChat(editor: Editor, index: number) {
   }, [setChatOpen])
   const closeChat = useCallback(() => {
     setChatOpen(false)
+    // Кнопка «Скрыть чат» пропадает вместе с панелью — фокус переводим на кнопку «Чат».
+    document.getElementById('chat-toggle')?.focus()
   }, [setChatOpen])
   const sendText = useCallback((t: string) => send(t, hasDeck ? index + 1 : undefined), [send, hasDeck, index])
   return { chatOpen, toggleChat, openChat, closeChat, sendText }

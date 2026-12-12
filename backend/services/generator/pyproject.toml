@@ -15,6 +15,7 @@ dependencies = [
 
 [project.scripts]
 generator = "pg_generator:main"
+a11y-report = "pg_generator.a11y:main"
 
 [tool.uv.sources]
 pg-core = { workspace = true }

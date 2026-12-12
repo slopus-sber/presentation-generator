@@ -114,10 +114,20 @@ export function ShareDialog({ projectId, sharing, onChange, onClose }: Props) {
   const token = sharing.share_token ?? ''
   const link = token === '' ? '' : api.shareUrl(token)
 
+  // Диалог удаляется из DOM, и браузер не возвращает фокус сам — возвращаем туда,
+  // где он был до открытия (кнопка «Поделиться»).
+  const back = useRef(document.activeElement)
+
   useEffect(() => {
     const d = dialog.current
+    const before = back.current
     if (d && !d.open) {
       d.showModal()
+    }
+    return () => {
+      if (before instanceof HTMLElement) {
+        before.focus()
+      }
     }
   }, [])
 
