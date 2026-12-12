@@ -1,0 +1,13 @@
+services:
+  backend:
+    build: ./backend
+    image: presentation-generator-backend
+    env_file:
+      - path: .env
+        required: false
+
+  frontend:
+    build: ./frontend
+    image: presentation-generator-frontend
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
