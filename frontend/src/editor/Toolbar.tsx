@@ -1,8 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
-import type { Slide, SlideKind } from '../api/types'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
+import type { Slide, SlideKind, Transition } from '../api/types'
 import { KIND_LABEL } from '../lib/ops'
 
 const ADDABLE: SlideKind[] = ['bullets', 'kpi', 'section', 'statement']
+const TRANSITIONS: [Transition, string][] = [
+  ['none', 'Без эффекта'],
+  ['fade', 'Плавно'],
+  ['cover', 'Наплыв'],
+  ['wipe', 'Стирание'],
+]
 const CONVERTIBLE: SlideKind[] = ['bullets', 'kpi', 'section', 'statement', 'title', 'closing']
 
 type Props = {
@@ -17,6 +23,7 @@ type Props = {
   onDelete: () => void
   onMove: (delta: number) => void
   onKind: (kind: SlideKind) => void
+  onTransition: (transition: Transition) => void
   onAddItem: () => void
   onUndo: () => void
   onRedo: () => void
@@ -66,6 +73,23 @@ function AddMenu({ onAdd, disabled }: { onAdd: (k: SlideKind) => void; disabled:
   )
 }
 
+function TransitionSelect({ slide, disabled, onTransition }: Pick<Props, 'slide' | 'disabled' | 'onTransition'>) {
+  const change = useCallback((event: ChangeEvent<HTMLSelectElement>) => {
+    const option = TRANSITIONS[event.target.selectedIndex]
+    if (option) {
+      onTransition(option[0])
+    }
+  }, [onTransition])
+  return (
+    <label className="tool select">
+      Переход
+      <select aria-label="Переход к слайду" value={slide?.transition ?? 'none'} disabled={disabled || !slide} onChange={change}>
+        {TRANSITIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+    </label>
+  )
+}
+
 // Панель инструментов редактора: действия над текущим слайдом, отмена и повтор.
 export function Toolbar(p: Props) {
   const s = p.slide
@@ -85,7 +109,7 @@ export function Toolbar(p: Props) {
       </div>
       <div className="tgroup">
         <AddMenu onAdd={p.onAdd} disabled={p.disabled} />
-        <button type="button" className="tool" onClick={p.onDuplicate} disabled={p.disabled || !s}>
+        <button type="button" className="tool" onClick={p.onDuplicate} disabled={p.disabled || !s} title="Дублировать слайд">
           <span className="ico copy" aria-hidden="true" />
           <span className="tlabel">Дублировать</span>
         </button>
@@ -97,7 +121,7 @@ export function Toolbar(p: Props) {
           <span className="ico down" aria-hidden="true" />
           <span className="sr">Ниже</span>
         </button>
-        <button type="button" className="tool danger" onClick={p.onDelete} disabled={p.disabled || p.count <= 1}>
+        <button type="button" className="tool danger" onClick={p.onDelete} disabled={p.disabled || p.count <= 1} title="Удалить слайд">
           <span className="ico trash" aria-hidden="true" />
           <span className="tlabel">Удалить</span>
         </button>
@@ -113,7 +137,10 @@ export function Toolbar(p: Props) {
             ))}
           </select>
         </label>
-        <button type="button" className="tool" onClick={p.onAddItem} disabled={p.disabled || !canItems || !!itemsFull} title={itemsFull ? 'На слайде уже максимум пунктов' : undefined}>
+        <TransitionSelect slide={s} disabled={p.disabled} onTransition={p.onTransition} />
+      </div>
+      <div className="tgroup">
+        <button type="button" className="tool" onClick={p.onAddItem} disabled={p.disabled || !canItems || !!itemsFull} title={itemsFull ? 'На слайде уже максимум пунктов' : s?.kind === 'kpi' ? 'Добавить цифру' : 'Добавить пункт'}>
           <span className="ico list" aria-hidden="true" />
           <span className="tlabel">{s?.kind === 'kpi' ? 'Добавить цифру' : 'Добавить пункт'}</span>
         </button>

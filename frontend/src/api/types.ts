@@ -3,7 +3,8 @@
 export type Segment = { text: string; fact?: string | null }
 export type Item = { id: string; text: Segment[]; value: Segment[] }
 export type SlideKind = 'title' | 'section' | 'bullets' | 'kpi' | 'statement' | 'closing'
-export type Slide = { id: string; kind: SlideKind; title: Segment[]; subtitle: Segment[]; items: Item[]; notes: string }
+export type Transition = 'none' | 'fade' | 'cover' | 'wipe'
+export type Slide = { id: string; kind: SlideKind; title: Segment[]; subtitle: Segment[]; items: Item[]; notes: string; transition?: Transition }
 export type Fact = { id: string; raw: string; value: number | null; ref: { source: string; block: number }; context: string }
 export type Deck = {
   schema_version: number

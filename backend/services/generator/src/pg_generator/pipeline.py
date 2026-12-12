@@ -119,6 +119,9 @@ async def edit(job: EditJob, deps: Deps, progress: Progress) -> tuple[Deck, str]
     if head and title != job.deck.title:
         head = [head[0].model_copy(update={"title": [Segment(text=title)]})]
     new_slides = [*head, *slides, *tail]
+    transitions = {s.id: s.transition for s in job.deck.slides}
+    for slide in slides:
+        slide.transition = transitions.get(slide.id, "none")
     used = _used_facts(new_slides)
     deck = job.deck.model_copy(
         update={

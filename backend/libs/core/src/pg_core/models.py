@@ -63,6 +63,7 @@ class Item(BaseModel):
 class Slide(BaseModel):
     id: str = Field(default_factory=new_id)
     kind: SlideKind
+    transition: Literal["none", "fade", "cover", "wipe"] = "none"
     title: list[Segment]
     subtitle: list[Segment] = Field(default_factory=list)
     items: list[Item] = Field(default_factory=list)
