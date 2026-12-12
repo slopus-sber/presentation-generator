@@ -1072,9 +1072,6 @@ class _Drafting:
             log.warning("Не удалось показать итоговый черновик", exc_info=True)
         return data
 
-    async def blocked(self, text: str) -> bool:
-        return await self.llm.blocked(text)
-
 
 def drafting(llm: LLMProvider, source: Source, on_draft: DraftSink) -> LLMProvider:
     """LLM для generate, показывающая черновик слайдов, пока пишется ответ."""

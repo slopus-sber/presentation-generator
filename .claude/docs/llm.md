@@ -8,7 +8,7 @@
 | запасной | opencode-go, `https://opencode.ai/inference/go/openai/v1` | `deepseek-v4.1-flash` (в `/models` это версия 1017; id с `-1017` он не принимает) | подписка; без заголовка `x-opencode-session` отвечает 400 `MissingSessionID`; `User-Agent` — свой (`omp/19.4.9`) |
 
 - Оба — `openai_compat` (`pg_generator/llm.py`). Запасной включается, если задан `LLM_FALLBACK_BASE_URL`: `FallbackProvider` отправляет ему тот же запрос при любой `LLMError` основного, кроме `ContentFilterError` и `OutputLimitError` — они от провайдера не зависят, их обрабатывает `composer`.
-- Проба фильтра тем (`screen.drop_blocked`) идёт только в основной провайдер.
+- Проверки текста фильтром тем перед генерацией нет (убрана 2026-12-12 вместе с `screen.drop_blocked`): материалы уходят в модель целиком, без выброшенных абзацев.
 - `x-opencode-session` — новый UUID на каждый вызов `complete_json` (общий для его повторов), а не на проект: opencode просит стабильный ID «на разговор». Если начнёт резать — передавать ID проекта.
 - Ключи — только в `.env` (`LLM_API_KEY`, `LLM_FALLBACK_API_KEY`).
 

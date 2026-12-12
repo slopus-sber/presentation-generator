@@ -1,10 +1,9 @@
 """Правки по итогам прогона реальных докладов госорганов (декабрь 2026)."""
 
-import asyncio
 from typing import Any
 
 from pg_core.models import Deck, Fact, Segment, Slide, SlideKind, SourceRef
-from pg_generator import ingest, privacy, screen
+from pg_generator import ingest, privacy
 from pg_generator.composer import (
     CaseFixer,
     Checker,
@@ -150,25 +149,6 @@ def test_long_text_and_repeated_numbers_are_soft_errors() -> None:
     assert not ch.errors
     assert len(ch.soft) == 3  # две повторённые цифры и длинная подпись
     assert [s.kind for s in slides] == ["kpi", "chart"]  # содержание не теряется
-
-
-class _FilterLLM:
-    """LLM, которая отказывается от текста со словом «запрет»."""
-
-    async def complete_json(self, *_: object, **__: object) -> dict[str, Any]:
-        return {}
-
-    async def blocked(self, text: str) -> bool:
-        return "запрет" in text
-
-
-def test_blocked_paragraphs_dropped_before_generation() -> None:
-    blocks = [ingest.Block("d", i, f"абзац {i}") for i in range(1, 9)]
-    pairs = [(b, b.text) for b in blocks]
-    pairs[5] = (blocks[5], "абзац про запрет")
-    kept, dropped = asyncio.run(screen.drop_blocked(_FilterLLM(), pairs))
-    assert dropped == ["абзац про запрет"]
-    assert len(kept) == 7
 
 
 def test_edit_reply_described_when_model_left_it_empty() -> None:

@@ -42,10 +42,6 @@ class LLMProvider(Protocol):
         """
         ...
 
-    async def blocked(self, text: str) -> bool:
-        """Отказывается ли модель обрабатывать текст (фильтр тем у провайдера)."""
-        ...
-
 
 _PROVIDERS: dict[str, Callable[..., LLMProvider]] = {}
 
@@ -268,39 +264,6 @@ class OpenAICompatProvider:
             reply.content = "".join(parts)
             return reply
 
-    async def blocked(self, text: str) -> bool:
-        """Короткий запрос с текстом: ответ в один токен, важен только отказ.
-
-        Фильтр провайдера проверяет вход до генерации и отвечает за секунду,
-        поэтому пробы дешевле полного запроса.
-        """
-        body = {
-            "model": self.model,
-            "messages": [{"role": "user", "content": f"Ответь «да».\n\n{text}"}],
-            "max_completion_tokens": 1,
-        }
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            for attempt in range(_RETRY_LIMIT):
-                try:
-                    resp = await client.post(
-                        f"{self.base_url}/chat/completions",
-                        headers=self._session_headers(),
-                        json=body,
-                    )
-                except httpx.TransportError as e:
-                    log.warning("Проба LLM не удалась (попытка %s): %s", attempt + 1, e)
-                    await _pause(attempt)
-                    continue
-                if resp.status_code != HTTPStatus.OK:
-                    log.warning("Проба LLM: ответ %s", resp.status_code)
-                    await _pause(attempt)
-                    continue
-                choice = resp.json()["choices"][0]
-                return bool(choice.get("finish_reason") == CONTENT_FILTER)
-        # Проба не удалась — не мешаем генерации: отказ, если он есть,
-        # придёт в основном запросе.
-        return False
-
     def _body(
         self,
         messages: list[dict[str, str]],
@@ -417,10 +380,6 @@ class FallbackProvider:
         """Основной и запасной провайдеры."""
         self.primary = primary
         self.backup = backup
-
-    async def blocked(self, text: str) -> bool:
-        """Проба основного: при её сбое он сам отвечает «не отказ»."""
-        return await self.primary.blocked(text)
 
     async def complete_json(
         self,

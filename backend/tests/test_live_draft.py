@@ -112,10 +112,6 @@ class _StreamLLM:
                 await on_text(text[:end])
         return ANSWER
 
-    async def blocked(self, text: str) -> bool:
-        del text
-        return False
-
 
 def test_drafting_streams_only_first_call() -> None:
     fake = _StreamLLM()
