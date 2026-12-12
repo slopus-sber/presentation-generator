@@ -9,22 +9,27 @@ import { boundsOf, candidates, pickAt, pickInRect, targetKey, targetWhat, type R
 
 // Короче этого движение мыши — щелчок, а не рамка.
 const DRAG_PX = 4
-const NO_CLEANUP = () => null
+const noCleanup = () => {
+  // Слайда ещё нет: подписываться не на что, убирать нечего.
+}
 
-type Box = { key: string; target: Target; label: string; style: CSSProperties }
+/** Классы элемента: включённые части через пробел. */
+const classes = (...parts: (string | false)[]) => parts.filter(Boolean).join(' ')
+
+interface Box { key: string; target: Target; label: string; style: CSSProperties }
 
 /** Рамки элементов слайда из targets в координатах слоя (родителя слайда). */
 function boxesFor(root: HTMLElement, slide: Slide, targets: Target[]): Box[] {
   const base = (root.parentElement ?? root).getBoundingClientRect()
-  const keys = new Set(targets.filter((t) => t.slide_id === slide.id).map((t) => targetKey(t)))
+  const keys = new Set(targets.filter(t => t.slide_id === slide.id).map(t => targetKey(t)))
   const out: Box[] = []
   const label = (t: Target) => targetWhat(slide, t)
   if (keys.has(targetKey({ slide_id: slide.id, part: 'slide' }))) {
     const t: Target = { slide_id: slide.id, part: 'slide' }
     out.push({ key: targetKey(t), target: t, label: label(t), style: { left: 0, top: 0, width: base.width, height: base.height } })
   }
-  for (const c of candidates(root, slide)) {
-    const r = keys.has(targetKey(c.target)) ? boundsOf(c) : null
+  for (const c of candidates(root, slide).filter(x => keys.has(targetKey(x.target)))) {
+    const r = boundsOf(c)
     if (r) {
       out.push({
         key: targetKey(c.target),
@@ -41,7 +46,7 @@ function useBoxes(root: HTMLElement | null, slide: Slide, targets: Target[]): Bo
   const [boxes, setBoxes] = useState<Box[]>([])
   useLayoutEffect(() => {
     if (!root) {
-      return NO_CLEANUP
+      return noCleanup
     }
     const update = () => {
       setBoxes(boxesFor(root, slide, targets))
@@ -61,7 +66,7 @@ function useBoxes(root: HTMLElement | null, slide: Slide, targets: Target[]): Bo
   return boxes
 }
 
-type Band = { x: number; y: number; rect: Rect | null }
+interface Band { x: number; y: number; rect: Rect | undefined }
 
 function bandRect(b: Band, x: number, y: number): Rect {
   return { left: Math.min(b.x, x), top: Math.min(b.y, y), right: Math.max(b.x, x), bottom: Math.max(b.y, y) }
@@ -71,12 +76,15 @@ function bandRect(b: Band, x: number, y: number): Rect {
 function useHover(root: HTMLElement | null, slide: Slide) {
   const [hover, setHover] = useState<Box[]>([])
   const preview = useCallback(
-    (x: number, y: number, r: Rect | null) => {
+    (x: number, y: number, r?: Rect) => {
       if (!root) {
         return
       }
       const cands = candidates(root, slide)
-      const picked = r === null ? [pickAt(cands, x, y) ?? { slide_id: slide.id, part: 'slide' as const }] : pickInRect(cands, r)
+      let picked: Target[] = [pickAt(cands, x, y) ?? { slide_id: slide.id, part: 'slide' }]
+      if (r !== undefined) {
+        picked = pickInRect(cands, r)
+      }
       setHover(boxesFor(root, slide, picked))
     },
     [root, slide],
@@ -89,60 +97,60 @@ function useHover(root: HTMLElement | null, slide: Slide) {
 
 // Щелчок — элемент под мышью (на пустом месте — весь слайд), протяжка — всё, что задела рамка.
 function usePointerPick(root: HTMLElement | null, slide: Slide, onToggle: (picked: Target[]) => void) {
-  const band = useRef<Band | null>(null)
-  const [rect, setRect] = useState<Rect | null>(null)
+  const band = useRef<Band | undefined>(undefined)
+  const [rect, setRect] = useState<Rect | undefined>()
   const { hover, preview, clear } = useHover(root, slide)
-  const down = useCallback((e: PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) {
+  const down = useCallback((event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) {
       return
     }
-    e.preventDefault()
-    e.currentTarget.setPointerCapture(e.pointerId)
-    band.current = { x: e.clientX, y: e.clientY, rect: null }
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    band.current = { x: event.clientX, y: event.clientY, rect: undefined }
   }, [])
   const move = useCallback(
-    (e: PointerEvent<HTMLDivElement>) => {
+    (event: PointerEvent<HTMLDivElement>) => {
       const b = band.current
-      if (b && (b.rect !== null || Math.hypot(e.clientX - b.x, e.clientY - b.y) > DRAG_PX)) {
-        b.rect = bandRect(b, e.clientX, e.clientY)
+      if (b && (b.rect !== undefined || Math.hypot(event.clientX - b.x, event.clientY - b.y) > DRAG_PX)) {
+        b.rect = bandRect(b, event.clientX, event.clientY)
         setRect(b.rect)
       }
-      preview(e.clientX, e.clientY, b?.rect ?? null)
+      preview(event.clientX, event.clientY, b?.rect)
     },
     [preview],
   )
   const up = useCallback(
-    (e: PointerEvent<HTMLDivElement>) => {
+    (event: PointerEvent<HTMLDivElement>) => {
       const b = band.current
-      band.current = null
-      setRect(null)
+      band.current = undefined
+      setRect(undefined)
       if (!b || !root) {
         return
       }
       const cands = candidates(root, slide)
-      if (b.rect === null) {
-        onToggle([pickAt(cands, e.clientX, e.clientY) ?? { slide_id: slide.id, part: 'slide' }])
+      if (b.rect === undefined) {
+        onToggle([pickAt(cands, event.clientX, event.clientY) ?? { slide_id: slide.id, part: 'slide' }])
       } else {
         onToggle(pickInRect(cands, b.rect))
       }
-      preview(e.clientX, e.clientY, null)
+      preview(event.clientX, event.clientY)
     },
     [root, slide, onToggle, preview],
   )
   const cancel = useCallback(() => {
-    band.current = null
-    setRect(null)
+    band.current = undefined
+    setRect(undefined)
     clear()
   }, [clear])
   return { rect, hover, down, move, up, cancel }
 }
 
-function BoxView({ box, onRemove }: { box: Box; onRemove: (t: Target) => void }) {
+function BoxView({ box, onRemove }: Readonly<{ box: Box; onRemove: (t: Target) => void }>) {
   const remove = useCallback(() => {
     onRemove(box.target)
   }, [onRemove, box.target])
   return (
-    <div className={`tg-box${box.target.part === 'slide' ? ' whole' : ''}`} style={box.style}>
+    <div className={classes('tg-box', box.target.part === 'slide' && 'whole')} style={box.style}>
       {/* Подпись — только у слайда целиком: над пунктом она закрыла бы соседний текст */}
       {box.target.part === 'slide' && <span className="tg-tag">{box.label}</span>}
       <button type="button" className="tg-x" onClick={remove} aria-label={`Снять выделение: ${box.label}`} title={`Снять выделение: ${box.label}`}>
@@ -153,15 +161,22 @@ function BoxView({ box, onRemove }: { box: Box; onRemove: (t: Target) => void })
 }
 
 // Подсветка того, что выделится по щелчку: пунктир и подпись; у выделенного — что щелчок снимет его.
-function HoverView({ box, selected, tag }: { box: Box; selected: boolean; tag: boolean }) {
+function hoverLabel(box: Box, selected: boolean): string {
+  if (selected) {
+    return `Снять: ${box.label}`
+  }
+  return box.label
+}
+
+function HoverView({ box, selected, tag }: Readonly<{ box: Box; selected: boolean; tag: boolean }>) {
   return (
-    <div className={`tg-hover${selected ? ' off' : ''}${box.target.part === 'slide' ? ' whole' : ''}`} style={box.style}>
-      {tag && <span className="tg-hover-tag">{selected ? `Снять: ${box.label}` : box.label}</span>}
+    <div className={classes('tg-hover', selected && 'off', box.target.part === 'slide' && 'whole')} style={box.style}>
+      {tag && <span className="tg-hover-tag">{hoverLabel(box, selected)}</span>}
     </div>
   )
 }
 
-function BandView({ rect, base }: { rect: Rect; base: DOMRect }) {
+function BandView({ rect, base }: Readonly<{ rect: Rect; base: DOMRect }>) {
   const style = useMemo(
     () => ({ left: rect.left - base.left, top: rect.top - base.top, width: rect.right - rect.left, height: rect.bottom - rect.top }),
     [rect, base],
@@ -170,7 +185,7 @@ function BandView({ rect, base }: { rect: Rect; base: DOMRect }) {
 }
 
 /** Под слайдом в режиме выделения: что делать и как выйти. */
-export function PickHint({ onDone }: { onDone: () => void }) {
+export function PickHint({ onDone }: Readonly<{ onDone: () => void }>) {
   return (
     <p className="edit-hint pick-hint">
       Щёлкните по заголовку, пункту или пустому месту слайда либо обведите несколько элементов рамкой — они появятся в чате. Повторный щелчок снимает выделение.{' '}
@@ -181,7 +196,7 @@ export function PickHint({ onDone }: { onDone: () => void }) {
   )
 }
 
-type Props = {
+interface Properties {
   root: HTMLElement | null
   slide: Slide
   targets: Target[]
@@ -190,33 +205,32 @@ type Props = {
   onRemove: (t: Target) => void
 }
 
-export function TargetLayer({ root, slide, targets, picking, onToggle, onRemove }: Props) {
+export function TargetLayer({ root, slide, targets, picking, onToggle, onRemove }: Readonly<Properties>) {
   const boxes = useBoxes(root, slide, targets)
   const { rect, hover, down, move, up, cancel } = usePointerPick(root, slide, onToggle)
-  const selected = useMemo(() => new Set(targets.map((t) => targetKey(t))), [targets])
+  const selected = useMemo(() => new Set(targets.map(t => targetKey(t))), [targets])
   const base = root?.parentElement?.getBoundingClientRect()
-  if (!picking && boxes.length === 0) {
-    return null
-  }
   return (
-    <div className={`target-layer${picking ? ' picking' : ''}`}>
-      {picking && (
-        <div
-          className="tg-catcher"
-          onPointerDown={down}
-          onPointerMove={move}
-          onPointerUp={up}
-          onPointerCancel={cancel}
-          onPointerLeave={cancel}
-        />
-      )}
-      {picking &&
-        hover.map((b) => <HoverView key={b.key} box={b} selected={selected.has(b.key)} tag={rect === null} />)}
-      {boxes.map((b) => (
-        <BoxView key={b.key} box={b} onRemove={onRemove} />
-      ))}
-      {rect && base && <BandView rect={rect} base={base} />}
-    </div>
+    (picking || boxes.length > 0) && (
+      <div className={classes('target-layer', picking && 'picking')}>
+        {picking && (
+          <div
+            className="tg-catcher"
+            onPointerDown={down}
+            onPointerMove={move}
+            onPointerUp={up}
+            onPointerCancel={cancel}
+            onPointerLeave={cancel}
+          />
+        )}
+        {picking &&
+          hover.map(b => <HoverView key={b.key} box={b} selected={selected.has(b.key)} tag={rect === undefined} />)}
+        {boxes.map(b => (
+          <BoxView key={b.key} box={b} onRemove={onRemove} />
+        ))}
+        {rect && base && <BandView rect={rect} base={base} />}
+      </div>
+    )
   )
 }
 export type { Targets } from './useTargets'
