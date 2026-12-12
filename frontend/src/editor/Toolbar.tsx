@@ -76,7 +76,7 @@ function AddMenu({ onAdd, disabled }: { onAdd: (k: SlideKind) => void; disabled:
     <div className="menu-wrap" ref={ref}>
       <button type="button" className="tool primary" aria-haspopup="menu" aria-expanded={open} onClick={toggle} disabled={disabled}>
         <span className="ico plus" aria-hidden="true" />
-        Слайд
+        {'Слайд'}
       </button>
       {open && (
         <div className="menu kinds" role="menu">
@@ -103,7 +103,7 @@ function TransitionSelect({ slide, disabled, onTransition }: Pick<Props, 'slide'
   }, [onTransition])
   return (
     <label className="tool select">
-      Переход
+      {'Переход'}
       <select aria-label="Переход к слайду" value={slide?.transition ?? 'none'} disabled={disabled || slide === null} onChange={change}>
         {TRANSITIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>

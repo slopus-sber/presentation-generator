@@ -176,7 +176,13 @@ export function exportFallback(slide: Slide): string | null {
 /** Единица после числа для сравнения, как pg_core.numbers.unit_key: «98,7 %» → «%», «1,4 млрд» → «млрд». */
 export function unitKey(raw: string): string {
   const m = /^[-−]?(?:\d{1,3}(?:[\u0020\u00A0\u202F]\d{3})+|\d+)(?:[.,]\d+)?/u.exec(raw.trim())
-  const unit = (m ? raw.trim().slice(m[0].length) : '').trim().toLowerCase().replace(/\.+$/u, '')
+  const tail = (m ? raw.trim().slice(m[0].length) : '').trim().toLowerCase()
+  // Точки в конце снимаем циклом: регулярка /\.+$/ перебирает с возвратом на строках из точек
+  let end = tail.length
+  while (tail.endsWith('.', end)) {
+    end -= 1
+  }
+  const unit = tail.slice(0, end)
   const same: [string, string][] = [
     ['процент', '%'],
     ['тыс', 'тыс'],
