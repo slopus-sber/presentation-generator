@@ -1027,6 +1027,24 @@ textarea {
   font-size: 15px;
 }
 
+/* Вид текущего слайда: справка, а не кнопка */
+.kind-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 10px;
+  color: var(--muted);
+  font-size: 15px;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.kind-badge b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
 @media (width <= 1520px) {
   .toolbar {
     column-gap: 8px;
@@ -1418,17 +1436,6 @@ textarea {
 
 .notes-field textarea {
   font-weight: 400;
-}
-
-.ai-strip.toast {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 4px 8px 4px 18px;
-}
-
-.linkbtn.light {
-  color: var(--warm);
 }
 
 .bubble-actions {

@@ -211,38 +211,3 @@ export function blankSlide(kind: SlideKind): Slide {
   const count = spec ? Math.max(spec.min, 2) : 0
   return { id: newId(), kind, title: [], subtitle: [], items: Array.from({ length: count }, () => blankItem()), notes: '' }
 }
-
-/** Пункт как одна строка: «значение — текст». */
-const merged = (i: Item): Item => ({
-  ...i,
-  text: plain(i.value).trim() ? (i.text.length > 0 ? [...i.value, { text: ' — ' }, ...i.text] : i.value) : i.text,
-  value: [],
-})
-
-/** Смена типа слайда с переносом содержимого. */
-export function convertSlide(s: Slide, kind: SlideKind): Slide {
-  if (s.kind === kind) {
-    return s
-  }
-  const spec = KIND_ITEMS[kind]
-  // Виды без пунктов (крупная фраза, раздел, титул, финал) пункты не показывают, но хранят:
-  // обратная смена вида вернёт их, а не пустой слайд.
-  let items: Item[] = s.items
-  if (kind === 'bullets') {
-    items = s.items
-      .map(merged)
-      .filter((i) => plain(i.text).trim())
-      .slice(0, KIND_ITEMS.bullets?.max)
-    if (items.length === 0) {
-      items = blankSlide('bullets').items
-    }
-  } else if (spec) {
-    // Цифру не выдумываем: пустое значение показывает подсказку и не попадает в файл
-    items = s.items.slice(0, spec.max).map((i, k) => (kind === 'focus' && k > 0 ? merged(i) : i))
-    while (items.length < spec.min) {
-      items.push(blankItem())
-    }
-  }
-  const subtitle = kind === 'section' || kind === 'title' || kind === 'closing' ? s.subtitle : []
-  return { ...s, kind, items, subtitle }
-}

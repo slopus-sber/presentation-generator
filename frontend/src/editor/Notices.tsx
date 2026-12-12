@@ -18,15 +18,3 @@ export function Notice({ notice, link, onDismiss }: { notice: string; link: Noti
     </output>
   )
 }
-
-// Подсказка после смены вида слайда с кнопкой отмены.
-export function Toast({ text, onUndo }: { text: string; onUndo: () => void }) {
-  return (
-    <output className="ai-strip toast">
-      {text}
-      <button type="button" className="linkbtn light" onClick={onUndo}>
-        Отменить
-      </button>
-    </output>
-  )
-}

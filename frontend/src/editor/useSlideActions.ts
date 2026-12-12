@@ -1,6 +1,6 @@
-import { useMemo, type RefObject } from 'react'
+import { useMemo } from 'react'
 import type { Op, Slide, SlideKind, Transition } from '../api/types'
-import { blankItem, blankSlide, convertSlide, newId, plain } from '../lib/ops'
+import { blankSlide, newId } from '../lib/ops'
 
 type Commit = (ops: Op[], label: string) => void
 
@@ -10,28 +10,6 @@ type Ctx = {
   index: number
   commit: Commit
   setCurrent: (i: number) => void
-  setToast: (t: string) => void
-  // Глубина стека отмены сейчас и сразу после смены вида (для «Отменить» в тосте).
-  undoDepth: number
-  toastStepRef: RefObject<number>
-}
-
-const focusItem = (id: string) => {
-  window.setTimeout(() => document.querySelector<HTMLElement>(`[data-item="${id}"] .edit`)?.focus(), 50)
-}
-
-// Смена вида слайда: предупреждаем, если часть текста в новый вид не поместилась.
-function changeKind({ slide, commit, setToast, undoDepth, toastStepRef }: Ctx, kind: SlideKind) {
-  if (!slide) {
-    return
-  }
-  const next = convertSlide(slide, kind)
-  const before = slide.items.map((i) => plain(i.value) + plain(i.text)).join('').trim()
-  const after = next.items.map((i) => plain(i.value) + plain(i.text)).join('').trim()
-  const lost = before.length > after.length || (plain(slide.subtitle).trim() !== '' && next.subtitle.length === 0)
-  commit([{ type: 'update_slide', slide: next }], 'смена вида слайда')
-  toastStepRef.current = undoDepth + 1
-  setToast(lost ? 'Вид слайда изменён, часть текста в этот вид не поместилась' : 'Вид слайда изменён')
 }
 
 function moveBy({ slide, slides, index, commit, setCurrent }: Ctx, delta: number) {
@@ -71,9 +49,9 @@ function update({ slide, commit }: Ctx, patch: Partial<Slide>, label: string) {
 
 // Действия над текущим слайдом для панели инструментов, миниатюр и полей.
 export function useSlideActions(ctx: Ctx) {
-  const { slide, slides, index, commit, setCurrent, setToast, undoDepth, toastStepRef } = ctx
+  const { slide, slides, index, commit, setCurrent } = ctx
   return useMemo(() => {
-    const c: Ctx = { slide, slides, index, commit, setCurrent, setToast, undoDepth, toastStepRef }
+    const c: Ctx = { slide, slides, index, commit, setCurrent }
     return {
       onTransition: (transition: Transition) => {
         update(c, { transition }, 'смена перехода')
@@ -95,16 +73,6 @@ export function useSlideActions(ctx: Ctx) {
       onMove: (delta: number) => {
         moveBy(c, delta)
       },
-      onKind: (kind: SlideKind) => {
-        changeKind(c, kind)
-      },
-      onAddItem: () => {
-        if (slide) {
-          const item = blankItem()
-          update(c, { items: [...slide.items, item] }, 'новый пункт')
-          focusItem(item.id)
-        }
-      },
       onThumbMove: (sid: string, to: number) => {
         dragTo(c, sid, to)
       },
@@ -117,5 +85,5 @@ export function useSlideActions(ctx: Ctx) {
         },
       },
     }
-  }, [slide, slides, index, commit, setCurrent, setToast, undoDepth, toastStepRef])
+  }, [slide, slides, index, commit, setCurrent])
 }

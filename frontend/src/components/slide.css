@@ -850,3 +850,109 @@
   transform: translateY(-17px);
   margin-left: 78px;
 }
+
+/*
+ * Кнопки пунктов при правке (ItemTools): «+» на стыке со следующим пунктом, «×» в углу пункта.
+ * Видны при наведении на пункт и когда курсор в нём. Размер — экранный при любом масштабе холста.
+ */
+.editing [data-item] {
+  position: relative;
+}
+
+.editing [data-item]:hover,
+.editing [data-item]:focus-within {
+  z-index: 3;
+}
+
+.editing .skpi .card {
+  overflow: visible;
+}
+
+.item-tools {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.measuring .item-tools {
+  display: none;
+}
+
+.item-tools button {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  font-family: inherit;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.15s, background-color 0.15s, color 0.15s;
+}
+
+.editing [data-item]:hover > .item-tools button,
+.editing [data-item]:focus-within > .item-tools button {
+  visibility: visible;
+  opacity: 1;
+}
+
+.item-tools .item-add {
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid var(--blue);
+  background: var(--white);
+  color: var(--blue);
+  font-size: 19px;
+  box-shadow: 0 1px 4px rgb(19 55 91 / 25%);
+
+  /* по умолчанию пункты идут в ряд: «+» на правом краю, посередине высоты */
+  top: 50%;
+  right: 0;
+  transform: translate(50%, -50%) scale(var(--unscale, 1));
+}
+
+/* пункты друг под другом: «+» на нижнем краю справа, чтобы не закрывать текст */
+.sbullets .item-add,
+.spie .item-add,
+.sprogress .item-add,
+.sfocus .item-add,
+.schart.horizontal .item-add {
+  inset: auto 0 0 auto;
+  transform-origin: 100% 50%;
+  transform: translate(0, 50%) scale(var(--unscale, 1));
+}
+
+.item-tools .item-add:hover,
+.item-tools .item-add:focus-visible {
+  background: var(--blue);
+  color: var(--white);
+}
+
+.item-tools .item-del {
+  top: 0;
+  right: 0;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  background: rgb(19 55 91 / 55%);
+  color: var(--white);
+  font-size: 15px;
+  transform-origin: 100% 0;
+  transform: translate(25%, -25%) scale(var(--unscale, 1));
+}
+
+.item-tools .item-del:hover,
+.item-tools .item-del:focus-visible {
+  background: var(--orange);
+}
+
+@media (hover: none) {
+  .item-tools button {
+    visibility: visible;
+    opacity: 1;
+  }
+}

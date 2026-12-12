@@ -49,6 +49,15 @@ export function itemActions(slide: Slide, edit: EditProps | undefined) {
     edit.onChange({ ...slide, items })
     focusItem(item.id)
   }
+  // Плюсик между пунктами: пустой пункт сразу после i-го, курсор — в него.
+  const insertAfter = (i: number) => {
+    if (!edit || slide.items.length >= (KIND_ITEMS[slide.kind]?.max ?? 1)) {
+      return
+    }
+    const item = blankItem()
+    edit.onChange({ ...slide, items: slide.items.toSpliced(i + 1, 0, item) })
+    focusItem(item.id)
+  }
   const removeItem = (i: number) => {
     if (!edit || slide.items.length <= (KIND_ITEMS[slide.kind]?.min ?? 1)) {
       return
@@ -59,7 +68,7 @@ export function itemActions(slide: Slide, edit: EditProps | undefined) {
       focusItem(prev.id)
     }
   }
-  return { setItem, addItemAfter, removeItem }
+  return { setItem, addItemAfter, insertAfter, removeItem }
 }
 
 export type Actions = ReturnType<typeof itemActions>

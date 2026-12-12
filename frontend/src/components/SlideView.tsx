@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import type { Slide } from '../api/types'
 import { slideStyle } from '../lib/slideTypography'
+import { ItemTools } from './ItemTools'
 import { field, itemActions, plainLen, type EditProps, type KindProps } from './slideParts'
 import { SlideVisual } from './slideVisuals'
 import './slide.css'
@@ -35,6 +36,8 @@ function titleSizeClass(slide: Slide): string {
  * как «Сжать текст при переполнении» в PowerPoint (генератор включает его для заголовка и текста).
  */
 function fitText(canvas: HTMLElement | null) {
+  // Кнопки пунктов выступают за края пункта: на время замера прячем, чтобы не ужимать текст из-за них
+  canvas?.classList.add('measuring')
   for (const box of Array.from(canvas?.querySelectorAll<HTMLElement>('[data-fit]') ?? [])) {
     let k = 1
     box.style.setProperty('--fit', '1')
@@ -43,6 +46,7 @@ function fitText(canvas: HTMLElement | null) {
       box.style.setProperty('--fit', k.toFixed(2))
     }
   }
+  canvas?.classList.remove('measuring')
 }
 
 function useCanvas() {
@@ -51,7 +55,10 @@ function useCanvas() {
   useLayoutEffect(() => {
     const update = () => {
       if (frame.current && canvas.current) {
-        canvas.current.style.transform = `scale(${frame.current.clientWidth / CANVAS_WIDTH})`
+        const scale = frame.current.clientWidth / CANVAS_WIDTH
+        canvas.current.style.transform = `scale(${scale})`
+        // Кнопки правки на холсте держат экранный размер при любом масштабе слайда
+        canvas.current.style.setProperty('--unscale', String(scale > 0 ? 1 / scale : 1))
       }
     }
     update()
@@ -89,6 +96,7 @@ function Bullets({ slide, editing, actions }: KindProps) {
               onEnter: (segs) => { actions.addItemAfter(i, segs) },
               onBackspaceEmpty: () => { actions.removeItem(i) },
             })}
+            {editing && <ItemTools slide={slide} i={i} actions={actions} />}
           </li>
         ))}
       </ul>
@@ -112,6 +120,7 @@ function Kpi({ slide, editing, actions }: KindProps) {
               }
             },
           })}
+          {editing && <ItemTools slide={slide} i={i} actions={actions} />}
         </div>
       ))}
     </div>

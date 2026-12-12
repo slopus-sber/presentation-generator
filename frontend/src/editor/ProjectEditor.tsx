@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ChatPanel } from './ChatPanel'
 import { EditorTop } from './EditorTop'
 import { NoDeck } from './GenerationProgress'
 import { LiveGeneration } from './LiveGeneration'
-import { Notice, Toast } from './Notices'
-import { useAiFlash, useChatOpen, useLeaveWarning, useLiveGeneration, useToast, useUndoKeys, useYandexDisk } from './pageHooks'
+import { Notice } from './Notices'
+import { useAiFlash, useChatOpen, useLeaveWarning, useLiveGeneration, useUndoKeys, useYandexDisk } from './pageHooks'
 import type { useEditor } from './useEditor'
 import { useSlideActions } from './useSlideActions'
 import { EditorToolbar, Workspace } from './Workspace'
@@ -37,29 +37,17 @@ function useWorkspace(editor: Editor) {
   const [current, setCurrent] = useState(0)
   const index = Math.min(current, Math.max(0, slides.length - 1))
   const slide = slides[index] ?? null
-  const [toast, setToast] = useToast()
-  // Глубина стека отмены сразу после смены вида: «Отменить» в тосте отменяет только её.
-  const toastStepRef = useRef(0)
-  const undoDepth = state.undo.length
-  const actions = useSlideActions({ slide, slides, index, commit, setCurrent, setToast, undoDepth, toastStepRef })
+  const actions = useSlideActions({ slide, slides, index, commit, setCurrent })
   const readOnly = state.project?.role === 'viewer' || state.revoked
   useUndoKeys(undo, redo, readOnly)
   useLeaveWarning(state.pending.length > 0 && !state.revoked)
-  const topLabel = state.undo.at(-1)?.label
-  const undoToast = useCallback(() => {
-    // Отменяем только смену вида, если после неё не было других правок.
-    if (undoDepth === toastStepRef.current && topLabel === 'смена вида слайда') {
-      undo()
-    }
-    setToast(null)
-  }, [undo, setToast, undoDepth, topLabel])
-  return { slides, slide, index, setCurrent, actions, readOnly, toast, undoToast }
+  return { slides, slide, index, setCurrent, actions, readOnly }
 }
 
 export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
   const { state, commit, undo, redo, exportDeck, exportToDisk, notify, setSharing, dismissNotice } = editor
   const { deck, project, run } = state
-  const { slides, slide, index, setCurrent, actions, readOnly, toast, undoToast } = useWorkspace(editor)
+  const { slides, slide, index, setCurrent, actions, readOnly } = useWorkspace(editor)
   const { chatOpen, toggleChat, openChat, closeChat, sendText } = useChat(editor, index)
   const { flash, showAi } = useAiFlash(state.aiChange, slides, setCurrent)
   const { disk, disconnect } = useYandexDisk(id, exportToDisk, notify)
@@ -101,7 +89,6 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
         {chatOpen && <ChatPanel messages={state.messages} run={run} hasDeck={deck !== null} canUndoAi={state.undo.at(-1)?.label === 'правка ассистента'} onUndoAi={undo} onShowAi={showAi} readOnly={readOnly} onSend={sendText} onClose={closeChat} />}
       </div>
       {run && showDeck && <output className="ai-strip">Ассистент вносит правки… можно продолжать работать, изменения появятся автоматически</output>}
-      {toast !== null && !run && <Toast text={toast} onUndo={undoToast} />}
     </div>
   )
 }

@@ -27,9 +27,7 @@ export function EditorToolbar({ state, slide, index, count, actions, undo, redo 
       onDuplicate={actions.onDuplicate}
       onDelete={actions.onDelete}
       onMove={actions.onMove}
-      onKind={actions.onKind}
       onTransition={actions.onTransition}
-      onAddItem={actions.onAddItem}
     />
   )
 }
@@ -60,7 +58,7 @@ export function Workspace({ slides, slide, index, readOnly, edited, flash, actio
         )}
         {fallback !== null && <p className="edit-hint warn">{fallback}</p>}
         {readOnly && <p className="edit-hint">У вас доступ только на просмотр. Скачать презентацию можно кнопкой «Скачать» сверху.</p>}
-        {!readOnly && !edited && <p className="edit-hint">Нажмите на текст, чтобы изменить его. Enter в пункте — новый пункт.</p>}
+        {!readOnly && !edited && <p className="edit-hint">Нажмите на текст, чтобы изменить его. Наведите на пункт: «+» добавит новый рядом, «×» удалит.</p>}
         {slide && <NotesField key={slide.id} notes={slide.notes} readOnly={readOnly} onCommit={actions.onNotes} />}
       </main>
     </>

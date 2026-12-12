@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState, type ChangeEvent } from 'react'
 import type { Slide, SlideKind, Transition } from '../api/types'
-import { KIND_ITEMS, KIND_LABEL } from '../lib/ops'
+import { KIND_LABEL } from '../lib/ops'
 import { useDismiss } from '../lib/useDismiss'
 
 const TEXT_KINDS: SlideKind[] = ['bullets', 'columns', 'statement', 'section']
@@ -10,13 +10,6 @@ const KIND_GROUPS: [string, SlideKind[]][] = [
   ['Текст', TEXT_KINDS],
   ['Схемы и диаграммы', VISUAL_KINDS],
 ]
-// Вид слайда в выпадающем списке: текстовые, титул и финал — отдельно от схем
-const KIND_OPTIONS: [string, SlideKind[]][] = [
-  ['Текст', [...TEXT_KINDS, 'title', 'closing']],
-  ['Схемы и диаграммы', VISUAL_KINDS],
-]
-// Порядок пунктов списка целиком: по нему selectedIndex переводится в вид слайда
-const CONVERTIBLE: SlideKind[] = KIND_OPTIONS.flatMap(([, kinds]) => kinds)
 const TRANSITIONS: [Transition, string][] = [
   ['none', 'Без эффекта'],
   ['fade', 'Плавно'],
@@ -35,9 +28,7 @@ type Props = {
   onDuplicate: () => void
   onDelete: () => void
   onMove: (delta: number) => void
-  onKind: (kind: SlideKind) => void
   onTransition: (transition: Transition) => void
-  onAddItem: () => void
   onUndo: () => void
   onRedo: () => void
   disabled: boolean
@@ -111,31 +102,17 @@ function TransitionSelect({ slide, disabled, onTransition }: Pick<Props, 'slide'
   )
 }
 
-function KindSelect({ slide, disabled, onKind }: Pick<Props, 'slide' | 'disabled' | 'onKind'>) {
-  const change = useCallback(
-    (event: ChangeEvent<HTMLSelectElement>) => {
-      const kind = CONVERTIBLE[event.target.selectedIndex]
-      if (kind !== undefined) {
-        onKind(kind)
-      }
-    },
-    [onKind],
-  )
+// Вид текущего слайда — только для справки: сменить его нельзя, другой вид — это новый слайд.
+function KindBadge({ slide }: { slide: Slide | null }) {
+  if (slide === null) {
+    return null
+  }
   return (
-    <label className="tool select">
-      <span className="tlabel">Вид слайда</span>
-      <select value={slide?.kind ?? 'bullets'} onChange={change} disabled={disabled || slide === null} aria-label="Тип слайда">
-        {KIND_OPTIONS.map(([group, kinds]) => (
-          <optgroup key={group} label={group}>
-            {kinds.map((k) => (
-              <option key={k} value={k}>
-                {KIND_LABEL[k]}
-              </option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
-    </label>
+    <span className="kind-badge" title="Вид слайда не меняется. Нужен другой вид — добавьте новый слайд кнопкой «Слайд».">
+      <span className={`kind-ico k-${slide.kind}`} aria-hidden="true" />
+      <span className="tlabel">Вид слайда:</span>
+      <b>{KIND_LABEL[slide.kind]}</b>
+    </span>
   )
 }
 
@@ -173,11 +150,7 @@ function SlideActions(p: Pick<Props, 'slide' | 'index' | 'count' | 'disabled' | 
 // Панель инструментов редактора: действия над текущим слайдом, отмена и повтор.
 export function Toolbar(p: Props) {
   const s = p.slide
-  const spec = s === null ? undefined : KIND_ITEMS[s.kind]
-  const canItems = spec !== undefined && spec.max > spec.min
-  const itemsFull = spec !== undefined && s !== null && s.items.length >= spec.max
   const undoTitle = p.undoLabel === undefined || p.undoLabel === '' ? 'Отменить (Ctrl+Z)' : `Отменить: ${p.undoLabel} (Ctrl+Z)`
-  const itemLabel = spec?.add ?? 'Добавить пункт'
   return (
     <div className="toolbar" role="toolbar" aria-label="Панель инструментов">
       <div className="tgroup">
@@ -192,14 +165,8 @@ export function Toolbar(p: Props) {
       </div>
       <SlideActions {...p} />
       <div className="tgroup">
-        <KindSelect slide={s} disabled={p.disabled} onKind={p.onKind} />
+        <KindBadge slide={s} />
         <TransitionSelect slide={s} disabled={p.disabled} onTransition={p.onTransition} />
-      </div>
-      <div className="tgroup">
-        <button type="button" className="tool" onClick={p.onAddItem} disabled={p.disabled || !canItems || itemsFull} title={itemsFull ? 'На слайде уже максимум пунктов' : itemLabel}>
-          <span className="ico list" aria-hidden="true" />
-          <span className="tlabel">{itemLabel}</span>
-        </button>
       </div>
     </div>
   )

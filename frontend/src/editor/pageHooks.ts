@@ -33,20 +33,6 @@ export function useChatOpen() {
   return [chatOpen, choose] as const
 }
 
-// Подсказка внизу экрана исчезает сама через 6 секунд.
-export function useToast() {
-  const [toast, setToast] = useState<string | null>(null)
-  useEffect(() => {
-    const t = toast === null ? undefined : window.setTimeout(() => {
-      setToast(null)
-    }, 6000)
-    return () => {
-      window.clearTimeout(t)
-    }
-  }, [toast])
-  return [toast, setToast] as const
-}
-
 // Несохранённые правки: браузер спросит перед закрытием вкладки.
 export function useLeaveWarning(unsaved: boolean) {
   useEffect(() => {
