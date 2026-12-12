@@ -72,6 +72,38 @@ function textsOf(slide: Slide | undefined): Map<string, string> {
   return texts
 }
 
+const itemText = (it: Item) => JSON.stringify([plain(it.value), plain(it.text), ...cellsOf(it).map(c => plain(c))])
+
+/**
+ * Какой прежний пункт стоит за каждым пунктом после правки: тот же id, иначе пункт с тем же
+ * текстом, иначе свободный прежний на том же месте. Сервер может прислать слайд с новыми id
+ * пунктов — без сверки по тексту нетронутый слайд выглядел бы изменённым целиком.
+ */
+export function matchItems(before: Item[], after: Item[]): Map<string, string> {
+  const free = new Map(before.map(it => [it.id, itemText(it)]))
+  const out = new Map<string, string>()
+  const take = (next: Item, id: string) => {
+    out.set(next.id, id)
+    free.delete(id)
+  }
+  for (const it of after.filter(x => free.has(x.id))) {
+    take(it, it.id)
+  }
+  for (const it of after.filter(x => !out.has(x.id))) {
+    const same = [...free].find(([, text]) => text === itemText(it))
+    if (same) {
+      take(it, same[0])
+    }
+  }
+  after.forEach((it, i) => {
+    const id = before[i]?.id
+    if (!out.has(it.id) && id !== undefined && free.has(id)) {
+      take(it, id)
+    }
+  })
+  return out
+}
+
 /** Что показать по шагам: изменённые и новые слайды в порядке документа. */
 export function planEdit(before: Deck, after: Deck): EditStep[] {
   const old = new Map(before.slides.map(s => [s.id, s]))
@@ -79,12 +111,13 @@ export function planEdit(before: Deck, after: Deck): EditStep[] {
   for (const next of after.slides) {
     const previous = previousOf(old, next)
     const was = textsOf(previous)
+    const match = matchItems(previous?.items ?? [], next.items)
+    const oldPath = (p: Path): Path => ({ item: p.item === undefined ? undefined : (match.get(p.item) ?? `new:${p.item}`), part: p.part })
     const fields = slideFields(next)
-      .map(f => ({ path: f.path, old: was.get(pathKey(f.path)) ?? '', next: f.segs }))
+      .map(f => ({ path: f.path, old: was.get(pathKey(oldPath(f.path))) ?? '', next: f.segs }))
       .filter(f => f.old !== plain(f.next))
     if (fields.length > 0) {
-      const known = new Set(previous?.items.map(it => it.id) ?? [])
-      const added = new Set(next.items.filter(it => !known.has(it.id)).map(it => it.id))
+      const added = new Set(next.items.filter(it => !match.has(it.id)).map(it => it.id))
       steps.push({ next, fields, added, slideId: next.id, cost: LEAD + fields.reduce((n, f) => n + fieldCost(f), 0) })
     }
   }

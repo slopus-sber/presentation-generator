@@ -873,7 +873,35 @@ def _slide_from(
     if raw.get("id") in keep_ids:
         slide.id = raw["id"]
         keep_ids.discard(raw["id"])
+        if prev is not None:
+            keep_item_ids(items, prev.items)
     return slide
+
+
+def keep_item_ids(items: list[Item], prev: list[Item]) -> None:
+    """Пункты прежнего слайда сохраняют свои id: модель присылает их без id.
+
+    Сначала пункт с тем же текстом, затем оставшийся прежний на том же месте.
+    Иначе после любой правки все пункты выглядят новыми: редактор показывает
+    правку на нетронутых слайдах, а выделенные пункты теряются.
+    """
+
+    def text(i: Item) -> tuple[str, ...]:
+        return tuple(_joined(p) for p in i.parts())
+
+    free = {p.id: text(p) for p in prev}
+    rest: list[int] = []
+    for place, item in enumerate(items):
+        same = next((k for k, v in free.items() if v == text(item)), None)
+        if same is None:
+            rest.append(place)
+            continue
+        item.id = same
+        del free[same]
+    for place in rest:
+        if place < len(prev) and prev[place].id in free:
+            items[place].id = prev[place].id
+            del free[prev[place].id]
 
 
 def _slides_from(
