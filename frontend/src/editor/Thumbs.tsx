@@ -6,7 +6,7 @@ type Props = {
   slides: Slide[]
   current: number
   onSelect: (i: number) => void
-  onMove?: (id: string, to: number) => void // нет — перетаскивание выключено (только просмотр)
+  onMove?: ((id: string, to: number) => void) | undefined // нет — перетаскивание выключено (только просмотр)
   flash: string | null // миниатюра, изменённая ассистентом
 }
 

@@ -10,7 +10,7 @@ type EditProps = {
   onChange: (s: Slide) => void
 }
 
-export function SlideView({ slide, n, edit }: { slide: Slide; n: number; edit?: EditProps }) {
+export function SlideView({ slide, n, edit }: { slide: Slide; n?: number; edit?: EditProps | undefined }) {
   const dark = slide.kind === 'statement'
   const full = slide.kind === 'title' || slide.kind === 'closing' || slide.kind === 'section'
   const logo = dark ? '/brand/logo-white.svg' : full ? '/brand/logo-color.svg' : '/brand/sign.png'
@@ -77,7 +77,7 @@ export function SlideView({ slide, n, edit }: { slide: Slide; n: number; edit?: 
           </div>
         )}
       </div>
-      {n > 1 && <span className="snum">{n}</span>}
+      {n !== undefined && n > 1 && <span className="snum">{n}</span>}
     </div>
   )
 }

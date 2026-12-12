@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import type { Slide, SlideKind } from '../api/types'
+import type { Slide, SlideKind, Transition } from '../api/types'
 import { AccountNav, Brand } from '../components/Header'
 import { SlideView } from '../components/SlideView'
 import { ChatPanel } from '../editor/ChatPanel'
 import { Presence } from '../editor/Presence'
 import { ShareDialog } from '../editor/ShareDialog'
+import { Slideshow } from '../editor/Slideshow'
 import { Thumbs } from '../editor/Thumbs'
 import { Toolbar } from '../editor/Toolbar'
 import { useEditor } from '../editor/useEditor'
@@ -76,7 +77,7 @@ export function ProjectPage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
-      if (readOnly || t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'INPUT') return
+      if (readOnly || t.closest('dialog') || t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'INPUT') return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault()
         if (e.shiftKey) redo()
@@ -95,6 +96,11 @@ export function ProjectPage() {
   }, [state.socket, state.pending.length, readOnly])
 
   const actions = {
+    onTransition: (transition: Transition) => {
+      if (slide) {
+        commit([{ type: 'update_slide', slide: { ...slide, transition } }], 'смена перехода')
+      }
+    },
     onAdd: (kind: SlideKind) => {
       const s = blankSlide(kind)
       commit([{ type: 'insert_slide', index: index + 1, slide: s }], 'новый слайд')
@@ -173,9 +179,7 @@ export function ProjectPage() {
         </div>
         <div className="top-actions">
           <Presence users={state.presence} me={state.me?.principal ?? null} />
-          <Link to="/projects" className="navlink">
-            Мои презентации
-          </Link>
+          {slide && !state.revoked && <Slideshow slides={slides} index={index} onSelect={setCurrent} />}
           {project && role === 'owner' && (
             <button type="button" className={`btn ghost small${project.access !== 'private' ? ' on' : ''}`} onClick={() => setShareOpen(true)} aria-haspopup="dialog">
               <span className="ico i-share" aria-hidden="true" /> Поделиться
@@ -190,7 +194,7 @@ export function ProjectPage() {
         </div>
       </header>
 
-      {shareOpen && project?.role === 'owner' && <ShareDialog projectId={id} sharing={{ role: project.role, access: project.access ?? 'private', share_token: project.share_token }} onChange={setSharing} onClose={() => setShareOpen(false)} />}
+      {shareOpen && project?.role === 'owner' && <ShareDialog projectId={id} sharing={{ role: project.role, access: project.access ?? 'private', share_token: project.share_token ?? null }} onChange={setSharing} onClose={() => setShareOpen(false)} />}
 
       {state.revoked && (
         <div className="notice" role="alert">

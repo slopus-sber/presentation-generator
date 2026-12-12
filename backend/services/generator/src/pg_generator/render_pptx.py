@@ -14,6 +14,7 @@ from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.shapes import PP_PLACEHOLDER
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Cm, Pt
 
 # Индексы макетов в шаблоне «Шаблон презентации (стандарт).pptx» (см. .claude/docs/template.md)
@@ -126,6 +127,14 @@ def _kpi_cards(slide, s: Slide) -> None:
 
 def _add(prs, s: Slide, number: bool) -> None:
     slide = prs.slides.add_slide(prs.slide_layouts[LAYOUT[s.kind]])
+    if s.transition != "none":
+        transition = OxmlElement("p:transition")
+        transition.set("spd", "fast")
+        effect = OxmlElement(f"p:{s.transition}")
+        if s.transition in ("cover", "wipe"):
+            effect.set("dir", "d" if s.transition == "wipe" else "l")
+        transition.append(effect)
+        slide.element.insert_element_before(transition, "p:timing", "p:extLst")
     _fill_title(slide, _text(s.title))
     if s.kind in ("title", "closing", "section"):
         _fill_body(slide, 1, [_text(s.subtitle)] if _text(s.subtitle) else [])
