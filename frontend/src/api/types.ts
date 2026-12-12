@@ -10,6 +10,7 @@ export type SlideKind =
   | 'statement'
   | 'closing'
   | 'chart'
+  | 'pie'
   | 'progress'
   | 'compare'
   | 'timeline'

@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 # Версия контракта сообщений очереди. Меняется при несовместимых правках моделей ниже.
-CONTRACT_VERSION = 3
+CONTRACT_VERSION = 4
 
 SlideKind = Literal[
     "title",
@@ -21,6 +21,9 @@ SlideKind = Literal[
     # PowerPoint (что лежит в items[].value и text — см. slide-kinds.md).
     # Столбчатая диаграмма: value — число, text — подпись категории.
     "chart",
+    # Круговая диаграмма: части одного целого, value — доля или часть,
+    # text — подпись части.
+    "pie",
     # Доли полосами прогресса: value — процент, text — что измерено.
     "progress",
     # Было → стало: ровно два пункта, крупные цифры и стрелка между ними.

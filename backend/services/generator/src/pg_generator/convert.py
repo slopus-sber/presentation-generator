@@ -21,6 +21,10 @@ TIMEOUT_S = 180
 log = logging.getLogger(__name__)
 
 _MAC_SOFFICE = "/Applications/LibreOffice.app/Contents/MacOS/soffice"
+# Язык документа для LibreOffice: от него зависит десятичный разделитель
+# в подписях диаграмм. В английской локали (по умолчанию в контейнере)
+# «71,4» из встроенной таблицы выходит в PDF как «71.4».
+_LOCALE = {"LC_ALL": "ru_RU.UTF-8", "LANG": "ru_RU.UTF-8"}
 
 
 class ConvertError(ValueError):
@@ -68,7 +72,7 @@ async def pptx_to_pdf(data: bytes) -> bytes:
             str(src),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            env={**os.environ, "HOME": tmp},
+            env={**os.environ, "HOME": tmp, **_LOCALE},
         )
         try:
             async with asyncio.timeout(TIMEOUT_S):

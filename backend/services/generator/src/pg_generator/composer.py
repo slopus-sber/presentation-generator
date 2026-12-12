@@ -38,17 +38,20 @@ class KindSpec:
 
 
 # Брендбук: не больше 5 пунктов на слайде.
+# Подписи короткие: слайд сопровождает речь докладчика, а не пересказывает её,
+# подробности уходят в заметки.
 SPECS: dict[str, KindSpec] = {
-    "bullets": KindSpec(1, 5, "none", 150),
-    "kpi": KindSpec(2, 4, "number", 90),
-    "chart": KindSpec(2, 8, "number", 45),
-    "progress": KindSpec(2, 5, "number", 100),
-    "compare": KindSpec(2, 2, "number", 80),
-    "timeline": KindSpec(3, 5, "required", 90),
-    "process": KindSpec(3, 4, "label", 100),
-    "cards": KindSpec(3, 5, "label", 120),
-    "focus": KindSpec(2, 5, "focus", 130),
-    "columns": KindSpec(2, 3, "label", 280),
+    "bullets": KindSpec(1, 5, "none", 90),
+    "kpi": KindSpec(2, 4, "number", 60),
+    "chart": KindSpec(2, 8, "number", 40),
+    "pie": KindSpec(2, 6, "number", 40),
+    "progress": KindSpec(2, 5, "number", 70),
+    "compare": KindSpec(2, 2, "number", 50),
+    "timeline": KindSpec(3, 5, "required", 60),
+    "process": KindSpec(3, 4, "label", 70),
+    "cards": KindSpec(3, 5, "label", 80),
+    "focus": KindSpec(2, 5, "focus", 80),
+    "columns": KindSpec(2, 3, "label", 180),
     "section": KindSpec(0, 0, "none"),
     "statement": KindSpec(0, 0, "none"),
 }
@@ -512,7 +515,7 @@ def _number_ok(kind: str, item: Item, where: str, ch: Checker) -> bool:
         ch.errors.append(f"{where}: в value нужна ровно одна ссылка вида {{F-n}}")
         return False
     if (
-        kind in {"chart", "progress"}
+        kind in {"chart", "pie", "progress"}
         and parse_value(_joined(item.value).strip()) is None
     ):
         ch.errors.append(f"{where}: для диаграммы нужно число, а не дата")
@@ -598,7 +601,8 @@ def _items(
         kind == "focus" and not _joined(items[0].value).strip()
     ):
         return "bullets", [_merge(i) for i in items][: SPECS["bullets"].max_items]
-    if kind == "chart" and len({unit_key(_joined(i.value)) for i in items}) > 1:
+    units = {unit_key(_joined(i.value)) for i in items}
+    if kind in {"chart", "pie"} and len(units) > 1:
         # «1,4 млрд» и «900 млн» на одной оси дали бы столбцы 1,4 и 900.
         ch.errors.append(
             f"{where}: в диаграмме разные единицы измерения — "
@@ -612,7 +616,32 @@ def _items(
             "не будет видно; оставь сопоставимые величины или выбери другой вид"
         )
         return "bullets", [_merge(i) for i in items][: SPECS["bullets"].max_items]
+    if kind == "pie" and (problem := _pie_problem(items)):
+        ch.errors.append(f"{where}: {problem}")
+        return "bullets", [_merge(i) for i in items][: SPECS["bullets"].max_items]
     return kind, items
+
+
+# Сумма долей круговой диаграммы в процентах: источник округляет доли,
+# поэтому 99 % или 101 % — нормально, а 60 % значит, что частей не хватает.
+_PIE_PERCENT_MIN = 95
+_PIE_PERCENT_MAX = 105
+
+
+def _pie_problem(items: list[Item]) -> str:
+    """Почему пункты не складываются в круг; пусто — складываются."""
+    values = [parse_value(_joined(i.value).strip()) or 0.0 for i in items]
+    if any(v <= 0 for v in values):
+        return "в круговой диаграмме нужны положительные части целого"
+    if unit_key(_joined(items[0].value)) != "%":
+        return ""
+    total = sum(values)
+    if not _PIE_PERCENT_MIN <= total <= _PIE_PERCENT_MAX:
+        return (
+            f"доли круговой диаграммы в сумме дают {total:g} %, а не 100 % — "
+            "возьми все части одного целого или выбери другой вид"
+        )
+    return ""
 
 
 # Во сколько раз самый высокий столбец диаграммы может превышать самый низкий.
