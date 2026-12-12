@@ -13,6 +13,7 @@ from pg_core.factcheck import (
     CheckReport,
     build_index,
     check_deck,
+    sentence_start,
 )
 from pg_core.models import Deck, Fact, Item, Segment, Slide, SourceRef
 from pg_core.source_index import SourceIndex
@@ -352,6 +353,9 @@ def test_6_3_joint_example() -> None:
         ("Пришли двести сорок педагогов.", "240", [True]),
         ("Пришли двести сорок педагогов.", "204", [False]),
         ("Выделено две тысячи мест.", "2000", [True]),
+        # Число словами в самом конце текста, без точки
+        ("Площадок стало двенадцать", "12", [True]),
+        ("Мест выделено три тысячи двести", "3200", [True]),
         ("В 2024\u20132025 учебном году.", "2024/25", [True]),
         ("В 2024/2025 учебном году.", "2024\u20132025", [True]),
         ("В 2024 году.", "2024/25", [False]),
@@ -362,6 +366,35 @@ def test_6_3_joint_example() -> None:
 def test_number_formats(source: str, slide: str, expected: list[bool]) -> None:
     report = _check([source], [slide])
     assert [e.ok for e in report.entries if e.kind == "number"] == expected
+
+
+def test_sentence_start_public_helper() -> None:
+    assert sentence_start("Итоги. Иванова", 7)
+    assert sentence_start("Иванова", 0)
+    assert not sentence_start("выступила Иванова", 10)
+    assert not sentence_start("А. Б. Иванова", 6)
+
+
+def test_table_cells_are_checked() -> None:
+    deck = Deck(
+        title="Т",
+        slides=[
+            Slide(
+                kind="table",
+                title=[Segment(text="Таблица")],
+                items=[
+                    Item(
+                        text=[Segment(text="Показатель")],
+                        cells=[[Segment(text="2024")]],
+                    ),
+                    Item(text=[Segment(text="Школ")], cells=[[Segment(text="125")]]),
+                ],
+            )
+        ],
+    )
+    report = check_deck(deck, build_index(["В 2024 году работали 125 школ."]))
+    cells = [(e.text, e.ok, e.part, e.cell) for e in report.entries]
+    assert ("125", True, "cell", 0) in cells
 
 
 def test_every_digit_on_slide_is_checked() -> None:

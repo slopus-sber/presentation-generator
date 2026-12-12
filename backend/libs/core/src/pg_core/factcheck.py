@@ -133,6 +133,7 @@ TOPIC_NOTE = "Презентация составлена по теме, без 
 
 
 def _forms() -> dict[str, int]:
+    """Все словоформы чисел от одного до тысячи со значениями."""
     table: dict[int, str] = {
         1: "один одного одному одним одном одна одной одну одно",
         2: "два две двух двум двумя",
@@ -196,11 +197,18 @@ _THOUSAND = frozenset(
 _THOUSAND_VALUE = 1000
 
 
-@dataclass
+@dataclass(slots=True)
 class _WordNumber:
+    """Число, записанное словами, и его место в тексте."""
+
     value: int
     start: int
     end: int
+
+
+def _joined(text: str, end: int, start: int) -> bool:
+    """Слово идёт сразу за предыдущим словом-числом, через одни пробелы."""
+    return end >= 0 and not text[end:start].strip()
 
 
 def _word_numbers(text: str) -> Iterator[_WordNumber]:
@@ -208,8 +216,7 @@ def _word_numbers(text: str) -> Iterator[_WordNumber]:
     total, group, last, start, end = 0, 0, 0, -1, -1
     for m in _WORD_RE.finditer(text):
         word = m.group().lower()
-        gap = text[end : m.start()] if end >= 0 else ""
-        joined = end >= 0 and gap.strip() == ""
+        joined = _joined(text, end, m.start())
         value = _NUMBER_WORDS.get(word)
         if word in _THOUSAND and joined:
             total += (group or 1) * _THOUSAND_VALUE
@@ -256,15 +263,17 @@ def _quote(text: str, start: int, end: int) -> str:
     a, b = max(left, start - _QUOTE_SIDE), min(right, end + _QUOTE_SIDE)
     head = "…" if a > left else ""
     tail = "…" if b < right else ""
-    return head + " ".join(text[a:b].split()) + tail
+    middle = " ".join(text[a:b].split())
+    return f"{head}{middle}{tail}"
 
 
 def _year(raw: str) -> int:
+    """Год из даты: «24» → 2024."""
     y = int(raw)
     return y + _CENTURY if y < _TWO_DIGIT_YEAR else y
 
 
-@dataclass
+@dataclass(slots=True)
 class _Found:
     """Значение, найденное в тексте: место и разобранный смысл."""
 
@@ -281,6 +290,7 @@ class _Found:
 
 
 def _find_dates(text: str) -> list[_Found]:
+    """Даты словами («12 мая 2024») и через точку («12.05.2024»)."""
     found: list[_Found] = []
     for m in _DATE_TEXT_RE.finditer(text):
         month = _MONTHS_GEN[m.group("m").lower()]
@@ -298,6 +308,7 @@ def _find_dates(text: str) -> list[_Found]:
 
 
 def _overlaps(start: int, end: int, taken: Sequence[_Found]) -> bool:
+    """Отрезок пересекается с уже найденным значением."""
     return any(start < f.end and f.start < end for f in taken)
 
 
@@ -403,6 +414,7 @@ def _index_words(text: str, words: dict[str, set[str]]) -> None:
 
 
 def _index_block(index: SourceIndex, text: str, words: dict[str, set[str]]) -> None:
+    """Добавляет в индекс значения и слова одного абзаца доклада."""
     values = _find_values(text)
     _index_values(index, text, values)
     _index_word_numbers(index, text)
@@ -449,6 +461,7 @@ def _sentence_start(text: str, pos: int) -> bool:
 
 
 def _month_of(word: str) -> int:
+    """Номер месяца по слову («мая» → 5); 0 — не месяц."""
     low = word.lower()
     for i, stem in enumerate(_MONTH_STEMS, 1):
         if low.startswith(stem) and (stem != "ма" or len(low) == len("май")):
@@ -512,10 +525,12 @@ class CheckReport(BaseModel):
 
 
 def _plain(segs: list[Segment]) -> str:
+    """Текст поля без разметки фактов."""
     return "".join(s.text for s in segs)
 
 
 def _stems(text: str) -> set[str]:
+    """Основы слов текста для сравнения контекста."""
     return {w[:_STEM_LEN] for w in _STEM_WORD.findall(norm_word(text))}
 
 
@@ -531,17 +546,21 @@ def _distance(a: str, b: str) -> int:
 
 
 def _has(sorted_words: list[str], word: str) -> bool:
+    """Слово есть в отсортированном списке."""
     i = bisect_left(sorted_words, word)
     return i < len(sorted_words) and sorted_words[i] == word
 
 
 def _has_prefix(sorted_words: list[str], prefix: str) -> bool:
+    """В отсортированном списке есть слово с таким началом."""
     i = bisect_left(sorted_words, prefix)
     return i < len(sorted_words) and sorted_words[i].startswith(prefix)
 
 
-@dataclass
+@dataclass(slots=True)
 class _Field:
+    """Поле слайда для сверки: где оно и его текст."""
+
     slide: Slide
     n: int
     part: CheckPart
@@ -550,17 +569,26 @@ class _Field:
     cell: int | None = None
 
 
-def _fields(slide: Slide, n: int) -> Iterator[_Field]:
-    yield _Field(slide, n, "title", _plain(slide.title))
-    yield _Field(slide, n, "subtitle", _plain(slide.subtitle))
+def _fields(slide: Slide, n: int) -> list[_Field]:
+    """Все поля слайда по порядку: заголовок, подзаголовок, пункты и ячейки."""
+    fields = [
+        _Field(slide, n, "title", _plain(slide.title)),
+        _Field(slide, n, "subtitle", _plain(slide.subtitle)),
+    ]
     for item in slide.items:
-        yield _Field(slide, n, "value", _plain(item.value), item.id)
-        yield _Field(slide, n, "text", _plain(item.text), item.id)
-        for k, cell in enumerate(item.cells):
-            yield _Field(slide, n, "cell", _plain(cell), item.id, k)
+        fields += [
+            _Field(slide, n, "value", _plain(item.value), item.id),
+            _Field(slide, n, "text", _plain(item.text), item.id),
+        ]
+        fields += [
+            _Field(slide, n, "cell", _plain(cell), item.id, k)
+            for k, cell in enumerate(item.cells)
+        ]
+    return fields
 
 
 def _digits(raw: str) -> str:
+    """Только цифры записи."""
     return re.sub(r"\D", "", raw)
 
 
@@ -581,22 +609,28 @@ class Verifier:
         self.index = index
 
     def _number_ok(self, f: _Found) -> SourceNumber | None:
+        """Число доклада, которое подтверждает значение; None — такого нет."""
         if f.years:
-            want = set(f.years)
-            hits = [n for n in self.index.numbers if n.value in want and not n.percent]
-            if want <= {n.value for n in hits}:
-                return hits[0]
-            return None
+            return self._years_ok(f.years)
         if f.number is None:
             same = (n for n in self.index.numbers if n.raw.strip() == f.raw.strip())
             return next(same, None)
         value, percent = f.number
-        for n in self.index.numbers:
-            if abs(n.value - value) <= abs(value) * 1e-9 and (n.percent or not percent):
-                return n
-        return None
+        close = (
+            n
+            for n in self.index.numbers
+            if abs(n.value - value) <= abs(value) * 1e-9 and (n.percent or not percent)
+        )
+        return next(close, None)
+
+    def _years_ok(self, years: tuple[int, ...]) -> SourceNumber | None:
+        """Учебный год подтверждён, если в докладе есть оба его года."""
+        want = set(years)
+        hits = [n for n in self.index.numbers if n.value in want and not n.percent]
+        return hits[0] if want <= {n.value for n in hits} else None
 
     def _number_hint(self, f: _Found, context: str) -> SourceNumber | None:
+        """Похожее число доклада для подсказки: переставлены или изменены цифры."""
         digits = _digits(f.raw)
         percent = bool(f.number and f.number[1])
         near = _stems(context)
@@ -612,6 +646,7 @@ class Verifier:
         return None
 
     def _date_ok(self, f: _Found) -> SourceDate | None:
+        """Дата доклада, которая подтверждает все даты значения."""
         hits: list[SourceDate] = []
         for day, month, year in f.dates:
             hit = next(
@@ -653,15 +688,15 @@ class Verifier:
         _, _, note, quote = max(options, key=lambda o: (o[0], o[1]))
         return note, quote
 
-    def _name_ok(self, word: str, *, sentence_start: bool) -> bool:
+    def _name_ok(self, word: str, *, at_start: bool) -> bool:
         """Словоформа есть в докладе с заглавной (или в начале фразы — любая)."""
         return all(
-            self._form_ok(norm_word(p), sentence_start=sentence_start)
-            for p in word.split("-")
+            self._form_ok(norm_word(p), at_start=at_start) for p in word.split("-")
         )
 
-    def _form_ok(self, key: str, *, sentence_start: bool) -> bool:
-        if sentence_start:
+    def _form_ok(self, key: str, *, at_start: bool) -> bool:
+        """Словоформа есть в докладе с нужным регистром."""
+        if at_start:
             return _has(self.index.words, key)
         # С заглавной внутри фразы или в начале фразы, но не как обычное слово:
         # «Докладчик: Иванова» в докладе подтверждает «— Иванова» на слайде.
@@ -670,6 +705,7 @@ class Verifier:
         )
 
     def _name_hint(self, word: str) -> str:
+        """Ближайшая фамилия доклада, если на слайде, похоже, опечатка."""
         key = norm_word(word)
         best: tuple[int, str] | None = None
         for name in self.index.names:
@@ -692,10 +728,11 @@ class Verifier:
             return False
         if not start or _has(self.index.names, key):
             return True
-        if common_like(word, self.index.common):
-            return False
-        # Слово есть в докладе, но только в начале фразы: обычное слово.
-        return not _has(self.index.words, key)
+        # Похоже на обычное слово доклада или есть в нём, но только в начале
+        # фразы: обычное слово.
+        return not common_like(word, self.index.common) and not _has(
+            self.index.words, key
+        )
 
     def names_in(self, text: str, taken: Sequence[_Found]) -> list[tuple[_Found, bool]]:
         """Фамилии в тексте поля и признак «в начале фразы»."""
@@ -719,11 +756,12 @@ class Verifier:
         values = _find_values(fld.text)
         found: list[tuple[_Found, bool]] = [(f, False) for f in values]
         found += self.names_in(fld.text, values)
-        entries = [self._entry(fld, f, sentence_start=s) for f, s in found]
+        entries = [self._entry(fld, f, at_start=s) for f, s in found]
         return sorted(entries, key=lambda e: e.start)
 
-    def _entry(self, fld: _Field, f: _Found, *, sentence_start: bool) -> CheckEntry:
-        ok, note, quote = self._verdict(f, fld.text, sentence_start=sentence_start)
+    def _entry(self, fld: _Field, f: _Found, *, at_start: bool) -> CheckEntry:
+        """Запись отчёта о значении поля с итогом сверки."""
+        ok, note, quote = self._verdict(f, fld.text, at_start=at_start)
         return CheckEntry(
             slide_id=fld.slide.id,
             slide=fld.n,
@@ -740,28 +778,28 @@ class Verifier:
         )
 
     def _verdict(
-        self, f: _Found, context: str, *, sentence_start: bool
+        self, f: _Found, context: str, *, at_start: bool
     ) -> tuple[bool, str, str]:
         """Подтверждено ли значение, пояснение и фрагмент доклада."""
         if not self.index.has_report:
             return False, TOPIC_NOTE, ""
-        if f.kind == "date":
-            return self._date_verdict(f, context)
-        if f.kind == "name":
-            return self._name_verdict(f, sentence_start=sentence_start)
-        return self._number_verdict(f, context)
+        verdicts = {
+            "date": lambda: self._date_verdict(f, context),
+            "name": lambda: self._name_verdict(f, at_start=at_start),
+        }
+        return verdicts.get(f.kind, lambda: self._number_verdict(f, context))()
 
     def _date_verdict(self, f: _Found, context: str) -> tuple[bool, str, str]:
+        """Итог сверки даты."""
         hit = self._date_ok(f)
         if hit:
             return True, CONFIRMED_NOTE, hit.quote
         note, quote = self._date_note(f, context)
         return False, note, quote
 
-    def _name_verdict(
-        self, f: _Found, *, sentence_start: bool
-    ) -> tuple[bool, str, str]:
-        if self._name_ok(f.raw, sentence_start=sentence_start):
+    def _name_verdict(self, f: _Found, *, at_start: bool) -> tuple[bool, str, str]:
+        """Итог сверки фамилии."""
+        if self._name_ok(f.raw, at_start=at_start):
             return True, CONFIRMED_NOTE, ""
         hint = self._name_hint(f.raw)
         if hint:
@@ -769,6 +807,7 @@ class Verifier:
         return False, "В докладе такой фамилии нет", ""
 
     def _number_verdict(self, f: _Found, context: str) -> tuple[bool, str, str]:
+        """Итог сверки числа."""
         hit = self._number_ok(f)
         if hit:
             return True, CONFIRMED_NOTE, hit.quote
