@@ -1,0 +1,36 @@
+# Зеркалирование master в GitHub: там CI собирает Docker-образы (.github/workflows/).
+# Нужен секрет репозитория MIRROR_TOKEN — fine-grained PAT GitHub
+# с правами Contents: write и Workflows: write на slopus-sber/presentation-generator.
+name: Mirror to GitHub
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+jobs:
+  mirror:
+    name: Push в GitHub
+    runs-on: ubuntu-latest
+    steps:
+      - name: Клонировать репозиторий
+        uses: actions/checkout@v4
+        with:
+          # Полная история: shallow-клон GitHub не примет.
+          fetch-depth: 0
+
+      - name: Отправить master в GitHub
+        shell: bash
+        env:
+          MIRROR_TOKEN: ${{ secrets.MIRROR_TOKEN }}
+        run: |
+          set -euo pipefail
+          token=$(printf '%s' "$MIRROR_TOKEN" | tr -d '[:space:]')
+          if [ -z "$token" ]; then
+            echo "::error::Пустой токен: задайте секрет MIRROR_TOKEN"; exit 1
+          fi
+          # Источник правды — GitVerse, поэтому зеркало перезаписываем.
+          git push --force \
+            "https://x-access-token:${token}@github.com/slopus-sber/presentation-generator.git" \
+            HEAD:refs/heads/master

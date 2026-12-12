@@ -22,4 +22,4 @@
 - [export.md](export.md) — экспорт в PPTX и PDF: контракт, конвертация через LibreOffice, шрифт Geologica в образе, кандидаты в новые форматы.
 - [yandex-disk.md](yandex-disk.md) — экспорт на Яндекс Диск: вход через Яндекс ID (OAuth + PKCE), папка приложения, хранение токенов, настройка oauth.yandex.ru.
 - [work-plan.md](work-plan.md) — план работ по полному сценарию «лендинг → генерация → редактор → PPTX».
-- [ci.md](ci.md) — CI на GitVerse: сборка Docker-образов kaniko и публикация в GitVerse Packages, нужные секреты.
+- [ci.md](ci.md) — CI: зеркало GitVerse → GitHub, сборка Docker-образов в GitHub Actions и публикация в ghcr.io, нужные секреты.
