@@ -1,12 +1,4 @@
 # frontend (nginx) → api ⇄ PostgreSQL; api → Redis (очередь) → generator; файлы — в RustFS (S3).
-x-backend-env: &backend-env
-  DATABASE_URL: postgresql+asyncpg://pg:${POSTGRES_PASSWORD:?задай POSTGRES_PASSWORD в .env}@postgres:5432/presentations
-  REDIS_URL: redis://redis:6379/0
-  S3_ENDPOINT: http://rustfs:9000
-  S3_ACCESS_KEY: ${S3_ACCESS_KEY:-rustfsadmin}
-  S3_SECRET_KEY: ${S3_SECRET_KEY:-rustfsadmin}
-  S3_BUCKET: ${S3_BUCKET:-presentations}
-
 services:
   postgres:
     image: postgres:17
@@ -46,7 +38,13 @@ services:
     env_file:
       - path: .env
         required: false
-    environment: *backend-env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://pg:${POSTGRES_PASSWORD:?задай POSTGRES_PASSWORD в .env}@postgres:5432/presentations
+      REDIS_URL: redis://redis:6379/0
+      S3_ENDPOINT: http://rustfs:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-rustfsadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-rustfsadmin}
+      S3_BUCKET: ${S3_BUCKET:-presentations}
     depends_on:
       postgres:
         condition: service_healthy
@@ -65,7 +63,12 @@ services:
     env_file:
       - path: .env
         required: false
-    environment: *backend-env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      S3_ENDPOINT: http://rustfs:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-rustfsadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-rustfsadmin}
+      S3_BUCKET: ${S3_BUCKET:-presentations}
     depends_on:
       redis:
         condition: service_healthy
