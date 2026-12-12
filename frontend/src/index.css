@@ -1916,70 +1916,81 @@ textarea {
   font-size: 22px;
 }
 
-/* Число слайдов: «Авто» или своё число */
-.slides-field {
+/* Число слайдов: кнопка с выпадающим окном «Автоматически / Задать вручную» */
+.slides-picker .btn b {
+  font-weight: 600;
+  color: var(--blue-dark);
+}
+
+/* Окно без модальности (dialog open): снимаем стили браузера по умолчанию */
+.slides-pop {
+  inset: auto;
+  top: calc(100% + 6px);
+  left: 0;
   margin: 0;
-  padding: 0;
-  border: 0;
-  min-inline-size: 0;
-  display: inline-flex;
+  color: inherit;
+  min-width: 300px;
+  gap: 4px;
+}
+
+.slides-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.slides-option:hover,
+.slides-option.on {
+  background: var(--light);
+}
+
+.slides-option input {
+  margin: 4px 0 0;
+  accent-color: var(--blue);
+}
+
+.stepper {
+  display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--muted);
-  font-size: 15px;
+  padding: 4px 12px 4px 36px;
 }
 
-.slides-field .seg {
-  display: inline-flex;
-  align-items: stretch;
-  min-height: 44px;
+.slides-pop .stepper button {
+  width: 40px;
+  min-height: 40px;
+  justify-content: center;
   border: 1.5px solid var(--line);
-  border-radius: 12px;
   background: var(--white);
-  overflow: hidden;
+  font-size: 20px;
+  line-height: 1;
 }
 
-.slides-field .seg button,
-.slides-field .seg input {
-  border: 0;
-  margin: 0;
-  font-size: 15px;
-  color: var(--ink);
-  background: transparent;
+.slides-pop .stepper button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
-.slides-field .seg button {
-  padding: 0 14px;
-  cursor: pointer;
-  border-right: 1.5px solid var(--line);
-}
-
-.slides-field .seg input {
-  width: 64px;
-  padding: 0 10px;
+.stepper input {
+  width: 56px;
+  min-height: 40px;
+  border: 1.5px solid var(--line);
+  border-radius: 8px;
   text-align: center;
-}
-
-.slides-field .seg input::placeholder {
-  color: var(--muted);
-}
-
-.slides-field .seg .on {
-  background: var(--light);
-  color: var(--blue-dark);
+  font-size: 16px;
   font-weight: 600;
 }
 
-.slides-field .seg input:focus {
+.stepper input:focus {
   outline: none;
-  background: var(--light);
-}
-
-.slides-field .seg:focus-within {
   border-color: var(--blue);
 }
 
-.slides-field .seg :disabled {
-  cursor: default;
-  opacity: 0.6;
+.slides-pop .slides-done {
+  justify-self: end;
+  margin: 6px 6px 2px;
+  min-height: 36px;
 }
