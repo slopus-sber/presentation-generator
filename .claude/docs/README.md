@@ -19,7 +19,7 @@
 - [architecture.md](architecture.md) — общая архитектура, принятые решения и открытые вопросы.
 - [slide-kinds.md](slide-kinds.md) — виды слайдов (текстовые и визуальные: диаграммы, схемы, шкалы), их лимиты, правила проверки и рендера в PPTX.
 - [generation-quality.md](generation-quality.md) — прогон генератора на реальных докладах госорганов: найденные проблемы и решения (PDF, фильтр GigaChat, рассуждение модели, регистр, повторы).
-- [llm.md](llm.md) — провайдеры LLM (DeepSeek через OpenRouter, запасной opencode-go), переменные `LLM_*`, замер `reasoning_effort`.
+- [llm.md](llm.md) — провайдеры LLM (DeepSeek через OpenRouter, запасной opencode-go), переменные `LLM_*`, SOCKS-прокси `OPENROUTER_PROXY_*`, замер `reasoning_effort`.
 - [voice-input.md](voice-input.md) — голосовой ввод: `POST /api/speech`, Whisper, переменные `STT_*`, лимиты, голос и персональные данные.
 - [accessibility.md](accessibility.md) — доступность: контраст WCAG AA и кегль от 18 pt на слайдах (отчёт `a11y-report`), управление интерфейсом с клавиатуры.
 - [system.md](system.md) — как устроен сервис: страницы и сценарий, api / generator / core, данные, WebSocket, генерация и правки, ограничения.
