@@ -11,7 +11,7 @@ type Props = {
   count: number
   canUndo: boolean
   canRedo: boolean
-  undoLabel?: string
+  undoLabel?: string | undefined
   onAdd: (kind: SlideKind) => void
   onDuplicate: () => void
   onDelete: () => void

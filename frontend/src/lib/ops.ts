@@ -25,6 +25,9 @@ export function applyOp(deck: Deck, op: Op): Deck {
       const i = idx(op.id)
       if (i < 0) return deck
       const [s] = slides.splice(i, 1)
+      if (!s) {
+        return deck
+      }
       slides.splice(Math.max(0, Math.min(op.index, slides.length)), 0, s)
       return { ...deck, slides }
     }
@@ -43,7 +46,12 @@ export function inverseOp(deck: Deck, op: Op): Op {
       return { type: 'delete_slide', id: op.slide.id }
     case 'delete_slide': {
       const i = deck.slides.findIndex((s) => s.id === op.id)
-      return { type: 'insert_slide', index: i, slide: deck.slides[i] }
+      const slide = deck.slides[i]
+      // deleting a missing slide changes nothing, so it is its own inverse
+      if (!slide) {
+        return op
+      }
+      return { type: 'insert_slide', index: i, slide }
     }
     case 'move_slide':
       return { type: 'move_slide', id: op.id, index: deck.slides.findIndex((s) => s.id === op.id) }
