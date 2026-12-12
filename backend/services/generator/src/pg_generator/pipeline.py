@@ -216,13 +216,13 @@ async def generate(job: GenerateJob, deps: Deps, progress_raw: Progress) -> Deck
     speaker = job.speaker or find_speaker([b.text for b in blocks])
 
     pii = privacy.PiiMap()
-    await progress(1, "Скрываем ФИО и контакты")
+    # Тексты этапов — только о том, что происходит, без устройства сервиса:
+    # пользователь не технический (решение 2026-12-12).
+    await progress(1, "Разбираем содержание")
     anon_blocks = [(b, privacy.anonymize(b.text, pii)) for b in blocks]
     request_anon = privacy.anonymize(request, pii)
 
-    hidden = _n(len(pii.by_label), "упоминание", "упоминания", "упоминаний")
-    after = "Ищем цифры и даты" if grounded else "Продумываем структуру"
-    await progress(2, f"Скрыли {hidden} ФИО и контактов. {after}")
+    await progress(2, "Продумываем структуру презентации")
     skipped: list[str] = []
     if grounded:
         anon_blocks, dropped = await screen.drop_blocked(deps.llm, anon_blocks)
@@ -231,19 +231,14 @@ async def generate(job: GenerateJob, deps: Deps, progress_raw: Progress) -> Deck
             parts = _n(len(dropped), "фрагмент", "фрагмента", "фрагментов")
             skipped = [
                 (
-                    f"Нейросеть отказалась обрабатывать часть доклада ({parts}): "
+                    f"Ассистент не смог обработать часть доклада ({parts}): "
                     f"этот текст не учтён в слайдах. Например: «{sample}…»"
                 )
             ]
     registry, text = facts.extract(anon_blocks) if grounded else ({}, "")
 
     mode: DeckMode = "grounded" if grounded else "topic"
-    where = (
-        f"Нашли в материалах цифр и дат: {len(registry)}. Составляем слайды"
-        if grounded
-        else "Пишем слайды по теме"
-    )
-    await progress(3, where)
+    await progress(3, "Пишем слайды")
     # job.slides == 0 — «Авто»: число слайдов выбирает модель.
     n = (
         max(MIN_CONTENT_SLIDES, min(job.slides - SERVICE_SLIDES, MAX_CONTENT_SLIDES))
@@ -418,8 +413,7 @@ async def edit(job: EditJob, deps: Deps, progress: Progress) -> tuple[Deck, str]
     )
     if warnings:
         reply += (
-            " Часть изменений не прошла проверку цифр "
-            f"и не применена ({len(warnings)})."
+            " Часть изменений не применена: в материалах не нашлось нужных сведений."
         )
     return deck, reply
 

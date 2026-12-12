@@ -28,7 +28,7 @@ from pg_core.models import (
 from pg_core.numbers import DIGIT_RE, NUMBER_RE, parse_value, split_value, unit_key
 
 from . import partial_json
-from .facts import FACT_TOKEN_RE
+from .facts import FACT_TOKEN_RE, normalize_refs, strip_marks
 from .llm import DEFAULT_MAX_TOKENS, LLMProvider, OutputLimitError, TextSink
 from .privacy import PiiMap, anonymize
 
@@ -335,7 +335,9 @@ class Checker:
         self.pii = pii
         self.mode = mode
         self.allowed = allowed_numbers or set()
-        self.glued = {glued_key(w) for w in glued_words(source)}
+        # Обозначения вроде «3D» берём из текста доклада без меток «⟦F-n⟧»:
+        # иначе «F-13» считалось бы допустимым обозначением и попадало на слайд.
+        self.glued = {glued_key(w) for w in glued_words(strip_marks(source))}
         self.glued |= self.allowed
         self.errors: list[str] = []
         # Замечания без потери содержания (слишком длинный текст): по ним
@@ -459,7 +461,8 @@ class Checker:
 
         None означает ошибку: неизвестный факт, чужое число или метка ПДн.
         """
-        segs, ok = self._split_facts(self._autofix(text.strip()), where)
+        text = normalize_refs(text.strip())
+        segs, ok = self._split_facts(self._autofix(text), where)
         for s in segs:
             if s.fact is not None:
                 continue
@@ -792,7 +795,7 @@ DRAFT_PARSE_INTERVAL = 0.25
 # Получает черновик для экрана: название, готовые слайды, «пишется ещё один».
 DraftSink = Callable[[DraftDeck], Awaitable[None]]
 # Недописанная ссылка на факт или метка ПДн в конце черновика.
-_TAIL_TOKEN_RE = re.compile(r"(?:\{[^}]*|\[[A-ZА-ЯЁ_\d]*)$")
+_TAIL_TOKEN_RE = re.compile(r"(?:\{[^}]*|⟦[^⟧]*|\[[A-ZА-ЯЁF_\d-]*)$")
 
 
 def _draft_text(value: object, source: Source) -> list[Segment]:
@@ -800,7 +803,7 @@ def _draft_text(value: object, source: Source) -> list[Segment]:
 
     Только для показа, без проверки: итоговые слайды проходит Checker.
     """
-    text = _TAIL_TOKEN_RE.sub("", _s(value))
+    text = normalize_refs(_TAIL_TOKEN_RE.sub("", _s(value)))
 
     def fact(m: re.Match[str]) -> str:
         found = source.facts.get(m.group(1))
@@ -1065,7 +1068,7 @@ async def generate(
         ]
     if not slides:
         msg = (
-            "Нейросеть не составила ни одного слайда. "
+            "Не получилось составить слайды. "
             "Попробуйте ещё раз или опишите задание подробнее"
         )
         raise ValueError(msg)
@@ -1174,15 +1177,12 @@ async def edit(
         llm, messages, _schema(with_reply=True), build, len(old) + 1
     )
     if not slides and any(s.kind in CONTENT_KINDS for s in deck.slides):
-        msg = (
-            "Нейросеть вернула пустую презентацию. "
-            "Попробуйте сформулировать просьбу иначе"
-        )
+        msg = "Не получилось выполнить просьбу. Попробуйте сформулировать просьбу иначе"
         raise ValueError(msg)
     # В ответе чата ссылки на факты показываем числами источника, неизвестные убираем.
     reply = FACT_TOKEN_RE.sub(
         lambda m: source.facts[m.group(1)].raw if m.group(1) in source.facts else "",
-        _s(data.get("reply")),
+        normalize_refs(_s(data.get("reply"))),
     )
     reply = source.pii.restore(reply).strip() or describe_changes(deck, title, slides)
     return title, slides, reply, warnings

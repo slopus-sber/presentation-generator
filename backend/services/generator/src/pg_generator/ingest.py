@@ -248,7 +248,10 @@ def _read_text(path: Path, name: str) -> str:
         junk = sum(1 for ch in text if ch < " " and ch not in "\n\r\t")
         if junk <= len(text) * _MAX_JUNK_SHARE:
             return text
-    msg = f"«{name}» не похож на текстовый файл. Сохраните доклад как DOCX или TXT"
+    msg = (
+        f"«{name}» не похож на текстовый файл. "
+        "Сохраните доклад как документ Word или текстовый файл"
+    )
     raise ValueError(msg)
 
 
@@ -266,8 +269,8 @@ def read_file(path: Path, name: str) -> list[Block]:
         parts = _split_text(_read_text(path, name))
     else:
         msg = (
-            f"Формат {ext or 'без расширения'} пока не поддерживается: "
-            "загрузите DOCX, PDF, PPTX или TXT"
+            f"Файл «{name}» пока не открывается: прикрепите документ Word, "
+            "PDF, презентацию PowerPoint или текстовый файл"
         )
         raise ValueError(msg)
     return [Block(name, i, t) for i, t in enumerate(parts, 1)]

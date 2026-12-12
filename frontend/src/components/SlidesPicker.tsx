@@ -105,7 +105,7 @@ export function SlidesPicker({ slides, busy, onChange }: Props) {
       </button>
       {open && (
         <dialog open className="menu slides-pop" aria-label="Количество слайдов">
-          <Option checked={auto} label="Автоматически" hint="Нейросеть подберёт число по объёму материала" onPick={pickAuto} />
+          <Option checked={auto} label="Автоматически" hint="Подберём число по объёму материала" onPick={pickAuto} />
           <Option checked={!auto} label="Задать вручную" hint={`От ${String(MIN_SLIDES)} до ${String(MAX_SLIDES)}, вместе с титульным и финальным`} onPick={pickManual} />
           {!auto && <Stepper value={slides} onChange={setNumber} />}
         </dialog>

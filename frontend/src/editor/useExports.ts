@@ -66,7 +66,7 @@ class ExportTracker {
     window.clearTimeout(this.timer)
     this.timer = window.setTimeout(() => {
       if (this.format === format) {
-        this.stop(`${format.toUpperCase()} собирается дольше обычного. Попробуйте скачать ещё раз через минуту.`)
+        this.stop('Файл готовится дольше обычного. Попробуйте скачать ещё раз через минуту.')
       }
     }, EXPORT_TIMEOUT_MS)
   }
@@ -79,7 +79,8 @@ class ExportTracker {
     if (e.ok && e.export_id !== undefined && e.export_id !== '') {
       this.finish(e.export_id)
     } else {
-      this.stop(`Не получилось собрать ${format.toUpperCase()}: ${e.error ?? 'попробуйте ещё раз'}`)
+      // Текст сервера уже готов для пользователя и сам говорит, что не получилось.
+      this.stop(e.error ?? 'Не получилось подготовить файл. Попробуйте ещё раз.')
     }
   }
 

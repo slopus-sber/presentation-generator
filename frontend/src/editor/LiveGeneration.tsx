@@ -116,10 +116,10 @@ function cursorLabel(run: RunInfo | null, view: LiveView, focus: number, finishi
     return focus === 0 ? 'Пишу название' : `Рисую слайд ${String(focus + 1)}`
   }
   if (finishing) {
-    return 'Проверяю'
+    return 'Дорисовываю'
   }
   if (!run || run.status === 'queued') {
-    return 'Жду очереди'
+    return 'Начинаю'
   }
   return run.stage < 3 ? 'Читаю материалы' : 'Продумываю слайды'
 }
@@ -184,10 +184,10 @@ function LiveFooter({ log, stages, stage }: { log: string[]; stages: string[]; s
 
 function statusText(run: RunInfo | null, finished: boolean) {
   if (finished) {
-    return 'Документ проверен — дорисовываем слайды и открываем редактор'
+    return 'Почти готово — дорисовываем слайды'
   }
   if (!run || run.status === 'queued') {
-    return 'Ставим запрос в очередь'
+    return 'Начинаем работу'
   }
   return run.message === '' ? 'Работаем' : run.message
 }

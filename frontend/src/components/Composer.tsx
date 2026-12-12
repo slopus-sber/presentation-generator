@@ -117,7 +117,7 @@ function alertText(fileError: string | null, error: string | null, { emptyHint, 
   }
   // Пока число набирается, не мешаем: подсказка — только при попытке отправить.
   if (slidesHint && !slidesOk(value.slides)) {
-    return `Слайдов можно от ${String(MIN_SLIDES)} до ${String(MAX_SLIDES)}. Или нажмите «Авто» — нейросеть выберет сама.`
+    return `Слайдов можно от ${String(MIN_SLIDES)} до ${String(MAX_SLIDES)}. Или выберите «Автоматически».`
   }
   if (error !== null) {
     return error
@@ -230,7 +230,7 @@ export function Composer(props: Props) {
         </p>
       )}
       <p className="hint">
-        Можно прикрепить до {MAX_FILES} файлов DOCX, PDF, PPTX или TXT, каждый до {MAX_MB} МБ. ФИО, телефоны и email скрываются до отправки в нейросеть.
+        Можно прикрепить до {MAX_FILES} файлов: документы Word, PDF, презентации PowerPoint или текстовые файлы, каждый до {MAX_MB} МБ.
       </p>
     </form>
   )

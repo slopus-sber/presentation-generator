@@ -34,7 +34,7 @@ Event = dict[str, Any]
 FINAL_STAGE = 99
 # Как часто искать потерянные запуски.
 REAP_INTERVAL_SECONDS = 60
-LOST_RUN = "Генератор не ответил вовремя."
+LOST_RUN = "Подготовка заняла слишком много времени."
 
 
 def _sentence(text: str | None) -> str:
@@ -164,12 +164,12 @@ async def _edited(db: AsyncSession, res: JobResult, project: Project) -> list[Ev
         reply += " Ваши правки, сделанные за это время, сохранены."
     try:
         revision, _ = await service.apply_ops(db, project.id, ops, "assistant")
-    except OpError as e:
+    except OpError:
         msg = await service.add_message(
             db,
             project.id,
             "assistant",
-            f"Не получилось применить правку: {e}",
+            "Не получилось применить правку. Попробуйте ещё раз.",
             {"run_id": res.run_id, "error": True},
         )
         return [{"t": "message", "message": service.message_view(msg)}]

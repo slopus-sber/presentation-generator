@@ -62,7 +62,7 @@ def test_pdf_without_libreoffice_is_clear_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(convert, "find_soffice", lambda: None)
-    with pytest.raises(ValueError, match="LibreOffice"):
+    with pytest.raises(ValueError, match="PDF сейчас недоступен"):
         asyncio.run(convert.pptx_to_pdf(b"PK"))
 
 

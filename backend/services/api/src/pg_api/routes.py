@@ -89,6 +89,7 @@ OWNER_ONLY = "Это может сделать только владелец п�
 BUSY = "Дождитесь, пока закончится предыдущий запрос"
 # 0 — «Авто»: число слайдов выбирает модель по объёму материалов.
 DEFAULT_SLIDES = 0
+YANDEX_OFF = "Сохранение на Яндекс Диск сейчас недоступно"
 # Вручную — от MIN_SLIDES до MAX_SLIDES вместе с титульным и финальным.
 MIN_SLIDES = 5
 MAX_SLIDES = 20
@@ -768,7 +769,7 @@ def _local_path(path: str) -> str:
 
 @router.get(
     "/integrations/yandex/login",
-    responses={503: {"description": "Яндекс Диск не настроен на сервере"}},
+    responses={503: {"description": YANDEX_OFF}},
 )
 async def yandex_login(
     request: Request,
@@ -780,7 +781,7 @@ async def yandex_login(
     После согласия Яндекс вернёт пользователя в callback.
     """
     if not yandex.configured():
-        raise HTTPException(503, "Яндекс Диск не настроен на сервере")
+        raise HTTPException(503, YANDEX_OFF)
     next_path = _local_path(next_path)
     host = request.headers.get("x-forwarded-host") or request.headers.get(
         "host", "localhost"

@@ -158,25 +158,25 @@ export function exportFallback(slide: Slide): string | null {
   }
   const items = slide.items.filter((i) => plain(i.value).trim() || plain(i.text).trim())
   if (items.length < min) {
-    return 'В PPTX этот слайд выйдет списком: заполните больше пунктов.'
+    return 'В скачанной презентации этот слайд станет обычным списком: заполните больше пунктов.'
   }
   if (slide.kind === 'chart' || slide.kind === 'pie' || slide.kind === 'progress') {
     const bad = items.find((i) => parseNumber(plain(i.value).trim()) === null)
     if (bad) {
-      return `В PPTX этот слайд выйдет списком: значение «${plain(bad.value).trim() || 'пусто'}» — не число. Начните значение с цифры.`
+      return `В скачанной презентации этот слайд станет обычным списком: значение «${plain(bad.value).trim() || 'пусто'}» — не число. Начните значение с цифры.`
     }
   }
   if (slide.kind === 'chart' && new Set(items.map((i) => unitKey(plain(i.value)))).size > 1) {
-    return 'В PPTX этот слайд выйдет списком: у столбцов разные единицы измерения. Приведите значения к одной единице.'
+    return 'В скачанной презентации этот слайд станет обычным списком: у столбцов разные единицы измерения. Приведите значения к одной единице.'
   }
   if (slide.kind === 'pie' && new Set(items.map((i) => unitKey(plain(i.value)))).size > 1) {
-    return 'В PPTX этот слайд выйдет списком: у частей разные единицы измерения. Приведите значения к одной единице.'
+    return 'В скачанной презентации этот слайд станет обычным списком: у частей разные единицы измерения. Приведите значения к одной единице.'
   }
   if (slide.kind === 'pie' && items.some((i) => (parseNumber(plain(i.value).trim()) ?? 0) <= 0)) {
-    return 'В PPTX этот слайд выйдет списком: у каждой части круга должно быть положительное значение.'
+    return 'В скачанной презентации этот слайд станет обычным списком: у каждой части круга должно быть положительное значение.'
   }
   if (slide.kind === 'focus' && !plain(items[0]?.value ?? []).trim()) {
-    return 'В PPTX этот слайд выйдет списком: впишите главную цифру.'
+    return 'В скачанной презентации этот слайд станет обычным списком: впишите главную цифру.'
   }
   return null
 }
