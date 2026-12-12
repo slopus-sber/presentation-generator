@@ -32,7 +32,7 @@ from pg_core.models import (
     Target,
 )
 from pg_core.storage import EXPORT_MIME, Storage, export_suffix
-from pg_core.targets import MAX_TARGETS, resolve
+from pg_core.targets import MAX_TARGETS, Resolved, resolve
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -237,7 +237,8 @@ async def register(
     db.add(user)
     try:
         await db.flush()
-    except IntegrityError:  # та же почта зарегистрирована параллельным запросом
+    except IntegrityError:
+        # Та же почта зарегистрирована параллельным запросом.
         await db.rollback()
         raise HTTPException(409, "Аккаунт с такой почтой уже есть — войдите") from None
     owner = await auth.principal_of(db, user)
@@ -326,7 +327,7 @@ async def list_projects(db: Db, principal: Me) -> list[dict[str, Any]]:
     return out
 
 
-@dataclass
+@dataclass(slots=True)
 class NewProjectForm:
     """Поля формы создания проекта, кроме файлов."""
 
@@ -559,9 +560,11 @@ async def open_shared(token: str, db: Db, principal: Me) -> dict[str, Any]:
 
     Добавляем его в участники и отдаём id проекта.
     """
+    # Длиннее токена ссылки не бывает: лишнее отрезаем до запроса к базе.
+    token = token[:_SHARE_TOKEN_MAX]
     project = (
         (
-            await db.execute(select(Project).where(Project.share_token == token[:64]))
+            await db.execute(select(Project).where(Project.share_token == token))
         ).scalar_one_or_none()
         if token
         else None
@@ -573,6 +576,10 @@ async def open_shared(token: str, db: Db, principal: Me) -> dict[str, Any]:
         )
     await db.commit()
     return {"id": str(project.id), "role": role}
+
+
+# Предельная длина токена ссылки-приглашения.
+_SHARE_TOKEN_MAX = 64
 
 
 def _retry_settings(first: Message | None, text: str) -> tuple[str, int, str]:
@@ -598,6 +605,67 @@ class MessageIn(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
     slide: int | None = Field(default=None, ge=1, le=100)
     targets: list[Target] = Field(default_factory=list, max_length=MAX_TARGETS)
+
+
+async def _retry_generation(
+    db: AsyncSession, project: Project, first: Message | None, text: str
+) -> Run:
+    """Повтор неудавшейся генерации с исходными материалами и новой просьбой.
+
+    Берутся файлы, вставленный текст доклада, число слайдов и докладчик.
+    """
+    srcs = list(
+        (
+            await db.execute(select(Source).where(Source.project_id == project.id))
+        ).scalars()
+    )
+    prompt, slides, speaker = _retry_settings(first, text)
+    # Короткий запрос без файлов — тема: уточнение не должно переводить
+    # повтор в режим «по документу», даже если текст стал длиннее.
+    original = first.text.strip() if first else ""
+    topic = not srcs and len(original) <= TOPIC_MAX_CHARS
+    run = Run(project_id=project.id, kind="generate", status="queued")
+    db.add(run)
+    project.status = "generating"
+    await db.commit()
+    await bus.enqueue(
+        GenerateJob(
+            run_id=str(run.id),
+            project_id=str(project.id),
+            prompt=prompt,
+            sources=[SourceFile(key=s.s3_key, name=s.name) for s in srcs],
+            slides=slides,
+            speaker=speaker,
+            topic=topic,
+        )
+    )
+    return run
+
+
+async def _queue_edit(
+    db: AsyncSession,
+    project: Project,
+    current: tuple[int, Deck],
+    body: MessageIn,
+    picked: list[Resolved],
+) -> Run:
+    """Правка готовой презентации словами: задание для generator."""
+    revision, deck = current
+    run = Run(project_id=project.id, kind="edit", status="queued", revision=revision)
+    db.add(run)
+    await db.commit()
+    await bus.enqueue(
+        EditJob(
+            run_id=str(run.id),
+            project_id=str(project.id),
+            instruction=body.text,
+            deck=deck,
+            revision=revision,
+            focus_slide=body.slide,
+            targets=[r.target for r in picked],
+        )
+    )
+    return run
 
 
 @router.post(
@@ -640,54 +708,9 @@ async def post_message(
     meta: dict[str, Any] = {"targets": [r.label() for r in picked]} if picked else {}
     msg = await service.add_message(db, project.id, "user", body.text.strip(), meta)
     if deck_row is None or deck is None:
-        # Генерация не удалась раньше: повторяем с исходными материалами —
-        # файлами, вставленным текстом доклада, числом слайдов и докладчиком —
-        # и дописываем к ним новую просьбу.
-        srcs = list(
-            (
-                await db.execute(select(Source).where(Source.project_id == project.id))
-            ).scalars()
-        )
-        prompt, slides, speaker = _retry_settings(first, body.text)
-        # Короткий запрос без файлов — тема: уточнение не должно переводить
-        # повтор в режим «по документу», даже если текст стал длиннее.
-        original = first.text.strip() if first else ""
-        topic = not srcs and len(original) <= TOPIC_MAX_CHARS
-        run = Run(project_id=project.id, kind="generate", status="queued")
-        db.add(run)
-        project.status = "generating"
-        await db.commit()
-        await bus.enqueue(
-            GenerateJob(
-                run_id=str(run.id),
-                project_id=str(project.id),
-                prompt=prompt,
-                sources=[SourceFile(key=s.s3_key, name=s.name) for s in srcs],
-                slides=slides,
-                speaker=speaker,
-                topic=topic,
-            )
-        )
+        run = await _retry_generation(db, project, first, body.text)
     else:
-        run = Run(
-            project_id=project.id,
-            kind="edit",
-            status="queued",
-            revision=deck_row.revision,
-        )
-        db.add(run)
-        await db.commit()
-        await bus.enqueue(
-            EditJob(
-                run_id=str(run.id),
-                project_id=str(project.id),
-                instruction=body.text,
-                deck=deck,
-                revision=deck_row.revision,
-                focus_slide=body.slide,
-                targets=[r.target for r in picked],
-            )
-        )
+        run = await _queue_edit(db, project, (deck_row.revision, deck), body, picked)
     view = service.message_view(msg)
     await bus.publish(str(project.id), {"t": "message", "message": view})
     await bus.publish(
@@ -866,35 +889,47 @@ async def yandex_callback(
     )
     if saved is None or principal is None:
         return RedirectResponse("/?yandex=error", status_code=302)
-    next_path = saved["next"]
+    status = await _connect_disk(db, principal, saved, (code, error))
+    return RedirectResponse(
+        _with_param(saved["next"], "yandex", status), status_code=302
+    )
+
+
+async def _disk_login(access: str) -> str:
+    """Логин на Яндексе для подписи «Диск подключён»; не узнали — пусто."""
+    try:
+        return await yandex.login(access)
+    except yandex.DiskError:
+        return ""
+
+
+async def _connect_disk(
+    db: AsyncSession,
+    principal: Principal,
+    saved: dict[str, Any],
+    reply: tuple[str, str],
+) -> str:
+    """Сохраняет токены Диска; итог для страницы: connected, denied или error."""
+    code, error = reply
     # Пользователь нажал «Отмена» или Яндекс вернул ошибку.
     if error or not code:
-        return RedirectResponse(
-            _with_param(next_path, "yandex", "denied"), status_code=302
-        )
+        return "denied"
     try:
         tokens = await yandex.exchange(code, saved["verifier"])
-        try:
-            login = await yandex.login(tokens.access)
-        except yandex.DiskError:
-            login = ""
     except yandex.DiskError:
-        return RedirectResponse(
-            _with_param(next_path, "yandex", "error"), status_code=302
-        )
+        return "error"
+    account = await _disk_login(tokens.access)
     link = await db.get(YandexDisk, principal.id) or YandexDisk(
         principal_id=principal.id
     )
-    link.login, link.expires_at = login, tokens.expires_at
+    link.login, link.expires_at = account, tokens.expires_at
     link.access_token, link.refresh_token = (
         yandex.seal(tokens.access),
         yandex.seal(tokens.refresh),
     )
     db.add(link)
     await db.commit()
-    return RedirectResponse(
-        _with_param(next_path, "yandex", "connected"), status_code=302
-    )
+    return "connected"
 
 
 @router.delete("/integrations/yandex", status_code=204)
