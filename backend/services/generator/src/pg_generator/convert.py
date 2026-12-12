@@ -39,7 +39,8 @@ def find_soffice() -> str | None:
 async def pptx_to_pdf(data: bytes, timeout: float = TIMEOUT_S) -> bytes:
     soffice = find_soffice()
     if soffice is None:
-        raise ConvertError("Экспорт в PDF недоступен: на сервере не установлен LibreOffice.")
+        msg = "Экспорт в PDF недоступен: на сервере не установлен LibreOffice."
+        raise ConvertError(msg)
     with tempfile.TemporaryDirectory(prefix="pg-pdf-") as tmp:
         work = Path(tmp)
         src = work / "deck.pptx"
@@ -66,9 +67,15 @@ async def pptx_to_pdf(data: bytes, timeout: float = TIMEOUT_S) -> bytes:
         except TimeoutError:
             proc.kill()
             await proc.wait()
-            raise ConvertError("Не получилось собрать PDF: конвертация заняла слишком много времени.") from None
+            msg = "Не получилось собрать PDF: конвертация заняла слишком много времени."
+            raise ConvertError(msg) from None
         out = work / "deck.pdf"
         if proc.returncode != 0 or not out.exists():
-            log.error("soffice завершился с кодом %s: %s", proc.returncode, stderr.decode(errors="replace").strip()[-2000:])
-            raise ConvertError("Не получилось собрать PDF. Попробуйте ещё раз.")
+            log.error(
+                "soffice завершился с кодом %s: %s",
+                proc.returncode,
+                stderr.decode(errors="replace").strip()[-2000:],
+            )
+            msg = "Не получилось собрать PDF. Попробуйте ещё раз."
+            raise ConvertError(msg)
         return out.read_bytes()

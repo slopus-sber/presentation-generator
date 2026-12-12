@@ -1,4 +1,7 @@
-"""Реестр фактов: числа, даты и проценты извлекаются кодом и получают id, на которые ссылается LLM."""
+"""Реестр фактов.
+
+Числа, даты и проценты извлекаются кодом и получают id, на которые ссылается LLM.
+"""
 
 import re
 
@@ -13,12 +16,16 @@ MARK_OPEN, MARK_CLOSE = "⟦", "⟧"
 
 def _sentence(text: str, start: int, end: int) -> str:
     left = max(text.rfind(". ", 0, start), text.rfind("\n", 0, start))
-    right_candidates = [i for i in (text.find(". ", end), text.find("\n", end)) if i != -1]
+    right_candidates = [
+        i for i in (text.find(". ", end), text.find("\n", end)) if i != -1
+    ]
     right = min(right_candidates) if right_candidates else len(text)
     return text[left + 1 if left != -1 else 0 : right + 1].strip()
 
 
-def extract(blocks: list[tuple[Block, str]], pii: PiiMap) -> tuple[dict[str, Fact], str]:
+def extract(
+    blocks: list[tuple[Block, str]], pii: PiiMap
+) -> tuple[dict[str, Fact], str]:
     """Возвращает реестр фактов и обезличенный текст для LLM с метками «78,4⟦F-12⟧».
 
     blocks — пары (исходный блок, обезличенный текст блока).

@@ -25,7 +25,8 @@ OAUTH_URL = "https://oauth.yandex.ru"
 DISK_API = "https://cloud-api.yandex.net/v1/disk"
 DISK_WEB = "https://disk.yandex.ru/client/disk"
 DOCS_VIEW = "https://docs.yandex.ru/docs/view"
-STATE_TTL = 600  # код подтверждения Яндекса живёт 10 минут
+# Код подтверждения Яндекса живёт 10 минут.
+STATE_TTL = 600
 CALLBACK_PATH = "/api/integrations/yandex/callback"
 
 # Транспорт httpx; тесты подменяют его на httpx.MockTransport.
@@ -62,7 +63,11 @@ def _http() -> httpx.AsyncClient:
 
 def _fernet() -> Fernet:
     secret = os.environ.get("SECRET_KEY", "dev-secret-change-me")
-    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(f"yandex-disk:{secret}".encode()).digest()))
+    return Fernet(
+        base64.urlsafe_b64encode(
+            hashlib.sha256(f"yandex-disk:{secret}".encode()).digest()
+        )
+    )
 
 
 def seal(token: str) -> str:
@@ -73,7 +78,8 @@ def unseal(token: str) -> str:
     try:
         return _fernet().decrypt(token.encode()).decode()
     except InvalidToken:
-        raise DiskAuthError("Подключите Яндекс Диск заново.") from None
+        msg = "Подключите Яндекс Диск заново."
+        raise DiskAuthError(msg) from None
 
 
 # --- OAuth ---
@@ -94,8 +100,17 @@ async def start(principal_id: uuid.UUID, next_path: str, redirect: str) -> str:
     """Запоминает state и code_verifier в Redis и возвращает адрес страницы входа Яндекса."""
     state = secrets.token_urlsafe(24)
     verifier = secrets.token_urlsafe(48)
-    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-    payload = {"principal": str(principal_id), "verifier": verifier, "next": next_path, "redirect": redirect}
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
+        .rstrip(b"=")
+        .decode()
+    )
+    payload = {
+        "principal": str(principal_id),
+        "verifier": verifier,
+        "next": next_path,
+        "redirect": redirect,
+    }
     await bus.r.set(_state_key(state), json.dumps(payload), ex=STATE_TTL)
     query = {
         "response_type": "code",
@@ -119,27 +134,38 @@ def _tokens(data: dict) -> Tokens:
     return Tokens(
         access=data["access_token"],
         refresh=data.get("refresh_token", ""),
-        expires_at=datetime.now(UTC) + timedelta(seconds=int(data.get("expires_in", 3600))),
+        expires_at=datetime.now(UTC)
+        + timedelta(seconds=int(data.get("expires_in", 3600))),
     )
 
 
 async def _token_request(form: dict[str, str]) -> Tokens:
-    form = {**form, "client_id": client_id(), "client_secret": os.environ.get("YANDEX_CLIENT_SECRET", "")}
+    form = {
+        **form,
+        "client_id": client_id(),
+        "client_secret": os.environ.get("YANDEX_CLIENT_SECRET", ""),
+    }
     async with _http() as http:
         resp = await http.post(f"{OAUTH_URL}/token", data=form)
     if resp.status_code == 400:
-        raise DiskAuthError("Яндекс не подтвердил доступ к Диску. Подключите Диск заново.")
+        msg = "Яндекс не подтвердил доступ к Диску. Подключите Диск заново."
+        raise DiskAuthError(msg)
     if resp.status_code != 200:
-        raise DiskError("Яндекс ID временно недоступен. Попробуйте позже.")
+        msg = "Яндекс ID временно недоступен. Попробуйте позже."
+        raise DiskError(msg)
     return _tokens(resp.json())
 
 
 async def exchange(code: str, verifier: str) -> Tokens:
-    return await _token_request({"grant_type": "authorization_code", "code": code, "code_verifier": verifier})
+    return await _token_request(
+        {"grant_type": "authorization_code", "code": code, "code_verifier": verifier}
+    )
 
 
 async def refresh(refresh_token: str) -> Tokens:
-    return await _token_request({"grant_type": "refresh_token", "refresh_token": refresh_token})
+    return await _token_request(
+        {"grant_type": "refresh_token", "refresh_token": refresh_token}
+    )
 
 
 # --- REST API Диска ---
@@ -149,12 +175,16 @@ def _check(resp: httpx.Response) -> None:
     if resp.status_code < 400:
         return
     if resp.status_code in (401, 403):
-        raise DiskAuthError("Доступ к Яндекс Диску отозван. Подключите Диск заново.")
+        msg = "Доступ к Яндекс Диску отозван. Подключите Диск заново."
+        raise DiskAuthError(msg)
     if resp.status_code in (413, 507):
-        raise DiskError("На Яндекс Диске не хватает места для файла.")
+        msg = "На Яндекс Диске не хватает места для файла."
+        raise DiskError(msg)
     if resp.status_code == 423:
-        raise DiskError("Яндекс Диск временно ограничил загрузку. Попробуйте позже.")
-    raise DiskError("Яндекс Диск не принял файл. Попробуйте ещё раз.")
+        msg = "Яндекс Диск временно ограничил загрузку. Попробуйте позже."
+        raise DiskError(msg)
+    msg = "Яндекс Диск не принял файл. Попробуйте ещё раз."
+    raise DiskError(msg)
 
 
 def _auth(token: str) -> dict[str, str]:
@@ -179,9 +209,12 @@ def _candidates(stem: str, ext: str):
 @dataclass
 class Uploaded:
     name: str
-    path: str  # путь на Диске пользователя, например disk:/Приложения/<название>/Итоги.pptx
-    folder_url: str  # папка в веб-интерфейсе Диска
-    docs_url: str  # файл в Яндекс Документах (просмотр и редактирование PPTX)
+    # Путь на Диске пользователя, например disk:/Приложения/<название>/Итоги.pptx.
+    path: str
+    # Папка в веб-интерфейсе Диска.
+    folder_url: str
+    # Файл в Яндекс Документах (просмотр и редактирование PPTX)
+    docs_url: str
 
 
 def docs_url(disk_path: str) -> str:
@@ -200,17 +233,35 @@ def folder_url(disk_path: str) -> str:
 
 
 async def upload(token: str, stem: str, ext: str, data: bytes, mime: str) -> Uploaded:
-    """Кладёт файл в папку приложения, не перезаписывая: при совпадении имени добавляет «(2)», «(3)»…"""
+    """Кладёт файл в папку приложения, не перезаписывая: при совпадении имени добавляет «(2)», «(3)»…."""
     async with _http() as http:
         for name in _candidates(stem, ext):
-            resp = await http.get(f"{DISK_API}/resources/upload", params={"path": f"app:/{name}", "overwrite": "false"}, headers=_auth(token))
+            resp = await http.get(
+                f"{DISK_API}/resources/upload",
+                params={"path": f"app:/{name}", "overwrite": "false"},
+                headers=_auth(token),
+            )
             if resp.status_code == 409:
                 continue
             _check(resp)
             href = resp.json()["href"]
             put = await http.put(href, content=data, headers={"Content-Type": mime})
             _check(put)
-            meta = await http.get(f"{DISK_API}/resources", params={"path": f"app:/{name}", "fields": "path"}, headers=_auth(token))
-            path = meta.json().get("path", f"app:/{name}") if meta.status_code == 200 else f"app:/{name}"
-            return Uploaded(name=name, path=path, folder_url=folder_url(path), docs_url=docs_url(path))
-    raise DiskError("В папке приложения на Диске слишком много файлов с таким именем.")
+            meta = await http.get(
+                f"{DISK_API}/resources",
+                params={"path": f"app:/{name}", "fields": "path"},
+                headers=_auth(token),
+            )
+            path = (
+                meta.json().get("path", f"app:/{name}")
+                if meta.status_code == 200
+                else f"app:/{name}"
+            )
+            return Uploaded(
+                name=name,
+                path=path,
+                folder_url=folder_url(path),
+                docs_url=docs_url(path),
+            )
+    msg = "В папке приложения на Диске слишком много файлов с таким именем."
+    raise DiskError(msg)

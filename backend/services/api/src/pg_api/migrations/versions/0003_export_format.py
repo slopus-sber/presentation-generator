@@ -14,7 +14,10 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("exports", sa.Column("format", sa.String(10), nullable=False, server_default="pptx"))
+    op.add_column(
+        "exports",
+        sa.Column("format", sa.String(10), nullable=False, server_default="pptx"),
+    )
 
 
 def downgrade() -> None:

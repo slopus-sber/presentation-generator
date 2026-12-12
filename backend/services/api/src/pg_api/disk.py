@@ -60,7 +60,9 @@ def _stem(title: str) -> str:
     return re.sub(r"\s+", " ", clean).strip()[:120] or "Презентация"
 
 
-async def deliver(project_id: uuid.UUID, export_id: uuid.UUID, principal_id: uuid.UUID) -> None:
+async def deliver(
+    project_id: uuid.UUID, export_id: uuid.UUID, principal_id: uuid.UUID
+) -> None:
     event: dict
     try:
         async with Session() as db:
@@ -70,21 +72,41 @@ async def deliver(project_id: uuid.UUID, export_id: uuid.UUID, principal_id: uui
             if export is None or project is None:
                 return
             if link is None:
-                raise yandex.DiskAuthError("Подключите Яндекс Диск.")
+                msg = "Подключите Яндекс Диск."
+                raise yandex.DiskAuthError(msg)
             try:
                 token = await access_token(db, link)
                 data = await storage.get(export.s3_key)
-                done = await yandex.upload(token, _stem(project.title), export.format, data, EXPORT_MIME[export.format])
+                done = await yandex.upload(
+                    token,
+                    _stem(project.title),
+                    export.format,
+                    data,
+                    EXPORT_MIME[export.format],
+                )
             except yandex.DiskAuthError:
-                await db.delete(link)  # доступ отозван — при следующей попытке попросим войти заново
+                # Доступ отозван — при следующей попытке попросим войти заново.
+                await db.delete(link)
                 await db.commit()
                 raise
-        event = {"t": "disk", "ok": True, "name": done.name, "path": done.path, "url": done.docs_url or done.folder_url, "folder_url": done.folder_url, "format": export.format}
+        event = {
+            "t": "disk",
+            "ok": True,
+            "name": done.name,
+            "path": done.path,
+            "url": done.docs_url or done.folder_url,
+            "folder_url": done.folder_url,
+            "format": export.format,
+        }
     except yandex.DiskAuthError as e:
         event = {"t": "disk", "ok": False, "error": str(e), "reconnect": True}
     except yandex.DiskError as e:
         event = {"t": "disk", "ok": False, "error": str(e)}
     except Exception:
         log.exception("Не удалось загрузить экспорт %s на Яндекс Диск", export_id)
-        event = {"t": "disk", "ok": False, "error": "Не получилось сохранить на Яндекс Диск. Попробуйте ещё раз."}
+        event = {
+            "t": "disk",
+            "ok": False,
+            "error": "Не получилось сохранить на Яндекс Диск. Попробуйте ещё раз.",
+        }
     await bus.publish(str(project_id), event)

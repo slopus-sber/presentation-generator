@@ -2,31 +2,64 @@
 
 import re
 import uuid
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.responses import RedirectResponse, StreamingResponse
-from pg_core.models import Deck, EditJob, ExportFormat, ExportJob, GenerateJob, SourceFile
+from pg_core.models import (
+    Deck,
+    EditJob,
+    ExportFormat,
+    ExportJob,
+    GenerateJob,
+    SourceFile,
+)
 from pg_core.storage import EXPORT_MIME, Storage
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import access, auth, bus, disk, service, yandex
-from .db import DeckRow, Export, Message, Principal, Project, ProjectMember, Run, Session, Source, User, YandexDisk
+from .db import (
+    DeckRow,
+    Export,
+    Message,
+    Principal,
+    Project,
+    ProjectMember,
+    Run,
+    Session,
+    Source,
+    User,
+    YandexDisk,
+)
 
 ALLOWED = {".docx", ".pdf", ".pptx", ".txt", ".md"}
 MAX_FILE_MB = 30
+MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024
 MAX_FILES = 10
+MIN_PASSWORD = 8
 
 router = APIRouter(prefix="/api")
 storage = Storage.from_env()
 
 
-async def get_db():
+async def get_db() -> AsyncIterator[AsyncSession]:
+    """Сессия базы на время запроса."""
     async with Session() as db:
         yield db
 
@@ -35,6 +68,7 @@ Db = Annotated[AsyncSession, Depends(get_db)]
 
 
 async def me(request: Request, response: Response, db: Db) -> Principal:
+    """Посетитель запроса: по cookie сессии или новый гость."""
     principal = await auth.current_principal(request, response, db)
     await db.commit()
     return principal
@@ -44,26 +78,51 @@ Me = Annotated[Principal, Depends(me)]
 
 
 NOT_FOUND = "Презентация не найдена или доступ к ней закрыт"
-READ_ONLY = "У вас доступ только на просмотр — попросите владельца открыть доступ на редактирование"
+READ_ONLY = (
+    "У вас доступ только на просмотр — "
+    "попросите владельца открыть доступ на редактирование"
+)
+OWNER_ONLY = "Это может сделать только владелец презентации"
+BUSY = "Дождитесь, пока закончится предыдущий запрос"
+NOT_READY = "Презентация ещё не готова"
+
+# Ответ 422 сохраняет схему ошибки валидации FastAPI.
+_VALIDATION = {
+    "application/json": {"schema": {"$ref": "#/components/schemas/HTTPValidationError"}}
+}
+
+# Ошибки доступа к проекту из _open: 404 — нет доступа, 403 — мало прав.
+_NO_PROJECT = {"description": NOT_FOUND}
+_NO_RIGHTS = {"description": "Недостаточно прав"}
 
 
-async def _open(db: AsyncSession, principal: Principal, project_id: str, need: access.Role) -> tuple[Project, access.Role]:
-    """Проект и роль посетителя. Нет доступа — 404 (не выдаём, что проект существует); мало прав — 403."""
+async def _open(
+    db: AsyncSession, principal: Principal, project_id: str, need: access.Role
+) -> tuple[Project, access.Role]:
+    """Проект и роль посетителя.
+
+    Нет доступа — 404 (не выдаём, что проект существует); мало прав — 403.
+    """
     try:
         pid = uuid.UUID(project_id)
     except ValueError:
         raise HTTPException(404, NOT_FOUND) from None
     project = await db.get(Project, pid)
-    role = await access.resolve(db, project, principal.id) if project is not None else None
+    role = (
+        await access.resolve(db, project, principal.id) if project is not None else None
+    )
     if project is None or role is None:
         raise HTTPException(404, NOT_FOUND)
     if not access.allows(role, need):
-        raise HTTPException(403, "Это может сделать только владелец презентации" if need == "owner" else READ_ONLY)
+        raise HTTPException(403, OWNER_ONLY if need == "owner" else READ_ONLY)
     return project, role
 
 
 def _sharing_view(project: Project, role: access.Role) -> dict[str, Any]:
-    """Режим доступа; токен ссылки видит только владелец — участник не может переслать отозванную ссылку."""
+    """Режим доступа; токен ссылки видит только владелец.
+
+    Так участник не может переслать отозванную ссылку.
+    """
     view: dict[str, Any] = {"role": role, "access": project.access}
     if role == "owner":
         view["share_token"] = project.share_token
@@ -71,6 +130,7 @@ def _sharing_view(project: Project, role: access.Role) -> dict[str, Any]:
 
 
 def _safe_name(name: str) -> str:
+    """Имя файла без каталогов и служебных символов."""
     name = Path(name or "file").name
     return re.sub(r"[^\w.\- ()]+", "_", name)[:120] or "file"
 
@@ -79,45 +139,82 @@ def _safe_name(name: str) -> str:
 
 
 async def _user_view(db: AsyncSession, principal: Principal) -> dict[str, Any]:
+    """Аккаунт посетителя для клиента; гость — user: null."""
     user = await db.get(User, principal.user_id) if principal.user_id else None
-    return {"user": {"id": str(user.id), "email": user.email, "name": user.name} if user else None}
+    return {
+        "user": {"id": str(user.id), "email": user.email, "name": user.name}
+        if user
+        else None
+    }
 
 
 @router.get("/me")
 async def get_me(db: Db, principal: Me) -> dict[str, Any]:
+    """Текущий аккаунт."""
     return await _user_view(db, principal)
 
 
-EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+def _is_email(email: str) -> bool:
+    """Адрес вида name@host.zone: одна @, без пробелов, в домене есть точка внутри."""
+    local, at, domain = email.partition("@")
+    return (
+        bool(at and local)
+        and "@" not in domain
+        and "." in domain[1:-1]
+        and not any(c.isspace() for c in email)
+    )
 
 
 class RegisterIn(BaseModel):
+    """Данные регистрации."""
+
     email: str = Field(max_length=320)
     password: str = Field(max_length=200)
     name: str = Field(default="", max_length=200)
 
 
 class LoginIn(BaseModel):
+    """Данные входа."""
+
     email: str = Field(max_length=320)
     password: str = Field(max_length=200)
 
 
 def _check_email(email: str) -> str:
+    """Адрес почты в нижнем регистре; неверный — 422."""
     email = email.strip().lower()
-    if not EMAIL_RE.match(email):
-        raise HTTPException(422, "Проверьте адрес почты: он должен быть вида name@example.ru")
+    if not _is_email(email):
+        raise HTTPException(
+            422, "Проверьте адрес почты: он должен быть вида name@example.ru"
+        )
     return email
 
 
-@router.post("/auth/register")
-async def register(body: RegisterIn, request: Request, response: Response, db: Db) -> dict[str, Any]:
+@router.post(
+    "/auth/register",
+    responses={
+        409: {"description": "Аккаунт с такой почтой уже есть"},
+        422: {
+            "description": "Неверная почта или слишком короткий пароль",
+            "content": _VALIDATION,
+        },
+    },
+)
+async def register(
+    body: RegisterIn, request: Request, response: Response, db: Db
+) -> dict[str, Any]:
+    """Регистрация; проекты гостя переходят в новый аккаунт."""
     email = _check_email(body.email)
-    if len(body.password) < 8:
+    if len(body.password) < MIN_PASSWORD:
         raise HTTPException(422, "Пароль должен быть не короче 8 символов")
     if (await db.execute(select(User).where(User.email == email))).scalar_one_or_none():
         raise HTTPException(409, "Аккаунт с такой почтой уже есть — войдите")
-    guest = await auth.current_principal(request, response, db, create=False)
-    user = User(email=email, name=body.name.strip(), password_hash=auth.hash_password(body.password))
+    guest = await auth.known_principal(request, db)
+    user = User(
+        email=email,
+        name=body.name.strip(),
+        password_hash=auth.hash_password(body.password),
+    )
     db.add(user)
     await db.flush()
     owner = await auth.principal_of(db, user)
@@ -127,12 +224,23 @@ async def register(body: RegisterIn, request: Request, response: Response, db: D
     return {**await _user_view(db, owner), "moved": moved}
 
 
-@router.post("/auth/login")
-async def login(body: LoginIn, request: Request, response: Response, db: Db) -> dict[str, Any]:
-    user = (await db.execute(select(User).where(User.email == _check_email(body.email)))).scalar_one_or_none()
+@router.post(
+    "/auth/login",
+    responses={
+        401: {"description": "Неверная почта или пароль"},
+        422: {"description": "Неверный адрес почты", "content": _VALIDATION},
+    },
+)
+async def login(
+    body: LoginIn, request: Request, response: Response, db: Db
+) -> dict[str, Any]:
+    """Вход; проекты гостя переходят в аккаунт."""
+    user = (
+        await db.execute(select(User).where(User.email == _check_email(body.email)))
+    ).scalar_one_or_none()
     if user is None or not auth.check_password(user.password_hash, body.password):
         raise HTTPException(401, "Неверная почта или пароль")
-    guest = await auth.current_principal(request, response, db, create=False)
+    guest = await auth.known_principal(request, db)
     owner = await auth.principal_of(db, user)
     moved = await auth.claim(db, guest, owner)
     await db.commit()
@@ -142,6 +250,7 @@ async def login(body: LoginIn, request: Request, response: Response, db: Db) -> 
 
 @router.post("/auth/logout")
 async def logout(response: Response, db: Db) -> dict[str, Any]:
+    """Выход: посетитель становится новым гостем."""
     guest = Principal()
     db.add(guest)
     await db.commit()
@@ -155,83 +264,151 @@ async def logout(response: Response, db: Db) -> dict[str, Any]:
 @router.get("/projects")
 async def list_projects(db: Db, principal: Me) -> list[dict[str, Any]]:
     """Свои проекты и проекты, открытые по ссылке (пока ссылка действует)."""
-    shared = select(ProjectMember.project_id).where(ProjectMember.principal_id == principal.id)
+    shared = select(ProjectMember.project_id).where(
+        ProjectMember.principal_id == principal.id
+    )
     rows = (
         await db.execute(
             select(Project)
-            .where((Project.owner_id == principal.id) | (Project.id.in_(shared) & (Project.access != "private")))
+            .where(
+                (Project.owner_id == principal.id)
+                | (Project.id.in_(shared) & (Project.access != "private"))
+            )
             .order_by(Project.updated_at.desc())
         )
     ).scalars()
     projects = list(rows)
     decks = {
         d.project_id: d
-        for d in (await db.execute(select(DeckRow).where(DeckRow.project_id.in_([p.id for p in projects])))).scalars()
+        for d in (
+            await db.execute(
+                select(DeckRow).where(DeckRow.project_id.in_([p.id for p in projects]))
+            )
+        ).scalars()
     }
     out = []
     for p in projects:
         view = service.project_brief(p)
-        view["role"] = access.role_for(p, principal.id, True)
+        view["role"] = access.role_for(p, principal.id, is_member=True)
         view["access"] = p.access
         d = decks.get(p.id)
         if d and d.document.get("slides"):
-            view["cover"] = d.document["slides"][0]  # титульный слайд для миниатюры
+            # Титульный слайд для миниатюры.
+            view["cover"] = d.document["slides"][0]
         out.append(view)
     return out
 
 
-@router.post("/projects", status_code=201)
+@dataclass
+class NewProjectForm:
+    """Поля формы создания проекта, кроме файлов."""
+
+    prompt: Annotated[str, Form(max_length=200_000)] = ""
+    slides: Annotated[int, Form(ge=5, le=20)] = 10
+    speaker: Annotated[str, Form(max_length=200)] = ""
+
+
+async def _store_sources(
+    project: Project, files: list[UploadFile]
+) -> list[tuple[SourceFile, int]]:
+    """Файлы проекта в хранилище с размерами; неподходящий тип — 422, большой — 413."""
+    sources: list[tuple[SourceFile, int]] = []
+    for i, f in enumerate(files):
+        name = _safe_name(f.filename or "")
+        suffix = Path(name).suffix.lower()
+        if suffix not in ALLOWED:
+            raise HTTPException(422, f"«{name}»: поддерживаются DOCX, PDF, PPTX и TXT")
+        data = await f.read(MAX_FILE_BYTES + 1)
+        if len(data) > MAX_FILE_BYTES:
+            raise HTTPException(413, f"«{name}» больше {MAX_FILE_MB} МБ")
+        key = f"projects/{project.id}/sources/{i}-{uuid.uuid4().hex[:8]}{suffix}"
+        await storage.put(key, data)
+        sources.append((SourceFile(key=key, name=name), len(data)))
+    return sources
+
+
+@router.post(
+    "/projects",
+    status_code=201,
+    responses={
+        413: {"description": "Файл больше допустимого размера"},
+        422: {
+            "description": "Нет темы и файлов, лишние файлы или неверный формат",
+            "content": _VALIDATION,
+        },
+    },
+)
 async def create_project(
     db: Db,
     principal: Me,
-    prompt: Annotated[str, Form(max_length=200_000)] = "",
-    slides: Annotated[int, Form(ge=5, le=20)] = 10,
-    speaker: Annotated[str, Form(max_length=200)] = "",
+    form: Annotated[NewProjectForm, Depends()],
     files: Annotated[list[UploadFile] | None, File()] = None,
 ) -> dict[str, Any]:
+    """Новый проект и запуск генерации по теме или материалам."""
     files = [f for f in (files or []) if f.filename]
-    if not prompt.strip() and not files:
-        raise HTTPException(422, "Напишите тему, вставьте текст доклада или прикрепите файл")
+    prompt, speaker = form.prompt.strip(), form.speaker.strip()
+    if not prompt and not files:
+        raise HTTPException(
+            422, "Напишите тему, вставьте текст доклада или прикрепите файл"
+        )
     if len(files) > MAX_FILES:
         raise HTTPException(422, f"Можно прикрепить не больше {MAX_FILES} файлов")
 
-    first_line = prompt.strip().splitlines()[0][:120] if prompt.strip() else Path(files[0].filename).stem
-    project = Project(owner_id=principal.id, title=first_line or "Новая презентация", status="generating")
+    if prompt:
+        first_line = prompt.splitlines()[0][:120]
+    else:
+        first_line = Path(files[0].filename or "").stem
+    project = Project(
+        owner_id=principal.id,
+        title=first_line or "Новая презентация",
+        status="generating",
+    )
     db.add(project)
     await db.flush()
 
-    sources: list[SourceFile] = []
-    for i, f in enumerate(files):
-        name = _safe_name(f.filename)
-        if Path(name).suffix.lower() not in ALLOWED:
-            raise HTTPException(422, f"«{name}»: поддерживаются DOCX, PDF, PPTX и TXT")
-        data = await f.read(MAX_FILE_MB * 1024 * 1024 + 1)
-        if len(data) > MAX_FILE_MB * 1024 * 1024:
-            raise HTTPException(413, f"«{name}» больше {MAX_FILE_MB} МБ")
-        key = f"projects/{project.id}/sources/{i}-{uuid.uuid4().hex[:8]}{Path(name).suffix.lower()}"
-        await storage.put(key, data)
-        db.add(Source(project_id=project.id, name=name, s3_key=key, size=len(data)))
-        sources.append(SourceFile(key=key, name=name))
-
-    meta = {"files": [s.name for s in sources], "slides": slides}
-    if speaker.strip():
-        meta["speaker"] = speaker.strip()
-    await service.add_message(db, project.id, "user", prompt.strip(), meta)
+    stored = await _store_sources(project, files)
+    for src, size in stored:
+        db.add(Source(project_id=project.id, name=src.name, s3_key=src.key, size=size))
+    sources = [src for src, _ in stored]
+    meta: dict[str, Any] = {"files": [s.name for s in sources], "slides": form.slides}
+    if speaker:
+        meta["speaker"] = speaker
+    await service.add_message(db, project.id, "user", prompt, meta)
     run = Run(project_id=project.id, kind="generate", status="queued")
     db.add(run)
     await db.commit()
     await bus.enqueue(
-        GenerateJob(run_id=str(run.id), project_id=str(project.id), prompt=prompt, sources=sources, slides=slides, speaker=speaker.strip())
+        GenerateJob(
+            run_id=str(run.id),
+            project_id=str(project.id),
+            prompt=form.prompt,
+            sources=sources,
+            slides=form.slides,
+            speaker=speaker,
+        )
     )
     return {**service.project_brief(project), "role": "owner", "access": project.access}
 
 
-@router.get("/projects/{project_id}")
+@router.get("/projects/{project_id}", responses={404: _NO_PROJECT})
 async def get_project(project_id: str, db: Db, principal: Me) -> dict[str, Any]:
+    """Проект с документом, чатом, файлами и активным запуском."""
     project, role = await _open(db, principal, project_id, "viewer")
     deck = await db.get(DeckRow, project.id)
-    messages = (await db.execute(select(Message).where(Message.project_id == project.id).order_by(Message.created_at))).scalars()
-    sources = (await db.execute(select(Source).where(Source.project_id == project.id).order_by(Source.created_at))).scalars()
+    messages = (
+        await db.execute(
+            select(Message)
+            .where(Message.project_id == project.id)
+            .order_by(Message.created_at)
+        )
+    ).scalars()
+    sources = (
+        await db.execute(
+            select(Source)
+            .where(Source.project_id == project.id)
+            .order_by(Source.created_at)
+        )
+    ).scalars()
     return {
         **service.project_brief(project),
         **_sharing_view(project, role),
@@ -243,8 +420,13 @@ async def get_project(project_id: str, db: Db, principal: Me) -> dict[str, Any]:
     }
 
 
-@router.delete("/projects/{project_id}", status_code=204)
+@router.delete(
+    "/projects/{project_id}",
+    status_code=204,
+    responses={403: _NO_RIGHTS, 404: _NO_PROJECT},
+)
 async def delete_project(project_id: str, db: Db, principal: Me) -> Response:
+    """Удаление проекта владельцем вместе с файлами."""
     project, _ = await _open(db, principal, project_id, "owner")
     await db.execute(delete(Project).where(Project.id == project.id))
     await db.commit()
@@ -256,12 +438,22 @@ async def delete_project(project_id: str, db: Db, principal: Me) -> Response:
 
 
 class AccessIn(BaseModel):
+    """Новый режим доступа по ссылке."""
+
     access: access.Access
 
 
-@router.put("/projects/{project_id}/access")
-async def set_access(project_id: str, body: AccessIn, db: Db, principal: Me) -> dict[str, Any]:
-    """Владелец меняет режим ссылки: private — только владелец, view — просмотр, edit — правка."""
+@router.put(
+    "/projects/{project_id}/access",
+    responses={403: _NO_RIGHTS, 404: _NO_PROJECT},
+)
+async def set_access(
+    project_id: str, body: AccessIn, db: Db, principal: Me
+) -> dict[str, Any]:
+    """Владелец меняет режим ссылки.
+
+    private — только владелец, view — просмотр, edit — правка.
+    """
     project, role = await _open(db, principal, project_id, "owner")
     project.access = body.access
     if body.access != "private" and not project.share_token:
@@ -271,55 +463,95 @@ async def set_access(project_id: str, body: AccessIn, db: Db, principal: Me) -> 
     return _sharing_view(project, role)
 
 
-@router.post("/projects/{project_id}/access/reset")
+@router.post(
+    "/projects/{project_id}/access/reset",
+    responses={403: _NO_RIGHTS, 404: _NO_PROJECT},
+)
 async def reset_link(project_id: str, db: Db, principal: Me) -> dict[str, Any]:
     """Новая ссылка: старая перестаёт работать, все, кто открыл её, теряют доступ."""
     project, role = await _open(db, principal, project_id, "owner")
     project.share_token = access.new_token()
-    await db.execute(delete(ProjectMember).where(ProjectMember.project_id == project.id))
+    await db.execute(
+        delete(ProjectMember).where(ProjectMember.project_id == project.id)
+    )
     await db.commit()
     await access.notify(project.id)
     return _sharing_view(project, role)
 
 
-@router.post("/shared/{token}")
+@router.post(
+    "/shared/{token}", responses={404: {"description": "Ссылка недействительна"}}
+)
 async def open_shared(token: str, db: Db, principal: Me) -> dict[str, Any]:
-    """Посетитель открыл ссылку-приглашение: добавляем его в участники и отдаём id проекта."""
-    project = (await db.execute(select(Project).where(Project.share_token == token[:64]))).scalar_one_or_none() if token else None
+    """Посетитель открыл ссылку-приглашение.
+
+    Добавляем его в участники и отдаём id проекта.
+    """
+    project = (
+        (
+            await db.execute(select(Project).where(Project.share_token == token[:64]))
+        ).scalar_one_or_none()
+        if token
+        else None
+    )
     role = await access.join(db, project, principal.id) if project is not None else None
     if project is None or role is None:
-        raise HTTPException(404, "Ссылка недействительна: владелец закрыл доступ или выдал новую ссылку")
+        raise HTTPException(
+            404, "Ссылка недействительна: владелец закрыл доступ или выдал новую ссылку"
+        )
     await db.commit()
     return {"id": str(project.id), "role": role}
 
 
 class MessageIn(BaseModel):
+    """Сообщение в чат; slide — слайд, открытый в редакторе."""
+
     text: str = Field(min_length=1, max_length=4000)
-    slide: int | None = Field(default=None, ge=1, le=100)  # слайд, открытый в редакторе
+    slide: int | None = Field(default=None, ge=1, le=100)
 
 
-@router.post("/projects/{project_id}/messages", status_code=201)
-async def post_message(project_id: str, body: MessageIn, db: Db, principal: Me) -> dict[str, Any]:
-    """Сообщение в чат: правка готовой презентации словами или повтор генерации, если её ещё нет."""
+@router.post(
+    "/projects/{project_id}/messages",
+    status_code=201,
+    responses={403: _NO_RIGHTS, 404: _NO_PROJECT, 409: {"description": BUSY}},
+)
+async def post_message(
+    project_id: str, body: MessageIn, db: Db, principal: Me
+) -> dict[str, Any]:
+    """Сообщение в чат.
+
+    Правка готовой презентации словами или повтор генерации, если её ещё нет.
+    """
     project, _ = await _open(db, principal, project_id, "editor")
     if await service.active_run(db, project.id):
-        raise HTTPException(409, "Дождитесь, пока закончится предыдущий запрос")
+        raise HTTPException(409, BUSY)
     msg = await service.add_message(db, project.id, "user", body.text.strip())
     deck_row = await db.get(DeckRow, project.id)
     if deck_row is None:
-        # Генерация не удалась раньше: повторяем с исходными материалами и новым текстом.
-        srcs = (await db.execute(select(Source).where(Source.project_id == project.id))).scalars()
+        # Генерация не удалась раньше: повторяем с исходными материалами
+        # и новым текстом.
+        srcs = (
+            await db.execute(select(Source).where(Source.project_id == project.id))
+        ).scalars()
         run = Run(project_id=project.id, kind="generate", status="queued")
         db.add(run)
         project.status = "generating"
         await db.commit()
         await bus.enqueue(
             GenerateJob(
-                run_id=str(run.id), project_id=str(project.id), prompt=body.text, sources=[SourceFile(key=s.s3_key, name=s.name) for s in srcs]
+                run_id=str(run.id),
+                project_id=str(project.id),
+                prompt=body.text,
+                sources=[SourceFile(key=s.s3_key, name=s.name) for s in srcs],
             )
         )
     else:
-        run = Run(project_id=project.id, kind="edit", status="queued", revision=deck_row.revision)
+        run = Run(
+            project_id=project.id,
+            kind="edit",
+            status="queued",
+            revision=deck_row.revision,
+        )
         db.add(run)
         await db.commit()
         await bus.enqueue(
@@ -334,7 +566,17 @@ async def post_message(project_id: str, body: MessageIn, db: Db, principal: Me) 
         )
     view = service.message_view(msg)
     await bus.publish(str(project.id), {"t": "message", "message": view})
-    await bus.publish(str(project.id), {"t": "run", "run_id": str(run.id), "kind": run.kind, "status": "queued", "stage": 0, "message": ""})
+    await bus.publish(
+        str(project.id),
+        {
+            "t": "run",
+            "run_id": str(run.id),
+            "kind": run.kind,
+            "status": "queued",
+            "stage": 0,
+            "message": "",
+        },
+    )
     return view
 
 
@@ -342,13 +584,23 @@ async def post_message(project_id: str, body: MessageIn, db: Db, principal: Me) 
 
 
 class ExportRequest(BaseModel):
+    """Формат файла и куда его отдать: скачать или загрузить на Яндекс Диск."""
+
     format: ExportFormat = "pptx"
     destination: Literal["download", "yandex_disk"] = "download"
 
 
-@router.post("/projects/{project_id}/exports")
-async def request_export(project_id: str, db: Db, principal: Me, body: ExportRequest | None = None) -> dict[str, Any]:
-    """Готовый файл (PPTX или PDF) для текущей ревизии или запуск сборки; о готовности сообщит WebSocket (событие export)."""
+@router.post(
+    "/projects/{project_id}/exports",
+    responses={404: _NO_PROJECT, 409: {"description": NOT_READY}},
+)
+async def request_export(
+    project_id: str, db: Db, principal: Me, body: ExportRequest | None = None
+) -> dict[str, Any]:
+    """Готовый файл (PPTX или PDF) для текущей ревизии или запуск сборки.
+
+    О готовности сообщит WebSocket (событие export).
+    """
     body = body or ExportRequest()
     fmt, to_disk = body.format, body.destination == "yandex_disk"
     project, _ = await _open(db, principal, project_id, "viewer")
@@ -356,10 +608,16 @@ async def request_export(project_id: str, db: Db, principal: Me, body: ExportReq
         raise HTTPException(409, "Подключите Яндекс Диск")
     deck_row = await db.get(DeckRow, project.id)
     if deck_row is None:
-        raise HTTPException(409, "Презентация ещё не готова")
+        raise HTTPException(409, NOT_READY)
     ready = (
         await db.execute(
-            select(Export).where(Export.project_id == project.id, Export.revision == deck_row.revision, Export.format == fmt).limit(1)
+            select(Export)
+            .where(
+                Export.project_id == project.id,
+                Export.revision == deck_row.revision,
+                Export.format == fmt,
+            )
+            .limit(1)
         )
     ).scalar_one_or_none()
     if ready:
@@ -367,7 +625,12 @@ async def request_export(project_id: str, db: Db, principal: Me, body: ExportReq
             disk.spawn(project.id, ready.id, principal.id)
             return {"ready": False, "uploading": True, "format": fmt}
         return {"ready": True, "export_id": str(ready.id), "format": fmt}
-    run = Run(project_id=project.id, kind="export", status="queued", revision=deck_row.revision)
+    run = Run(
+        project_id=project.id,
+        kind="export",
+        status="queued",
+        revision=deck_row.revision,
+    )
     db.add(run)
     await db.commit()
     if to_disk:
@@ -384,8 +647,11 @@ async def request_export(project_id: str, db: Db, principal: Me, body: ExportReq
     return {"ready": False, "run_id": str(run.id), "format": fmt}
 
 
-@router.get("/exports/{export_id}/file")
+@router.get(
+    "/exports/{export_id}/file", responses={404: {"description": "Файл не найден"}}
+)
 async def download_export(export_id: str, db: Db, principal: Me) -> StreamingResponse:
+    """Скачивание собранного файла (PPTX или PDF)."""
     try:
         export = await db.get(Export, uuid.UUID(export_id))
     except ValueError:
@@ -394,11 +660,12 @@ async def download_export(export_id: str, db: Db, principal: Me) -> StreamingRes
         raise HTTPException(404, "Файл не найден")
     project, _ = await _open(db, principal, str(export.project_id), "viewer")
     data = await storage.get(export.s3_key)
-    filename = _safe_name(project.title)[:80] or "Презентация"
+    filename = quote(_safe_name(project.title)[:80] or "Презентация")
+    disposition = f"attachment; filename*=UTF-8''{filename}.{export.format}"
     return StreamingResponse(
         iter([data]),
         media_type=EXPORT_MIME[export.format],
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}.{export.format}"},
+        headers={"Content-Disposition": disposition},
     )
 
 
@@ -412,34 +679,49 @@ def _with_param(path: str, key: str, value: str) -> str:
 @router.get("/integrations/yandex")
 async def yandex_status(db: Db, principal: Me) -> dict[str, Any]:
     link = await db.get(YandexDisk, principal.id)
-    return {"available": yandex.configured(), "connected": link is not None, "login": link.login if link else ""}
+    return {
+        "available": yandex.configured(),
+        "connected": link is not None,
+        "login": link.login if link else "",
+    }
 
 
 @router.get("/integrations/yandex/login")
-async def yandex_login(request: Request, principal: Me, next: str = "/") -> RedirectResponse:
+async def yandex_login(
+    request: Request, principal: Me, next: str = "/"
+) -> RedirectResponse:
     """Уводит на страницу входа Яндекса; после согласия Яндекс вернёт пользователя в callback."""
     if not yandex.configured():
         raise HTTPException(503, "Яндекс Диск не настроен на сервере")
     if not next.startswith("/") or next.startswith("//"):
         next = "/"
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host", "localhost")
+    host = request.headers.get("x-forwarded-host") or request.headers.get(
+        "host", "localhost"
+    )
     proto = request.headers.get("x-forwarded-proto", request.url.scheme)
     url = await yandex.start(principal.id, next, yandex.redirect_uri(host, proto))
     return RedirectResponse(url, status_code=302)
 
 
 @router.get("/integrations/yandex/callback")
-async def yandex_callback(db: Db, state: str = "", code: str = "", error: str = "") -> RedirectResponse:
+async def yandex_callback(
+    db: Db, state: str = "", code: str = "", error: str = ""
+) -> RedirectResponse:
     # Владелец берётся из state, а не из cookie: state одноразовый, случайный и живёт 10 минут,
     # поэтому токены попадают к тому, кто начал вход. Cookie на возврате с Яндекса может не прийти
     # (так ведут себя некоторые встроенные браузеры), а новую cookie callback не ставит.
     saved = await yandex.take_state(state) if state else None
-    principal = await db.get(Principal, uuid.UUID(saved["principal"])) if saved else None
+    principal = (
+        await db.get(Principal, uuid.UUID(saved["principal"])) if saved else None
+    )
     if saved is None or principal is None:
         return RedirectResponse("/?yandex=error", status_code=302)
     next_path = saved["next"]
-    if error or not code:  # пользователь нажал «Отмена» или Яндекс вернул ошибку
-        return RedirectResponse(_with_param(next_path, "yandex", "denied"), status_code=302)
+    # Пользователь нажал «Отмена» или Яндекс вернул ошибку.
+    if error or not code:
+        return RedirectResponse(
+            _with_param(next_path, "yandex", "denied"), status_code=302
+        )
     try:
         tokens = await yandex.exchange(code, saved["verifier"])
         try:
@@ -447,13 +729,22 @@ async def yandex_callback(db: Db, state: str = "", code: str = "", error: str = 
         except yandex.DiskError:
             login = ""
     except yandex.DiskError:
-        return RedirectResponse(_with_param(next_path, "yandex", "error"), status_code=302)
-    link = await db.get(YandexDisk, principal.id) or YandexDisk(principal_id=principal.id)
+        return RedirectResponse(
+            _with_param(next_path, "yandex", "error"), status_code=302
+        )
+    link = await db.get(YandexDisk, principal.id) or YandexDisk(
+        principal_id=principal.id
+    )
     link.login, link.expires_at = login, tokens.expires_at
-    link.access_token, link.refresh_token = yandex.seal(tokens.access), yandex.seal(tokens.refresh)
+    link.access_token, link.refresh_token = (
+        yandex.seal(tokens.access),
+        yandex.seal(tokens.refresh),
+    )
     db.add(link)
     await db.commit()
-    return RedirectResponse(_with_param(next_path, "yandex", "connected"), status_code=302)
+    return RedirectResponse(
+        _with_param(next_path, "yandex", "connected"), status_code=302
+    )
 
 
 @router.delete("/integrations/yandex", status_code=204)
@@ -467,6 +758,7 @@ async def yandex_disconnect(db: Db, principal: Me) -> Response:
 
 @router.get("/health")
 async def health(db: Db) -> dict[str, str]:
+    """Проверка связи с Redis и базой."""
     await bus.r.ping()
     await db.execute(select(1))
     return {"status": "ok", "time": datetime.now(UTC).isoformat()}

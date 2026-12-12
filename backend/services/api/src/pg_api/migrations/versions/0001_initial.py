@@ -1,8 +1,13 @@
-"""Начальная схема: владельцы, пользователи, проекты, источники, чат, запуски, документы, журнал правок, экспорты.
+"""Начальная схема.
+
+Владельцы, пользователи, проекты, источники, чат, запуски, документы,
+журнал правок, экспорты.
 
 Revision ID: 0001
 Revises:
 """
+
+from typing import Any
 
 import sqlalchemy as sa
 from alembic import op
@@ -14,19 +19,31 @@ branch_labels = None
 depends_on = None
 
 
-def _id() -> sa.Column:
+def _id() -> sa.Column[Any]:
     return sa.Column("id", pg.UUID(as_uuid=True), primary_key=True)
 
 
-def _created() -> sa.Column:
-    return sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False)
+def _created() -> sa.Column[Any]:
+    return sa.Column(
+        "created_at",
+        sa.DateTime(timezone=True),
+        server_default=sa.func.now(),
+        nullable=False,
+    )
 
 
-def _project_fk() -> sa.Column:
-    return sa.Column("project_id", pg.UUID(as_uuid=True), sa.ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+def _project_fk() -> sa.Column[Any]:
+    return sa.Column(
+        "project_id",
+        pg.UUID(as_uuid=True),
+        sa.ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
 
 
 def upgrade() -> None:
+    """Создаёт таблицы."""
     op.create_table(
         "users",
         _id(),
@@ -38,18 +55,34 @@ def upgrade() -> None:
     op.create_table(
         "principals",
         _id(),
-        sa.Column("user_id", pg.UUID(as_uuid=True), sa.ForeignKey("users.id", ondelete="CASCADE"), unique=True),
+        sa.Column(
+            "user_id",
+            pg.UUID(as_uuid=True),
+            sa.ForeignKey("users.id", ondelete="CASCADE"),
+            unique=True,
+        ),
         _created(),
     )
     op.create_table(
         "projects",
         _id(),
-        sa.Column("owner_id", pg.UUID(as_uuid=True), sa.ForeignKey("principals.id", ondelete="CASCADE"), nullable=False, index=True),
+        sa.Column(
+            "owner_id",
+            pg.UUID(as_uuid=True),
+            sa.ForeignKey("principals.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        ),
         sa.Column("title", sa.String(300), nullable=False),
         sa.Column("status", sa.String(20), nullable=False),
         sa.Column("slide_count", sa.Integer, nullable=False),
         _created(),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.func.now(),
+            nullable=False,
+        ),
     )
     op.create_table(
         "sources",
@@ -82,10 +115,20 @@ def upgrade() -> None:
     )
     op.create_table(
         "decks",
-        sa.Column("project_id", pg.UUID(as_uuid=True), sa.ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True),
+        sa.Column(
+            "project_id",
+            pg.UUID(as_uuid=True),
+            sa.ForeignKey("projects.id", ondelete="CASCADE"),
+            primary_key=True,
+        ),
         sa.Column("revision", sa.Integer, nullable=False),
         sa.Column("document", pg.JSONB, nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.func.now(),
+            nullable=False,
+        ),
     )
     op.create_table(
         "deck_ops",
@@ -108,5 +151,16 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    for table in ("exports", "deck_ops", "decks", "runs", "messages", "sources", "projects", "principals", "users"):
+    """Удаляет таблицы."""
+    for table in (
+        "exports",
+        "deck_ops",
+        "decks",
+        "runs",
+        "messages",
+        "sources",
+        "projects",
+        "principals",
+        "users",
+    ):
         op.drop_table(table)
