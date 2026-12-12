@@ -83,7 +83,7 @@ npm run check        # tsc + lint
 ## Docker
 
 - `backend/services/api/Dockerfile` и `backend/services/generator/Dockerfile`: контекст сборки — `backend/`, uv ставит один пакет и `pg-core` в `.venv`, рантайм `python:3.12-slim` от пользователя `app`.
-- `frontend/Dockerfile`: сборка Vite на `node:22-alpine`, раздача `dist/` через nginx; `frontend/nginx.conf` проксирует `/api/` и WebSocket `/api/ws/` на сервис `api`.
+- `frontend/Dockerfile`: сборка Vite на `node:22-alpine`, раздача `dist/` через nginx без root (`nginx-unprivileged`, порт 8080 в контейнере); `frontend/nginx.conf` проксирует `/api/` и WebSocket `/api/ws/` на сервис `api`.
 - `docker-compose.yml` поднимает postgres, redis, rustfs, api, generator и frontend; шаблон PPTX монтируется в generator. Фронтенд — на http://localhost:8080.
 
 ```bash
