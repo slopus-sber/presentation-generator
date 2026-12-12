@@ -1,0 +1,61 @@
+# Сборка образа фронтенда (Vite + nginx) и публикация в GitVerse Packages.
+# На облачном раннере нет docker.sock, поэтому образ собирает kaniko.
+# Нужны секреты репозитория REGISTRY_USER и REGISTRY_TOKEN — см. .claude/docs/ci.md.
+name: Frontend image
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - frontend/**
+      - .gitverse/workflows/frontend-image.yaml
+  workflow_dispatch:
+
+env:
+  REGISTRY: gitverse.ru
+  IMAGE: gitverse.ru/yakovlev05/presentation-generator-frontend
+
+jobs:
+  build:
+    name: Сборка frontend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Клонировать репозиторий
+        uses: actions/checkout@v4
+
+      - name: Подготовить доступ kaniko к реестру
+        shell: bash
+        env:
+          # Логин по умолчанию — автор push; секрет REGISTRY_USER его переопределяет.
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER || gitverse.actor }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+          DOCKER_DIR: ${{ gitverse.workspace }}/.docker
+        run: |
+          set -euo pipefail
+          # Пробелы и переводы строк, случайно попавшие в секреты, ломают auth.
+          user=$(printf '%s' "$REGISTRY_USER" | tr -d '[:space:]')
+          token=$(printf '%s' "$REGISTRY_TOKEN" | tr -d '[:space:]')
+          if [ -z "$user" ]; then
+            echo "::error::Пустой логин реестра: задайте секрет REGISTRY_USER"; exit 1
+          fi
+          if [ -z "$token" ]; then
+            echo "::error::Пустой токен реестра: задайте секрет REGISTRY_TOKEN"; exit 1
+          fi
+          mkdir -p "$DOCKER_DIR"
+          auth=$(printf '%s:%s' "$user" "$token" | base64 | tr -d '\n')
+          printf '{"auths":{"%s":{"auth":"%s"}}}\n' "$REGISTRY" "$auth" > "$DOCKER_DIR/config.json"
+          chmod 600 "$DOCKER_DIR/config.json"
+          echo "Доступ к $REGISTRY настроен для пользователя $user"
+
+      - name: Собрать и опубликовать образ
+        uses: docker://gcr.io/kaniko-project/executor:v1.24.0
+        env:
+          DOCKER_CONFIG: ${{ gitverse.workspace }}/.docker
+        with:
+          args: >-
+            --context=dir://${{ gitverse.workspace }}/frontend
+            --dockerfile=${{ gitverse.workspace }}/frontend/Dockerfile
+            --destination=${{ env.IMAGE }}:${{ gitverse.sha }}
+            --destination=${{ env.IMAGE }}:latest
+            --verbosity=info

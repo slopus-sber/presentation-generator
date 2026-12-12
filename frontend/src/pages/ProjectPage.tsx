@@ -52,9 +52,11 @@ export function ProjectPage() {
   const showAiChange = () => {
     const target = state.aiChange?.slideId
     const i = target ? slides.findIndex((s) => s.id === target) : -1
-    if (i < 0) return
+    if (i < 0 || !target) {
+      return
+    }
     setCurrent(i)
-    setFlash(target!)
+    setFlash(target)
     window.setTimeout(() => setFlash(null), 2000)
   }
   useEffect(() => {

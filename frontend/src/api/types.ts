@@ -40,7 +40,7 @@ export type ProjectBrief = {
   access?: AccessMode
 }
 
-export type Sharing = { role: Role; access: AccessMode; share_token?: string | null }
+export type Sharing = { role: Role; access: AccessMode; share_token?: string | null | undefined }
 
 // Кто сейчас в редакторе (одна запись — одна вкладка)
 export type PresenceUser = { conn: string; principal: string; name: string; role: Role }

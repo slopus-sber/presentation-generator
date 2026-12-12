@@ -20,3 +20,4 @@
 - [system.md](system.md) — как устроен сервис: страницы и сценарий, api / generator / core, данные, WebSocket, генерация и правки, ограничения.
 - [sharing.md](sharing.md) — совместный доступ по ссылке: режимы, роли, API, события WebSocket, ограничения.
 - [work-plan.md](work-plan.md) — план работ по полному сценарию «лендинг → генерация → редактор → PPTX».
+- [ci.md](ci.md) — CI на GitVerse: сборка Docker-образов kaniko и публикация в GitVerse Packages, нужные секреты.

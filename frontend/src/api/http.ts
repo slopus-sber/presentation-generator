@@ -52,7 +52,7 @@ export const api = {
 
   projects: () => call<ProjectBrief[]>('/projects'),
   project: (id: string) => call<Project>(`/projects/${id}`),
-  deleteProject: (id: string) => call<void>(`/projects/${id}`, { method: 'DELETE' }),
+  deleteProject: (id: string) => call<undefined>(`/projects/${id}`, { method: 'DELETE' }),
   createProject: (form: { prompt: string; slides: number; speaker: string; files: File[] }) => {
     const data = new FormData()
     data.set('prompt', form.prompt)
