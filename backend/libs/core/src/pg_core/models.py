@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 # Версия контракта сообщений очереди. Меняется при несовместимых правках моделей ниже.
-CONTRACT_VERSION = 4
+CONTRACT_VERSION = 5
 
 SlideKind = Literal[
     "title",
@@ -47,11 +47,11 @@ RunStatus = Literal["queued", "running", "done", "error"]
 TOPIC_STAGES_THIRD = "Продумываем структуру"
 STAGES: list[str] = [
     "Читаем материалы",
-    "Скрываем персональные данные",
-    "Находим цифры и даты",
+    "Разбираем содержание",
+    "Продумываем структуру",
     "Составляем слайды",
     "Проверяем слайды",
-    "Готовим редактор",
+    "Открываем редактор",
 ]
 
 
@@ -212,7 +212,8 @@ class GenerateJob(BaseModel):
     project_id: str
     prompt: str
     sources: list[SourceFile] = Field(default_factory=list)
-    slides: int = 10
+    # Сколько слайдов вместе с титульным и финальным; 0 — «Авто»: выбирает модель.
+    slides: int = 0
     # Идёт на титул напрямую и никогда не уходит в LLM.
     speaker: str = ""
     # Режим «по теме», даже если текст задания длиннее TOPIC_MAX_CHARS
@@ -279,6 +280,27 @@ class JobResult(BaseModel):
     export_format: ExportFormat | None = None
 
 
+class DraftDeck(BaseModel):
+    """Черновик презентации, пока модель пишет ответ: слайды по мере готовности.
+
+    Только для показа: цифры уже подставлены из источника, но не проверены.
+    Итоговый документ приходит отдельно, после проверки.
+    """
+
+    # Название; пустое — модель его ещё не написала.
+    title: str = ""
+    # Докладчик для титульного слайда.
+    speaker: str = ""
+    # Содержательные слайды; последний может быть недописан.
+    slides: list[Slide] = Field(default_factory=list)
+    # Модель пишет ещё один слайд, вид которого пока неизвестен.
+    writing: bool = False
+    # Модель дописала ответ: все слайды и название окончательны (до проверки).
+    complete: bool = False
+    # Сколько содержательных слайдов просили.
+    total: int = 0
+
+
 class RunEvent(BaseModel):
     """Событие прогресса generator → браузер (через Redis pub/sub и WebSocket api)."""
 
@@ -289,3 +311,5 @@ class RunEvent(BaseModel):
     stages: list[str] = Field(default_factory=lambda: list(STAGES))
     message: str = ""
     status: RunStatus = "running"
+    # Генерация: черновик слайдов, пока модель пишет ответ.
+    draft: DraftDeck | None = None

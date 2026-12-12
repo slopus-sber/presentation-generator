@@ -59,7 +59,7 @@ export function Workspace({ slides, slide, index, readOnly, edited, flash, actio
           </div>
         )}
         {fallback !== null && <p className="edit-hint warn">{fallback}</p>}
-        {readOnly && <p className="edit-hint">У вас доступ только на просмотр. Скачать PPTX можно кнопкой сверху.</p>}
+        {readOnly && <p className="edit-hint">У вас доступ только на просмотр. Скачать презентацию можно кнопкой «Скачать» сверху.</p>}
         {!readOnly && !edited && <p className="edit-hint">Нажмите на текст, чтобы изменить его. Enter в пункте — новый пункт.</p>}
         {slide && <NotesField key={slide.id} notes={slide.notes} readOnly={readOnly} onCommit={actions.onNotes} />}
       </main>

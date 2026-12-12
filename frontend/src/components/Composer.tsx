@@ -1,11 +1,13 @@
 import { useCallback, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { ACCEPT, checkFiles, MAX_FILES, MAX_MB, useFileDrop } from './composerFiles'
+import { SlidesPicker } from './SlidesPicker'
+import { MAX_SLIDES, MIN_SLIDES, slidesOk } from './slidesLimits'
 
+// slides: 0 — «Авто» (число слайдов выбирает нейросеть), иначе — сколько ввёл пользователь.
 export type ComposerValue = { prompt: string; files: File[]; slides: number; speaker: string }
 
 // Лимит как на сервере (длина поля prompt).
 const MAX_CHARS = 200_000
-const SLIDES = [6, 8, 10, 12, 15]
 
 const sizeLabel = (bytes: number) => (bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} МБ` : `${Math.ceil(bytes / 1024)} КБ`)
 
@@ -87,28 +89,13 @@ function ComposerBar({ slides, busy, showSpeaker, onFiles, onSlides, onShowSpeak
     },
     [onFiles],
   )
-  const slidesChange = useCallback(
-    (e: ChangeEvent<HTMLSelectElement>) => {
-      onSlides(Number(e.target.value))
-    },
-    [onSlides],
-  )
   return (
     <div className="composer-bar">
       <button type="button" className="btn ghost" onClick={pick} disabled={busy}>
         <span className="clip" aria-hidden="true" /> Прикрепить файлы
       </button>
       <input ref={input} type="file" accept={ACCEPT} multiple hidden onChange={picked} />
-      <label className="select">
-        <span>Слайдов</span>
-        <select value={slides} onChange={slidesChange} disabled={busy}>
-          {SLIDES.map((n) => (
-            <option key={n} value={n}>
-              {n}
-            </option>
-          ))}
-        </select>
-      </label>
+      <SlidesPicker slides={slides} busy={busy} onChange={onSlides} />
       {!showSpeaker && (
         <button type="button" className="linkbtn" onClick={onShowSpeaker} disabled={busy}>
           + Указать докладчика
@@ -121,9 +108,16 @@ function ComposerBar({ slides, busy, showSpeaker, onFiles, onSlides, onShowSpeak
   )
 }
 
-function alertText(fileError: string | null, error: string | null, emptyHint: boolean, prompt: string) {
+type Hints = { emptyHint: boolean; slidesHint: boolean }
+
+function alertText(fileError: string | null, error: string | null, { emptyHint, slidesHint }: Hints, value: ComposerValue) {
+  const { prompt } = value
   if (fileError !== null) {
     return fileError
+  }
+  // Пока число набирается, не мешаем: подсказка — только при попытке отправить.
+  if (slidesHint && !slidesOk(value.slides)) {
+    return `Слайдов можно от ${String(MIN_SLIDES)} до ${String(MAX_SLIDES)}. Или выберите «Автоматически».`
   }
   if (error !== null) {
     return error
@@ -160,6 +154,7 @@ function useSetters(set: (patch: Partial<ComposerValue>) => void, files: File[])
 function useComposer({ value, onChange, onSubmit, busy }: Props) {
   const [fileError, setFileError] = useState<string | null>(null)
   const [emptyHint, setEmptyHint] = useState(false)
+  const [slidesHint, setSlidesHint] = useState(false)
   const set = useCallback(
     (patch: Partial<ComposerValue>) => {
       onChange({ ...value, ...patch })
@@ -183,6 +178,8 @@ function useComposer({ value, onChange, onSubmit, busy }: Props) {
   const submit = useCallback(() => {
     if (value.prompt.trim() === '' && value.files.length === 0) {
       setEmptyHint(true)
+    } else if (!slidesOk(value.slides)) {
+      setSlidesHint(true)
     } else if (!busy && value.prompt.length <= MAX_CHARS) {
       onSubmit()
     }
@@ -194,13 +191,13 @@ function useComposer({ value, onChange, onSubmit, busy }: Props) {
     },
     [set],
   )
-  return { fileError, emptyHint, addFiles, submit, setPrompt, ...useSetters(set, value.files) }
+  return { fileError, hints: { emptyHint, slidesHint }, addFiles, submit, setPrompt, ...useSetters(set, value.files) }
 }
 
 // Поле запроса на лендинге: тема одной фразой, текст доклада или файлы с пожеланиями.
 export function Composer(props: Props) {
   const { value, busy, error } = props
-  const { fileError, emptyHint, addFiles, submit, setPrompt, removeFile, setSpeaker, setSlides } = useComposer(props)
+  const { fileError, hints, addFiles, submit, setPrompt, removeFile, setSpeaker, setSlides } = useComposer(props)
   const form = useRef<HTMLFormElement>(null)
   const drag = useFileDrop(form, addFiles)
   const [showSpeaker, setShowSpeaker] = useState(value.speaker !== '')
@@ -214,7 +211,7 @@ export function Composer(props: Props) {
   const openSpeaker = useCallback(() => {
     setShowSpeaker(true)
   }, [])
-  const alert = alertText(fileError, error, emptyHint, value.prompt)
+  const alert = alertText(fileError, error, hints, value)
 
   return (
     <form ref={form} className={`composer${drag ? ' over' : ''}`} onSubmit={formSubmit}>
@@ -233,7 +230,7 @@ export function Composer(props: Props) {
         </p>
       )}
       <p className="hint">
-        Можно прикрепить до {MAX_FILES} файлов DOCX, PDF, PPTX или TXT, каждый до {MAX_MB} МБ. ФИО, телефоны и email скрываются до отправки в нейросеть.
+        Можно прикрепить до {MAX_FILES} файлов: документы Word, PDF, презентации PowerPoint или текстовые файлы, каждый до {MAX_MB} МБ.
       </p>
     </form>
   )

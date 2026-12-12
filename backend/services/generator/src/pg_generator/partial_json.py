@@ -1,0 +1,153 @@
+"""Разбор недописанного JSON: модель ещё пишет ответ, а черновик нужен уже сейчас.
+
+Строка, оборванная на середине, возвращается как есть; ключ без значения,
+незаконченное число или литерал отбрасываются; незакрытые объекты и массивы
+считаются закрытыми. Для итогового ответа используется обычный json.loads.
+"""
+
+from typing import Any
+
+_WS = " \t\r\n"
+_ESCAPES = {
+    '"': '"',
+    "\\": "\\",
+    "/": "/",
+    "b": "\b",
+    "f": "\f",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+}
+_LITERALS = {"true": True, "false": False, "null": None}
+_HEX_DIGITS = 4
+
+
+class _TruncatedError(Exception):
+    """Текст кончился раньше значения: его нельзя показать."""
+
+
+class _Parser:
+    def __init__(self, text: str) -> None:
+        self.s = text
+        self.i = 0
+
+    def ws(self) -> None:
+        while self.i < len(self.s) and self.s[self.i] in _WS:
+            self.i += 1
+
+    def peek(self) -> str:
+        self.ws()
+        if self.i >= len(self.s):
+            raise _TruncatedError
+        return self.s[self.i]
+
+    def value(self) -> object:
+        c = self.peek()
+        if c == "{":
+            return self.obj()
+        if c == "[":
+            return self.arr()
+        if c == '"':
+            return self.string()[0]
+        return self.scalar()
+
+    def obj(self) -> dict[str, Any]:
+        self.i += 1
+        out: dict[str, Any] = {}
+        while True:
+            try:
+                c = self.peek()
+            except _TruncatedError:
+                return out
+            if c == "}":
+                self.i += 1
+                return out
+            if c == ",":
+                self.i += 1
+                continue
+            if c != '"':
+                msg = f"ожидался ключ в позиции {self.i}"
+                raise ValueError(msg)
+            key, closed = self.string()
+            try:
+                if not closed or self.peek() != ":":
+                    return out
+                self.i += 1
+                out[key] = self.value()
+            except _TruncatedError:
+                return out
+
+    def arr(self) -> list[Any]:
+        self.i += 1
+        out: list[Any] = []
+        while True:
+            try:
+                c = self.peek()
+            except _TruncatedError:
+                return out
+            if c == "]":
+                self.i += 1
+                return out
+            if c == ",":
+                self.i += 1
+                continue
+            try:
+                out.append(self.value())
+            except _TruncatedError:
+                return out
+
+    def string(self) -> tuple[str, bool]:
+        """Строка и признак, что закрывающая кавычка уже написана."""
+        self.i += 1
+        buf: list[str] = []
+        s = self.s
+        while self.i < len(s):
+            c = s[self.i]
+            if c == '"':
+                self.i += 1
+                return "".join(buf), True
+            if c != "\\":
+                buf.append(c)
+                self.i += 1
+                continue
+            if self.i + 1 >= len(s):
+                break
+            e = s[self.i + 1]
+            if e == "u":
+                code = s[self.i + 2 : self.i + 2 + _HEX_DIGITS]
+                if len(code) < _HEX_DIGITS:
+                    break
+                buf.append(chr(int(code, 16)))
+                self.i += 2 + _HEX_DIGITS
+            else:
+                buf.append(_ESCAPES.get(e, e))
+                self.i += 2
+        self.i = len(s)
+        return "".join(buf), False
+
+    def scalar(self) -> object:
+        start = self.i
+        while self.i < len(self.s) and self.s[self.i] not in ",]} \t\r\n":
+            self.i += 1
+        if self.i >= len(self.s):
+            # Число или литерал мог быть дописан не до конца.
+            raise _TruncatedError
+        token = self.s[start : self.i]
+        if token in _LITERALS:
+            return _LITERALS[token]
+        try:
+            return float(token) if any(ch in token for ch in ".eE") else int(token)
+        except ValueError as e:
+            msg = f"неверное значение {token!r}"
+            raise ValueError(msg) from e
+
+
+def parse(text: str) -> object:
+    """Значение из начала JSON-текста; None — значения ещё нет или текст не JSON."""
+    start = text.find("{")
+    if start == -1:
+        return None
+    try:
+        return _Parser(text[start:]).value()
+    except (_TruncatedError, ValueError, RecursionError):
+        return None

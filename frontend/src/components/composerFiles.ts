@@ -12,7 +12,7 @@ export function checkFiles(list: FileList, current: File[]) {
   for (const f of Array.from(list)) {
     const ext = f.name.slice(f.name.lastIndexOf('.')).toLowerCase()
     if (!ACCEPT.split(',').includes(ext)) {
-      bad.push(`«${f.name}»: такой формат пока не читаем`)
+      bad.push(`«${f.name}»: такие файлы пока не открываются — прикрепите документ Word, PDF, PowerPoint или текстовый файл`)
     } else if (f.size > MAX_MB * 1024 * 1024) {
       bad.push(`«${f.name}» больше ${MAX_MB} МБ`)
     } else if (!current.some((x) => x.name === f.name && x.size === f.size)) {

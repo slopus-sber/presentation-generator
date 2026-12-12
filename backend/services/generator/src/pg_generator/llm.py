@@ -8,13 +8,17 @@
 import asyncio
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from http import HTTPStatus
 from typing import Any, Protocol
 
 import httpx
 
 log = logging.getLogger(__name__)
+
+# Получает весь текст ответа, написанный моделью к этому моменту.
+TextSink = Callable[[str], Awaitable[None]]
 
 
 class LLMProvider(Protocol):
@@ -26,10 +30,14 @@ class LLMProvider(Protocol):
         schema: dict[str, Any],
         name: str,
         max_tokens: int = ...,
+        on_text: TextSink | None = None,
     ) -> dict[str, Any]:
         """Ответ модели на диалог messages в виде объекта по схеме schema.
 
         max_tokens — предел длины ответа вместе с рассуждением модели.
+        on_text — получает текст ответа по мере того, как модель его пишет
+        (для черновика на экране); провайдер без потокового режима может
+        не вызывать его вовсе.
         """
         ...
 
@@ -93,9 +101,9 @@ class ContentFilterError(LLMError):
     def __init__(self) -> None:
         """Сообщение для пользователя."""
         super().__init__(
-            "Нейросеть отказалась обрабатывать запрос: в тексте есть темы, "
-            "которые она не обсуждает. Уберите из просьбы или доклада "
-            "политические и военные темы и попробуйте ещё раз."
+            "Ассистент не может работать с этим текстом: в нём есть "
+            "политические или военные темы. Уберите их из просьбы или доклада "
+            "и попробуйте ещё раз."
         )
 
 
@@ -126,6 +134,51 @@ def _parse_json(content: str) -> dict[str, Any]:
     return data
 
 
+@dataclass
+class _Reply:
+    """Ответ API: код, текст ответа модели, причина остановки, расход токенов."""
+
+    status: int
+    content: str = ""
+    finish: str | None = None
+    usage: dict[str, Any] = field(default_factory=dict)
+    # Тело ответа с ошибкой — для журнала.
+    error: str = ""
+
+
+async def _feed(on_text: TextSink, text: str) -> None:
+    """Черновик — только показ: его сбой не должен ломать генерацию."""
+    try:
+        await on_text(text)
+    # pylint: disable-next=broad-exception-caught
+    except Exception:
+        log.warning("Не удалось показать черновик ответа", exc_info=True)
+
+
+def _stream_delta(line: str) -> tuple[str, str | None, dict[str, Any]] | None:
+    """Кусок текста, причина остановки и расход токенов из строки SSE."""
+    if not line.startswith("data:"):
+        return None
+    data = line[len("data:") :].strip()
+    if not data or data == "[DONE]":
+        return None
+    chunk = json.loads(data)
+    if not isinstance(chunk, dict):
+        return None
+    if "error" in chunk:
+        # Провайдер оборвал поток ошибкой: ответ не дописан, повтор решит
+        # complete_json; причину — в журнал.
+        log.warning("LLM прислала ошибку в потоке: %s", str(chunk["error"])[:300])
+        return None
+    usage = chunk.get("usage") or {}
+    choices = chunk.get("choices") or []
+    if not choices:
+        return "", None, usage
+    choice = choices[0]
+    delta = choice.get("delta") or {}
+    return delta.get("content") or "", choice.get("finish_reason"), usage
+
+
 @register_provider("openai_compat")
 class OpenAICompatProvider:
     """Любой OpenAI-совместимый Chat Completions API со structured output."""
@@ -136,12 +189,60 @@ class OpenAICompatProvider:
         api_key: str,
         model: str,
         timeout: float = DEFAULT_TIMEOUT,
+        stream: str = "1",
     ) -> None:
-        """Адрес API, ключ, модель и таймаут запроса в секундах."""
+        """Адрес API, ключ, модель, таймаут запроса в секундах.
+
+        stream — «0» выключает потоковый режим (LLM_STREAM): тогда черновик
+        слайдов во время генерации не показывается.
+        """
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.model = model
         self.timeout = timeout
+        self.stream = stream.strip().lower() not in {"0", "false", "no", ""}
+
+    async def _post(
+        self, client: httpx.AsyncClient, body: dict[str, Any], on_text: TextSink | None
+    ) -> _Reply:
+        """Запрос к Chat Completions; с on_text — потоком, с черновиком по ходу."""
+        url = f"{self.base_url}/chat/completions"
+        headers = {"Authorization": f"Bearer {self.api_key}"}
+        if on_text is None or not self.stream:
+            resp = await client.post(url, headers=headers, json=body)
+            if resp.status_code != HTTPStatus.OK:
+                return _Reply(resp.status_code, error=resp.text[:300])
+            data = resp.json()
+            choice = data["choices"][0]
+            return _Reply(
+                HTTPStatus.OK,
+                choice["message"].get("content") or "",
+                choice.get("finish_reason"),
+                data.get("usage") or {},
+            )
+        body = {**body, "stream": True, "stream_options": {"include_usage": True}}
+        async with client.stream("POST", url, headers=headers, json=body) as resp:
+            if resp.status_code != HTTPStatus.OK:
+                await resp.aread()
+                return _Reply(resp.status_code, error=resp.text[:300])
+            reply = _Reply(HTTPStatus.OK)
+            parts: list[str] = []
+            async for line in resp.aiter_lines():
+                try:
+                    delta = _stream_delta(line)
+                except json.JSONDecodeError:
+                    log.warning("Строка потока не разобрана: %r", line[:200])
+                    continue
+                if delta is None:
+                    continue
+                text, finish, usage = delta
+                reply.finish = finish or reply.finish
+                reply.usage = usage or reply.usage
+                if text:
+                    parts.append(text)
+                    await _feed(on_text, "".join(parts))
+            reply.content = "".join(parts)
+            return reply
 
     async def blocked(self, text: str) -> bool:
         """Короткий запрос с текстом: ответ в один токен, важен только отказ.
@@ -182,8 +283,12 @@ class OpenAICompatProvider:
         schema: dict[str, Any],
         name: str,
         max_tokens: int = DEFAULT_MAX_TOKENS,
+        on_text: TextSink | None = None,
     ) -> dict[str, Any]:
-        """Запрос с повторами при сбоях сети, перегрузке и ответе не по схеме."""
+        """Запрос с повторами при сбоях сети, перегрузке и ответе не по схеме.
+
+        С on_text ответ идёт потоком: on_text получает написанный текст.
+        """
         body = {
             "model": self.model,
             "messages": messages,
@@ -200,17 +305,22 @@ class OpenAICompatProvider:
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             for attempt in range(_RETRY_LIMIT):
                 try:
-                    resp = await client.post(
-                        f"{self.base_url}/chat/completions",
-                        headers={"Authorization": f"Bearer {self.api_key}"},
-                        json=body,
-                    )
+                    reply = await self._post(client, body, on_text)
+                    if (
+                        reply.status == HTTPStatus.BAD_REQUEST
+                        and on_text is not None
+                        and self.stream
+                    ):
+                        # Провайдер не принял потоковый запрос: без потока
+                        # черновика не будет, но генерация пройдёт.
+                        log.warning("LLM не приняла поток: %s", reply.error)
+                        reply = await self._post(client, body, None)
                 except httpx.TimeoutException as e:
                     # Модель молчала дольше self.timeout: повтор занял бы столько
                     # же, а задание ограничено по времени.
                     log.warning("LLM не ответила за %s с: %s", self.timeout, e)
                     msg = (
-                        "Нейросеть отвечает слишком долго. "
+                        "Ассистент отвечает слишком долго. "
                         "Попробуйте ещё раз чуть позже."
                     )
                     raise LLMError(msg) from e
@@ -219,37 +329,31 @@ class OpenAICompatProvider:
                     await _pause(attempt)
                     continue
                 if (
-                    resp.status_code == HTTPStatus.TOO_MANY_REQUESTS
-                    or resp.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR
+                    reply.status == HTTPStatus.TOO_MANY_REQUESTS
+                    or reply.status >= HTTPStatus.INTERNAL_SERVER_ERROR
                 ):
                     log.warning(
-                        "LLM ответила %s (попытка %s)", resp.status_code, attempt + 1
+                        "LLM ответила %s (попытка %s)", reply.status, attempt + 1
                     )
                     await _pause(attempt)
                     continue
-                if resp.status_code != HTTPStatus.OK:
-                    log.error("LLM ответила %s: %s", resp.status_code, resp.text[:300])
-                    msg = (
-                        f"Нейросеть ответила ошибкой ({resp.status_code}). "
-                        "Попробуйте через минуту."
-                    )
+                if reply.status != HTTPStatus.OK:
+                    log.error("LLM ответила %s: %s", reply.status, reply.error)
+                    msg = "Сервис временно недоступен. Попробуйте через минуту."
                     raise LLMError(msg)
-                data = resp.json()
-                usage = data.get("usage", {})
-                choice = data["choices"][0]
                 log.info(
                     "LLM: %s токенов на входе, %s на выходе, finish=%s",
-                    usage.get("prompt_tokens"),
-                    usage.get("completion_tokens"),
-                    choice.get("finish_reason"),
+                    reply.usage.get("prompt_tokens"),
+                    reply.usage.get("completion_tokens"),
+                    reply.finish,
                 )
-                content = choice["message"].get("content") or ""
-                if choice.get("finish_reason") == CONTENT_FILTER:
+                content = reply.content
+                if reply.finish == CONTENT_FILTER:
                     raise ContentFilterError
-                if choice.get("finish_reason") == "length":
+                if reply.finish == "length":
                     # Изменить бюджет и инструкцию может только вызывающий код.
                     msg = (
-                        "Ответ получился слишком длинным. Попросите меньше слайдов "
+                        "Получается слишком большой объём. Выберите меньше слайдов "
                         "или сократите материалы."
                     )
                     raise OutputLimitError(msg)

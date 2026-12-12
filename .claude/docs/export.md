@@ -8,6 +8,7 @@
 - Готовность приходит по WebSocket: `{"t": "export", "ok", "export_id", "format"}`. Скачивание — `GET /api/exports/{id}/file`, MIME и расширение берутся из `exports.format` (`pg_core.storage.EXPORT_MIME`).
 - Таблица `exports` хранит `format` (миграция `0003_export_format`); кэш — по паре (ревизия, формат).
 - generator: `pipeline.export` собирает PPTX, для PDF вызывает `pg_generator.convert.pptx_to_pdf` и кладёт файл в `projects/{id}/exports/{run}.{format}`.
+- Язык текста — русский (решение 2026-12-12): `render_pptx._set_language` после сборки ставит `lang="ru-RU"` каждому фрагменту текста, концам абзацев и стилям по умолчанию в слайдах, заметках, диаграммах (`c:lang`), макетах и мастере. python-pptx пишет текст без языка, и PowerPoint проверял орфографию по языку системы — весь текст был подчёркнут красным; титульные макеты шаблона к тому же размечены `en-US`. Проверка — `tests/test_pptx_language.py`.
 
 ## PDF через LibreOffice
 

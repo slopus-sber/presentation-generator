@@ -87,7 +87,12 @@ READ_ONLY = (
 )
 OWNER_ONLY = "Это может сделать только владелец презентации"
 BUSY = "Дождитесь, пока закончится предыдущий запрос"
-DEFAULT_SLIDES = 10
+# 0 — «Авто»: число слайдов выбирает модель по объёму материалов.
+DEFAULT_SLIDES = 0
+YANDEX_OFF = "Сохранение на Яндекс Диск сейчас недоступно"
+# Вручную — от MIN_SLIDES до MAX_SLIDES вместе с титульным и финальным.
+MIN_SLIDES = 5
+MAX_SLIDES = 20
 NOT_READY = "Презентация ещё не готова"
 
 # Ответ 422 сохраняет схему ошибки валидации FastAPI.
@@ -321,7 +326,7 @@ class NewProjectForm:
     """Поля формы создания проекта, кроме файлов."""
 
     prompt: Annotated[str, Form(max_length=200_000)] = ""
-    slides: Annotated[int, Form(ge=5, le=20)] = DEFAULT_SLIDES
+    slides: Annotated[int, Form(ge=0, le=MAX_SLIDES)] = DEFAULT_SLIDES
     speaker: Annotated[str, Form(max_length=200)] = ""
 
 
@@ -333,7 +338,11 @@ async def _store_sources(
     for f in files:
         name = _safe_name(f.filename or "")
         if Path(name).suffix.lower() not in ALLOWED:
-            raise HTTPException(422, f"«{name}»: поддерживаются DOCX, PDF, PPTX и TXT")
+            raise HTTPException(
+                422,
+                f"«{name}»: такие файлы пока не открываются — прикрепите "
+                "документ Word, PDF, презентацию PowerPoint или текстовый файл",
+            )
     sources: list[tuple[SourceFile, int]] = []
     for i, f in enumerate(files):
         name = _safe_name(f.filename or "")
@@ -374,6 +383,10 @@ async def create_project(
         )
     if len(files) > MAX_FILES:
         raise HTTPException(422, f"Можно прикрепить не больше {MAX_FILES} файлов")
+    if 0 < form.slides < MIN_SLIDES:
+        raise HTTPException(
+            422, f"Слайдов — от {MIN_SLIDES} до {MAX_SLIDES} или «Авто»"
+        )
 
     if prompt:
         first_line = prompt.splitlines()[0][:120]
@@ -760,7 +773,7 @@ def _local_path(path: str) -> str:
 
 @router.get(
     "/integrations/yandex/login",
-    responses={503: {"description": "Яндекс Диск не настроен на сервере"}},
+    responses={503: {"description": YANDEX_OFF}},
 )
 async def yandex_login(
     request: Request,
@@ -772,7 +785,7 @@ async def yandex_login(
     После согласия Яндекс вернёт пользователя в callback.
     """
     if not yandex.configured():
-        raise HTTPException(503, "Яндекс Диск не настроен на сервере")
+        raise HTTPException(503, YANDEX_OFF)
     next_path = _local_path(next_path)
     host = request.headers.get("x-forwarded-host") or request.headers.get(
         "host", "localhost"

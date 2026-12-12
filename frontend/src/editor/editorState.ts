@@ -110,7 +110,8 @@ export function rejectNotice(error: string): string {
   if (error.includes('уже есть')) {
     return 'Правка уже сохранена. Показываем актуальную версию.'
   }
-  return `Правка не сохранилась: ${error.replace(/\.$/u, '')}. Показываем последнюю сохранённую версию.`
+  // Текст сервера не показываем: он для разработчиков, а не для пользователя.
+  return 'Правка не сохранилась. Показываем последнюю сохранённую версию.'
 }
 
 function onLoaded(s: EditorState, a: Extract<Action, { type: 'loaded' }>): EditorState {

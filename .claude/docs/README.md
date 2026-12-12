@@ -21,6 +21,7 @@
 - [generation-quality.md](generation-quality.md) — прогон генератора на реальных докладах госорганов: найденные проблемы и решения (PDF, фильтр GigaChat, рассуждение модели, регистр, повторы).
 - [accessibility.md](accessibility.md) — доступность: контраст WCAG AA и кегль от 18 pt на слайдах (отчёт `a11y-report`), управление интерфейсом с клавиатуры.
 - [system.md](system.md) — как устроен сервис: страницы и сценарий, api / generator / core, данные, WebSocket, генерация и правки, ограничения.
+- [live-generation.md](live-generation.md) — живая генерация: поток из LLM, черновик слайдов в событиях прогресса, печать и курсор ассистента на фронтенде.
 - [oauth.md](oauth.md) — вход через VK ID и Яндекс ID, локальная проверка по HTTPS.
 - [sharing.md](sharing.md) — совместный доступ по ссылке: режимы, роли, API, события WebSocket, ограничения.
 - [export.md](export.md) — экспорт в PPTX и PDF: контракт, конвертация через LibreOffice, шрифт Geologica в образе, кандидаты в новые форматы.

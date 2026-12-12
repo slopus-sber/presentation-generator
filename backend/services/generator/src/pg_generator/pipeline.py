@@ -6,6 +6,7 @@ generate: материалы → документ, edit: правка слова
 import logging
 import re
 import tempfile
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +17,7 @@ from pg_core.models import (
     TOPIC_STAGES_THIRD,
     Deck,
     DeckMode,
+    DraftDeck,
     EditJob,
     ExportJob,
     GenerateJob,
@@ -31,8 +33,11 @@ from .llm import LLMProvider
 
 log = logging.getLogger(__name__)
 
-# (stage, message, *, stages=None)
+# (stage, message, *, stages=None, draft=None)
 Progress = Callable[..., Awaitable[None]]
+# Черновик слайдов отправляется на экран не чаще раза в это число секунд,
+# кроме появления нового слайда: тот показывается сразу.
+DRAFT_INTERVAL = 0.4
 
 # Содержательных слайдов: от 3 до 18 (плюс титульный и финальный).
 MIN_CONTENT_SLIDES = 3
@@ -162,14 +167,47 @@ async def _read_materials(job: GenerateJob, deps: Deps) -> Materials:
     return Materials(grounded=True, blocks=blocks, request=request, truncated=truncated)
 
 
+class _DraftFeed:
+    """Черновик слайдов в событиях прогресса, пока модель пишет ответ.
+
+    Последний черновик уходит и со следующими этапами: открывший страницу
+    позже увидит уже написанные слайды.
+    """
+
+    def __init__(self, progress: Progress, stages: list[str]) -> None:
+        self.progress = progress
+        self.stages = stages
+        self.draft: DraftDeck | None = None
+        self.stage = 0
+        self.message = ""
+        self.sent_at = 0.0
+        self.sent_count = -1
+
+    async def step(self, stage: int, message: str) -> None:
+        self.stage, self.message = stage, message
+        await self.progress(stage, message, stages=self.stages, draft=self.draft)
+
+    async def update(self, draft: DraftDeck) -> None:
+        self.draft = draft
+        count = len(draft.slides) + int(draft.writing)
+        now = time.monotonic()
+        if (
+            not draft.complete
+            and count == self.sent_count
+            and now - self.sent_at < DRAFT_INTERVAL
+        ):
+            return
+        self.sent_at, self.sent_count = now, count
+        await self.step(self.stage, self.message)
+
+
 async def generate(job: GenerateJob, deps: Deps, progress_raw: Progress) -> Deck:
     """Документ презентации из материалов или темы."""
     grounded_hint = bool(job.sources) or _long_prompt(job)
     # По теме третий этап — не поиск цифр, а продумывание структуры.
     stages = STAGES if grounded_hint else [*STAGES[:2], TOPIC_STAGES_THIRD, *STAGES[3:]]
-
-    async def progress(stage: int, message: str) -> None:
-        await progress_raw(stage, message, stages=stages)
+    feed = _DraftFeed(progress_raw, stages)
+    progress = feed.step
 
     await progress(0, "Читаем материалы")
     materials = await _read_materials(job, deps)
@@ -178,13 +216,13 @@ async def generate(job: GenerateJob, deps: Deps, progress_raw: Progress) -> Deck
     speaker = job.speaker or find_speaker([b.text for b in blocks])
 
     pii = privacy.PiiMap()
-    await progress(1, "Скрываем ФИО и контакты")
+    # Тексты этапов — только о том, что происходит, без устройства сервиса:
+    # пользователь не технический (решение 2026-12-12).
+    await progress(1, "Разбираем содержание")
     anon_blocks = [(b, privacy.anonymize(b.text, pii)) for b in blocks]
     request_anon = privacy.anonymize(request, pii)
 
-    hidden = _n(len(pii.by_label), "упоминание", "упоминания", "упоминаний")
-    after = "Ищем цифры и даты" if grounded else "Продумываем структуру"
-    await progress(2, f"Скрыли {hidden} ФИО и контактов. {after}")
+    await progress(2, "Продумываем структуру презентации")
     skipped: list[str] = []
     if grounded:
         anon_blocks, dropped = await screen.drop_blocked(deps.llm, anon_blocks)
@@ -193,25 +231,48 @@ async def generate(job: GenerateJob, deps: Deps, progress_raw: Progress) -> Deck
             parts = _n(len(dropped), "фрагмент", "фрагмента", "фрагментов")
             skipped = [
                 (
-                    f"Нейросеть отказалась обрабатывать часть доклада ({parts}): "
+                    f"Ассистент не смог обработать часть доклада ({parts}): "
                     f"этот текст не учтён в слайдах. Например: «{sample}…»"
                 )
             ]
     registry, text = facts.extract(anon_blocks) if grounded else ({}, "")
 
     mode: DeckMode = "grounded" if grounded else "topic"
-    where = (
-        f"Нашли в материалах цифр и дат: {len(registry)}. Составляем слайды"
-        if grounded
-        else "Пишем слайды по теме"
+    await progress(3, "Пишем слайды")
+    # job.slides == 0 — «Авто»: число слайдов выбирает модель.
+    n = (
+        max(MIN_CONTENT_SLIDES, min(job.slides - SERVICE_SLIDES, MAX_CONTENT_SLIDES))
+        if job.slides
+        else None
     )
-    await progress(3, where)
-    n = max(MIN_CONTENT_SLIDES, min(job.slides - SERVICE_SLIDES, MAX_CONTENT_SLIDES))
+    source = composer.Source(text, registry, pii)
+    limit = n or MAX_CONTENT_SLIDES
+    expected = n or composer.auto_slides(mode, len(text))
+
+    async def on_draft(draft: DraftDeck) -> None:
+        # Лишние слайды модели будут обрезаны: в черновике их тоже нет.
+        slides = draft.slides[:limit]
+        # «Авто»: пока ответ пишется, заготовок — по ориентиру, в конце — сколько
+        # слайдов получилось.
+        total = (
+            len(slides) if draft.complete and n is None else max(expected, len(slides))
+        )
+        await feed.update(
+            draft.model_copy(
+                update={
+                    "speaker": speaker,
+                    "total": total,
+                    "slides": slides,
+                    "writing": draft.writing and len(draft.slides) < limit,
+                }
+            )
+        )
+
     title, slides, warnings = await composer.generate(
-        deps.llm, mode, request_anon, n, composer.Source(text, registry, pii)
+        composer.drafting(deps.llm, source, on_draft), mode, request_anon, n, source
     )
     title = title or _fallback_title(job)
-    if len(slides) < n:
+    if n is not None and len(slides) < n:
         warnings = [
             (
                 f"Получилось {len(slides)} содержательных слайдов из {n}: "
@@ -352,15 +413,14 @@ async def edit(job: EditJob, deps: Deps, progress: Progress) -> tuple[Deck, str]
     )
     if warnings:
         reply += (
-            " Часть изменений не прошла проверку цифр "
-            f"и не применена ({len(warnings)})."
+            " Часть изменений не применена: в материалах не нашлось нужных сведений."
         )
     return deck, reply
 
 
 async def export(job: ExportJob, deps: Deps, progress: Progress) -> str:
     """Ключ PPTX-файла, собранного по шаблону министерства."""
-    await progress(0, "Собираем PPTX по шаблону министерства")
+    await progress(0, "Готовим файл презентации")
     data = render_pptx.render(job.deck, deps.template)
     if job.format == "pdf":
         await progress(1, "Сохраняем в PDF")

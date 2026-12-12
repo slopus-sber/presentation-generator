@@ -14,6 +14,7 @@ from pathlib import Path
 import redis.asyncio as redis
 from pg_core.models import (
     CONTRACT_VERSION,
+    DraftDeck,
     JobEnvelope,
     JobResult,
     RunEvent,
@@ -32,8 +33,9 @@ log = logging.getLogger("generator")
 # пользователь получает понятную ошибку, а не вечное «Готовим презентацию».
 JOB_TIMEOUT_SECONDS = 20 * 60
 RESULT_PUSH_ATTEMPTS = 5
+FAILED_MESSAGE = "Не получилось выполнить запрос. Попробуйте ещё раз."
 TIMEOUT_MESSAGE = (
-    "Нейросеть не успела ответить за отведённое время. "
+    "Не успели подготовить презентацию за отведённое время. "
     "Попробуйте ещё раз или уменьшите число слайдов."
 )
 
@@ -63,6 +65,18 @@ def _env(name: str, default: str | None = None) -> str:
     return value
 
 
+def _user_error(kind: str, run_id: str, e: Exception) -> str:
+    """Текст ошибки для пользователя.
+
+    ValidationError — подкласс ValueError с английским текстом для
+    разработчиков: пользователю вместо него — общая просьба повторить.
+    """
+    if isinstance(e, ValidationError):
+        log.error("Сбой задания %s %s: %s", kind, run_id, e)
+        return FAILED_MESSAGE
+    return str(e)
+
+
 async def _process(r: redis.Redis, raw: bytes | str, deps: pipeline.Deps) -> None:
     """Выполняет задание и кладёт итог в очередь результатов."""
     try:
@@ -84,6 +98,7 @@ async def _process(r: redis.Redis, raw: bytes | str, deps: pipeline.Deps) -> Non
         message: str,
         status: RunStatus = "running",
         stages: list[str] | None = None,
+        draft: DraftDeck | None = None,
     ) -> None:
         event = RunEvent(
             run_id=job.run_id,
@@ -94,6 +109,7 @@ async def _process(r: redis.Redis, raw: bytes | str, deps: pipeline.Deps) -> Non
         )
         if stages:
             event.stages = stages
+        event.draft = draft
         payload = event.model_dump_json()
         await r.set(run_key(job.run_id), payload, ex=RUN_TTL)
         await r.publish(project_channel(job.project_id), payload)
@@ -116,15 +132,12 @@ async def _process(r: redis.Redis, raw: bytes | str, deps: pipeline.Deps) -> Non
         log.warning("Задание %s %s не уложилось в %s с", job.kind, job.run_id, timeout)
         result.ok, result.error = False, TIMEOUT_MESSAGE
     except (ValueError, LLMError) as e:
-        result.ok, result.error = False, str(e)
+        result.ok, result.error = False, _user_error(job.kind, job.run_id, e)
     # Граница задания: любой сбой становится ответом пользователю, сервис живёт.
     # pylint: disable-next=broad-exception-caught
     except Exception:
         log.exception("Сбой задания %s %s", job.kind, job.run_id)
-        result.ok, result.error = (
-            False,
-            "Не получилось выполнить запрос. Попробуйте ещё раз.",
-        )
+        result.ok, result.error = False, FAILED_MESSAGE
     await _push_result(r, result)
 
 
@@ -137,6 +150,7 @@ async def _serve() -> None:
         base_url=_env("LLM_BASE_URL"),
         api_key=_env("LLM_API_KEY"),
         model=_env("LLM_MODEL"),
+        stream=_env("LLM_STREAM", "1"),
     )
     template = Path(_env("TEMPLATE_PATH", str(render_pptx.TEMPLATE)))
     if not await asyncio.to_thread(template.exists):

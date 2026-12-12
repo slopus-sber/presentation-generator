@@ -7,18 +7,32 @@
 """
 
 import json
+import logging
 import re
-from collections.abc import Callable
+import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from importlib import resources
-from typing import Any
+from typing import Any, cast
 
-from pg_core.models import Deck, DeckMode, Fact, Item, Segment, Slide, SlideKind
+from pg_core.models import (
+    Deck,
+    DeckMode,
+    DraftDeck,
+    Fact,
+    Item,
+    Segment,
+    Slide,
+    SlideKind,
+)
 from pg_core.numbers import DIGIT_RE, NUMBER_RE, parse_value, split_value, unit_key
 
-from .facts import FACT_TOKEN_RE
-from .llm import LLMProvider, OutputLimitError
+from . import partial_json
+from .facts import FACT_TOKEN_RE, normalize_refs, strip_marks
+from .llm import DEFAULT_MAX_TOKENS, LLMProvider, OutputLimitError, TextSink
 from .privacy import PiiMap, anonymize
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -321,7 +335,9 @@ class Checker:
         self.pii = pii
         self.mode = mode
         self.allowed = allowed_numbers or set()
-        self.glued = {glued_key(w) for w in glued_words(source)}
+        # Обозначения вроде «3D» берём из текста доклада без меток «⟦F-n⟧»:
+        # иначе «F-13» считалось бы допустимым обозначением и попадало на слайд.
+        self.glued = {glued_key(w) for w in glued_words(strip_marks(source))}
         self.glued |= self.allowed
         self.errors: list[str] = []
         # Замечания без потери содержания (слишком длинный текст): по ним
@@ -445,7 +461,8 @@ class Checker:
 
         None означает ошибку: неизвестный факт, чужое число или метка ПДн.
         """
-        segs, ok = self._split_facts(self._autofix(text.strip()), where)
+        text = normalize_refs(text.strip())
+        segs, ok = self._split_facts(self._autofix(text), where)
         for s in segs:
             if s.fact is not None:
                 continue
@@ -773,6 +790,138 @@ def _merge_answers(
     return merged
 
 
+# Черновик разбирается не чаще раза в это число секунд.
+DRAFT_PARSE_INTERVAL = 0.25
+# Получает черновик для экрана: название, готовые слайды, «пишется ещё один».
+DraftSink = Callable[[DraftDeck], Awaitable[None]]
+# Недописанная ссылка на факт или метка ПДн в конце черновика.
+_TAIL_TOKEN_RE = re.compile(r"(?:\{[^}]*|⟦[^⟧]*|\[[A-ZА-ЯЁF_\d-]*)$")
+
+
+def _draft_text(value: object, source: Source) -> list[Segment]:
+    """Текст черновика: цифры из источника вместо ссылок, ПДн вместо меток.
+
+    Только для показа, без проверки: итоговые слайды проходит Checker.
+    """
+    text = normalize_refs(_TAIL_TOKEN_RE.sub("", _s(value)))
+
+    def fact(m: re.Match[str]) -> str:
+        found = source.facts.get(m.group(1))
+        return found.raw if found else ""
+
+    def person(m: re.Match[str]) -> str:
+        # Как в Checker: на слайд выносятся только ФИО, контакты — никогда.
+        label = m.group()
+        return source.pii.restore(label) if label.startswith("[ФИО_") else ""
+
+    text = PII_RE.sub(person, FACT_TOKEN_RE.sub(fact, text))
+    # Одиночные суррогаты (\ud83d без пары) не сериализуются в JSON события.
+    text = text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    return [Segment(text=text)] if text else []
+
+
+def draft_from(data: object, source: Source) -> DraftDeck:
+    """Название, слайды и признак «пишется ещё слайд» из недописанного ответа.
+
+    Слайд попадает в черновик, когда известен его вид: без вида его не
+    нарисовать. Идентификаторы постоянны (draft-N), чтобы экран не мигал.
+    """
+    if not isinstance(data, dict):
+        return DraftDeck()
+    title = "".join(seg.text for seg in _draft_text(data.get("title"), source))
+    slides: list[Slide] = []
+    raw_slides = data.get("slides")
+    for n, raw in enumerate(raw_slides if isinstance(raw_slides, list) else []):
+        if not isinstance(raw, dict):
+            continue
+        kind = raw.get("kind")
+        if kind not in SPECS:
+            return DraftDeck(title=title[:MAX_TITLE], slides=slides, writing=True)
+        raw_items = raw.get("items")
+        items = [
+            Item(
+                id=f"draft-{n}-{j}",
+                text=_draft_text(it.get("text"), source),
+                value=_draft_text(it.get("value"), source),
+            )
+            for j, it in enumerate(raw_items if isinstance(raw_items, list) else [])
+            if isinstance(it, dict)
+        ]
+        slides.append(
+            Slide(
+                id=f"draft-{n}",
+                kind=cast("SlideKind", kind),
+                title=_draft_text(raw.get("title"), source),
+                subtitle=_draft_text(raw.get("subtitle"), source),
+                items=items,
+                notes="".join(
+                    seg.text for seg in _draft_text(raw.get("notes"), source)
+                ),
+            )
+        )
+    return DraftDeck(title=title[:MAX_TITLE], slides=slides)
+
+
+class _Drafting:
+    """LLM, первый ответ которой идёт потоком и показывается черновиком.
+
+    Повтор с исправлениями не показывается: на экране остаётся первый
+    вариант, пока не придёт проверенный документ.
+    """
+
+    def __init__(self, llm: LLMProvider, source: Source, on_draft: DraftSink) -> None:
+        self.llm = llm
+        self.source = source
+        self.on_draft = on_draft
+        self.first = True
+        self.parsed_at = 0.0
+
+    async def _sink(self, text: str) -> None:
+        # Разбор идёт с начала текста: на каждый кусок потока он был бы
+        # квадратичным. Последний вариант всё равно приходит с complete.
+        now = time.monotonic()
+        if now - self.parsed_at < DRAFT_PARSE_INTERVAL:
+            return
+        self.parsed_at = now
+        await self.on_draft(draft_from(partial_json.parse(text), self.source))
+
+    async def complete_json(
+        self,
+        messages: list[dict[str, str]],
+        schema: dict[str, Any],
+        name: str,
+        max_tokens: int = DEFAULT_MAX_TOKENS,
+        on_text: TextSink | None = None,
+    ) -> dict[str, Any]:
+        if not self.first or on_text is not None:
+            return await self.llm.complete_json(
+                messages, schema, name, max_tokens, on_text=on_text
+            )
+        # Поток — до первого дописанного ответа: если ответ оборвался по длине,
+        # сжатый повтор тоже рисуется на экране.
+        data = await self.llm.complete_json(
+            messages, schema, name, max_tokens, on_text=self._sink
+        )
+        self.first = False
+        # Ответ дописан: черновик окончателен, даже если поток был выключен.
+        # Сбой показа не должен превращать готовый ответ в ошибку генерации.
+        try:
+            final = draft_from(data, self.source)
+            await self.on_draft(final.model_copy(update={"complete": True}))
+        # pylint: disable-next=broad-exception-caught
+        except Exception:
+            log.warning("Не удалось показать итоговый черновик", exc_info=True)
+        return data
+
+    async def blocked(self, text: str) -> bool:
+        return await self.llm.blocked(text)
+
+
+def drafting(llm: LLMProvider, source: Source, on_draft: DraftSink) -> LLMProvider:
+    """LLM для generate, показывающая черновик слайдов, пока пишется ответ."""
+    return _Drafting(llm, source, on_draft)
+
+
 async def _ask[T](
     llm: LLMProvider,
     messages: list[dict[str, str]],
@@ -828,18 +977,59 @@ async def _ask[T](
     return data, result, [f"Не вошло в слайды: {e}" for e in ch.errors]
 
 
+# «Авто»: модель сама выбирает число содержательных слайдов в этих пределах
+# (вместе с титульным и финальным — не больше 20).
+AUTO_MIN = 3
+AUTO_MAX = 18
+# Ориентир для «Авто»: по теме — обычная презентация, по документу — слайд
+# примерно на каждые AUTO_CHARS_PER_SLIDE символов источника.
+AUTO_TOPIC = 8
+AUTO_CHARS_PER_SLIDE = 700
+AUTO_SPREAD = 2
+
+
+def auto_slides(mode: DeckMode, source_chars: int) -> int:
+    """Ожидаемое число содержательных слайдов в режиме «Авто».
+
+    Это ориентир для модели и для заготовок на экране, а не требование.
+    """
+    if mode == "topic":
+        return AUTO_TOPIC
+    guess = round(source_chars / AUTO_CHARS_PER_SLIDE) + 1
+    return max(AUTO_MIN + 1, min(guess, AUTO_MAX - AUTO_SPREAD))
+
+
+def _count_rule(mode: DeckMode, n_slides: int | None, source: Source) -> str:
+    """Сколько слайдов писать: заданное пользователем число или выбор модели."""
+    if n_slides is not None:
+        return (
+            f"Нужно содержательных слайдов: {n_slides} (без титульного и финального)."
+        )
+    guess = auto_slides(mode, len(source.text))
+    return (
+        "Число содержательных слайдов (без титульного и финального) выбери сам "
+        f"по объёму и содержанию материала: от {AUTO_MIN} до {AUTO_MAX}. "
+        "Каждой самостоятельной теме или группе цифр — свой слайд; не дроби мысль "
+        "на несколько слайдов и не добавляй слайды ради объёма. "
+        f"Для такого объёма обычно подходит от {guess - AUTO_SPREAD} "
+        f"до {guess + AUTO_SPREAD} слайдов."
+    )
+
+
 async def generate(
     llm: LLMProvider,
     mode: DeckMode,
     request: str,
-    n_slides: int,
+    n_slides: int | None,
     source: Source,
 ) -> tuple[str, list[Slide], list[str]]:
     """Название, содержательные слайды и предупреждения для новой презентации.
 
-    Пустое название — модель вернула его с ошибкой; запасное выбирает вызывающий.
+    n_slides — сколько слайдов просил пользователь; None — «Авто»: модель
+    выбирает сама. Пустое название — модель вернула его с ошибкой; запасное
+    выбирает вызывающий.
     """
-    count = f"Нужно содержательных слайдов: {n_slides} (без титульного и финального)."
+    count = _count_rule(mode, n_slides, source)
     if mode == "grounded":
         task = request.strip() or "подготовить презентацию по докладу"
         user = (
@@ -864,8 +1054,9 @@ async def generate(
         ch = Checker(source.facts, source.pii, mode, source=source.text)
         return _slides_from(data, ch, set(), ""), ch
 
+    limit = AUTO_MAX if n_slides is None else n_slides
     data, (title, slides), warnings = await _ask(
-        llm, messages, _schema(with_reply=False), build, n_slides
+        llm, messages, _schema(with_reply=False), build, limit
     )
     missing = FACT_TOKEN_RE.sub("", _s(data.get("missing"))).strip(" .")
     if mode == "grounded" and request.strip() and missing:
@@ -877,13 +1068,14 @@ async def generate(
         ]
     if not slides:
         msg = (
-            "Нейросеть не составила ни одного слайда. "
+            "Не получилось составить слайды. "
             "Попробуйте ещё раз или опишите задание подробнее"
         )
         raise ValueError(msg)
-    # Объём задаёт пользователь: лишнее убираем, последний слайд с выводами сохраняем.
-    if len(slides) > n_slides:
-        slides = [*slides[: n_slides - 1], slides[-1]]
+    # Объём задаёт пользователь (или предел «Авто»): лишнее убираем,
+    # последний слайд с выводами сохраняем.
+    if len(slides) > limit:
+        slides = [*slides[: limit - 1], slides[-1]]
     return title, slides, warnings
 
 
@@ -985,15 +1177,12 @@ async def edit(
         llm, messages, _schema(with_reply=True), build, len(old) + 1
     )
     if not slides and any(s.kind in CONTENT_KINDS for s in deck.slides):
-        msg = (
-            "Нейросеть вернула пустую презентацию. "
-            "Попробуйте сформулировать просьбу иначе"
-        )
+        msg = "Не получилось выполнить просьбу. Попробуйте сформулировать просьбу иначе"
         raise ValueError(msg)
     # В ответе чата ссылки на факты показываем числами источника, неизвестные убираем.
     reply = FACT_TOKEN_RE.sub(
         lambda m: source.facts[m.group(1)].raw if m.group(1) in source.facts else "",
-        _s(data.get("reply")),
+        normalize_refs(_s(data.get("reply"))),
     )
     reply = source.pii.restore(reply).strip() or describe_changes(deck, title, slides)
     return title, slides, reply, warnings

@@ -58,3 +58,21 @@ def extract(blocks: list[tuple[Block, str]]) -> tuple[dict[str, Fact], str]:
 
 
 FACT_TOKEN_RE = re.compile(r"\{(F-\d+)\}")
+# Ссылка, записанная моделью не по правилу: в скобках разметки источника
+# («⟦F-13⟧»), квадратных или двойных скобках, без скобок, с пробелами или
+# другим тире. Такая запись проходила на слайд как текст вместо числа.
+_LOOSE_REF_RE = re.compile(
+    r"(?:(?:⟦|\[|\{+)[\s\u00a0]*)?(?<![A-Za-zА-ЯЁа-яё])F[\s\u00a0]*[-\u2010\u2011\u2013\u2014]"
+    r"[\s\u00a0]*(\d+)(?:[\s\u00a0]*(?:⟧|\]|\}+))?"
+)
+_MARK_RE = re.compile(rf"{MARK_OPEN}F-\d+{MARK_CLOSE}")
+
+
+def normalize_refs(text: str) -> str:
+    """Любая запись ссылки на факт → «{F-n}»."""
+    return _LOOSE_REF_RE.sub(r"{F-\1}", text)
+
+
+def strip_marks(text: str) -> str:
+    """Текст источника без меток «⟦F-n⟧»: метки — не содержание доклада."""
+    return _MARK_RE.sub("", text)

@@ -1915,3 +1915,76 @@ textarea {
   margin: 36px 0 16px;
   font-size: 22px;
 }
+
+/* Число слайдов: кнопка с выпадающим окном «Автоматически / Задать вручную» */
+.slides-picker .btn b {
+  font-weight: 600;
+  color: var(--blue-dark);
+}
+
+/* Окно без модальности (dialog open): снимаем стили браузера по умолчанию */
+.slides-pop {
+  inset: auto;
+  top: calc(100% + 6px);
+  left: 0;
+  margin: 0;
+  color: inherit;
+  min-width: 300px;
+  gap: 4px;
+}
+
+.slides-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.slides-option:hover,
+.slides-option.on {
+  background: var(--light);
+}
+
+.slides-option input {
+  margin: 4px 0 0;
+  accent-color: var(--blue);
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 36px;
+}
+
+.slides-pop .stepper button {
+  width: 40px;
+  min-height: 40px;
+  justify-content: center;
+  border: 1.5px solid var(--line);
+  background: var(--white);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.slides-pop .stepper button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.stepper input {
+  width: 56px;
+  min-height: 40px;
+  border: 1.5px solid var(--line);
+  border-radius: 8px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.stepper input:focus {
+  outline: none;
+  border-color: var(--blue);
+}

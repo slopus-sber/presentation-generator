@@ -50,7 +50,7 @@ async def pptx_to_pdf(data: bytes) -> bytes:
     """PDF из PPTX; без LibreOffice или при сбое — ConvertError для пользователя."""
     soffice = find_soffice()
     if soffice is None:
-        msg = "Экспорт в PDF недоступен: на сервере не установлен LibreOffice."
+        msg = "PDF сейчас недоступен. Скачайте презентацию для PowerPoint."
         raise ConvertError(msg)
     with tempfile.TemporaryDirectory(prefix="pg-pdf-") as tmp:
         work = Path(tmp)
@@ -80,7 +80,7 @@ async def pptx_to_pdf(data: bytes) -> bytes:
         except TimeoutError:
             proc.kill()
             await proc.wait()
-            msg = "Не получилось собрать PDF: конвертация заняла слишком много времени."
+            msg = "PDF готовился слишком долго. Попробуйте ещё раз."
             raise ConvertError(msg) from None
         out = work / "deck.pdf"
         if proc.returncode != 0 or not out.exists():
@@ -89,6 +89,6 @@ async def pptx_to_pdf(data: bytes) -> bytes:
                 proc.returncode,
                 stderr.decode(errors="replace").strip()[-2000:],
             )
-            msg = "Не получилось собрать PDF. Попробуйте ещё раз."
+            msg = "Не получилось подготовить PDF. Попробуйте ещё раз."
             raise ConvertError(msg)
         return out.read_bytes()

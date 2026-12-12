@@ -3,11 +3,11 @@ import type { ExportFormat, ExportTarget, YandexStatus } from '../api/types'
 import { useDismiss } from '../lib/useDismiss'
 
 const FORMATS: { format: ExportFormat; label: string; hint: string }[] = [
-  { format: 'pptx', label: 'PowerPoint (PPTX)', hint: 'Можно редактировать' },
+  { format: 'pptx', label: 'PowerPoint', hint: 'Можно редактировать' },
   { format: 'pdf', label: 'PDF', hint: 'Для печати и рассылки' },
 ]
 
-const BUSY: Record<ExportTarget, string> = { pptx: 'Собираем PPTX…', pdf: 'Собираем PDF…', disk: 'Сохраняем на Диск…' }
+const BUSY: Record<ExportTarget, string> = { pptx: 'Готовим файл…', pdf: 'Готовим PDF…', disk: 'Сохраняем на Диск…' }
 
 type Props = {
   exporting: ExportTarget | null
@@ -44,7 +44,7 @@ function DiskItems({ disk, onPick }: { disk: YandexStatus; onPick: (action: 'sav
       <MenuItem
         value="save"
         label="На Яндекс Диск"
-        hint={disk.connected ? `PPTX в папку приложения${account}` : 'Войти через Яндекс и сохранить PPTX'}
+        hint={disk.connected ? `Сохранить презентацию на ваш Диск${account}` : 'Войти через Яндекс и сохранить презентацию'}
         onPick={onPick}
       />
       {disk.connected && (
