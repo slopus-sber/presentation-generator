@@ -151,7 +151,7 @@ def _llm(prefix: str) -> LLMProvider:
         stream=_env("LLM_STREAM", "1"),
         user_agent=_env(f"{prefix}USER_AGENT", ""),
         session_header=_env(f"{prefix}SESSION_HEADER", ""),
-        reasoning_effort=_env("LLM_REASONING_EFFORT", ""),
+        reasoning_effort=_env(f"{prefix}REASONING_EFFORT", ""),
     )
 
 
