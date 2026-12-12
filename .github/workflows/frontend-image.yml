@@ -1,4 +1,5 @@
-# Сборка образа фронтенда (Vite + nginx) и публикация в GitHub Packages (ghcr.io).
+# Сборка образа фронтенда (Vite + nginx), публикация в GitHub Packages (ghcr.io)
+# и обновление стека через вебхук Portainer (секрет PORTAINER_WEBHOOK).
 # Код приходит зеркалом из GitVerse (.gitverse/workflows/mirror-github.yaml).
 name: Frontend image
 
@@ -50,3 +51,19 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
+
+  deploy:
+    name: Обновить стек в Portainer
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Вызвать вебхук Portainer
+        shell: bash
+        env:
+          PORTAINER_WEBHOOK: ${{ secrets.PORTAINER_WEBHOOK }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PORTAINER_WEBHOOK" ]; then
+            echo "::error::Пустой вебхук: задайте секрет PORTAINER_WEBHOOK"; exit 1
+          fi
+          curl -fsS -X POST --retry 3 --retry-all-errors --max-time 60 "$PORTAINER_WEBHOOK"
