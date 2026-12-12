@@ -147,6 +147,12 @@ class TextStyle:
     anchor: MSO_ANCHOR = MSO_ANCHOR.TOP
     min_size: float = MIN_PT
 
+    def resized(self, size: float, min_size: float | None = None) -> "TextStyle":
+        """Тот же стиль другим кеглем (и с другим нижним пределом кегля)."""
+        if min_size is None:
+            min_size = self.min_size
+        return replace(self, size=size, min_size=min_size)
+
 
 @dataclass(frozen=True)
 class Look:
@@ -405,17 +411,19 @@ def _hyphenate_long_words(slide: SlideType) -> None:
         tf = cast("Shape", shape).text_frame
         margins = (tf.margin_left or 0) + (tf.margin_right or 0)
         width = Emu((shape.width or 0) - margins).pt
-        for p in tf.paragraphs:
-            for r in p.runs:
-                if r.font.size is None:
-                    continue
-                limit = width / (r.font.size.pt * WORD_W)
+        for r in (r for p in tf.paragraphs for r in p.runs):
+            if r.font.size is not None:
+                r.text = _hyphenate_over(r.text, width / (r.font.size.pt * WORD_W))
 
-                def split(m: re.Match[str], limit: float = limit) -> str:
-                    word = m.group()
-                    return hyphenate(word) if len(word) > limit else word
 
-                r.text = _LETTERS.sub(split, r.text)
+def _hyphenate_over(text: str, limit: float) -> str:
+    """Мягкие переносы в словах длиннее limit букв."""
+
+    def split(m: re.Match[str]) -> str:
+        word = m.group()
+        return hyphenate(word) if len(word) > limit else word
+
+    return _LETTERS.sub(split, text)
 
 
 def fit_size(
@@ -489,7 +497,7 @@ def _textbox(slide: SlideType, box: Box, text: str, style: TextStyle) -> Shape:
     p = tf.paragraphs[0]
     p.alignment = style.align
     size = fit_size(text, (box.w, box.h), style.size, min_size=style.min_size)
-    _run(p, text, replace(style, size=size))
+    _run(p, text, style.resized(size))
     return tb
 
 
@@ -1000,7 +1008,7 @@ def _process(slide: SlideType, s: Slide) -> None:
                 slide,
                 Box(x + pad, y + pad + Cm(1.6), inner, lay.head_h),
                 heads[k],
-                replace(white_head, size=lay.head_size, min_size=LAST_PT),
+                white_head.resized(lay.head_size, LAST_PT),
             )
         cy = y + pad + lay.body_y
         _textbox(
@@ -1301,13 +1309,7 @@ def _table(slide: SlideType, s: Slide) -> None:
     ]
     widths = _table_widths(rows, area.w)
     inner = [w - 2 * CELL_PAD_X for w in widths]
-    # Один кегль на всю таблицу: самый тесный столбец задаёт его.
-    size: float = TABLE_BODY_PT
-    while size > LAST_PT:
-        height = sum(_row_height(r, inner, size) for r in rows)
-        if height <= area.h:
-            break
-        size -= 1
+    size = _table_size(rows, inner, area.h)
     # Немного строк — выше строки, чтобы таблица не выглядела полоской.
     row_min = max(TABLE_ROW_MIN, min(TABLE_ROW_ROOMY, int(area.h / len(rows))))
     heights = [max(row_min, _row_height(r, inner, size)) for r in rows]
@@ -1326,15 +1328,37 @@ def _table(slide: SlideType, s: Slide) -> None:
         head = r == 0
         fill = DEEP if head else (PALE if r % 2 == 0 else WHITE)
         for c, text in enumerate(row):
-            numeric = not head and c > 0 and parse_value(text) is not None
-            style = TextStyle(
-                size if not head else max(size, min(TABLE_HEAD_PT, size + 1)),
-                WHITE if head else (DEEP if c == 0 else INK),
-                bold=head or c == 0 or numeric,
-                heading=head,
-                align=PP_ALIGN.CENTER if (head and c) or numeric else PP_ALIGN.LEFT,
-            )
-            _table_cell(table.cell(r, c), text, style, fill)
+            _table_cell(table.cell(r, c), text, _cell_style(r, c, text, size), fill)
+
+
+def _table_size(rows: list[list[str]], inner: list[int], height: int) -> float:
+    """Один кегль на всю таблицу: самый тесный столбец задаёт его."""
+    size: float = TABLE_BODY_PT
+    while size > LAST_PT:
+        if sum(_row_height(r, inner, size) for r in rows) <= height:
+            break
+        size -= 1
+    return size
+
+
+def _cell_style(r: int, c: int, text: str, size: float) -> TextStyle:
+    """Шапка — белым на синем, первый столбец — синим, числа — по центру."""
+    if r == 0:
+        return TextStyle(
+            max(size, min(TABLE_HEAD_PT, size + 1)),
+            WHITE,
+            bold=True,
+            heading=True,
+            align=PP_ALIGN.CENTER if c else PP_ALIGN.LEFT,
+        )
+    numeric = c > 0 and parse_value(text) is not None
+    return TextStyle(
+        size,
+        DEEP if c == 0 else INK,
+        bold=c == 0 or numeric,
+        heading=False,
+        align=PP_ALIGN.CENTER if numeric else PP_ALIGN.LEFT,
+    )
 
 
 def _row_height(row: list[str], inner: list[int], size: float) -> int:
@@ -1475,31 +1499,47 @@ def _marked_rows(
     for k in range(n):
         y = y0 + k * row
         mark(slide, area.x, y + Cm(0.1), MARK, k)
-        cy = y
-        if heads[k]:
-            h = head_h if texts[k] else row - Cm(0.2)
-            anchor = MSO_ANCHOR.BOTTOM if texts[k] else MSO_ANCHOR.MIDDLE
-            _textbox(
-                slide,
-                Box(text_x, cy, text_w, h if texts[k] else MARK + Cm(0.2)),
-                heads[k],
-                TextStyle(
-                    head_size,
-                    DEEP,
-                    bold=True,
-                    heading=True,
-                    anchor=anchor,
-                    min_size=LAST_PT,
-                ),
-            )
-            cy += h + Cm(0.1)
-        if texts[k]:
-            _textbox(
-                slide,
-                Box(text_x, cy, text_w, y + row - cy - Cm(0.1)),
-                texts[k],
-                TextStyle(text_size, min_size=LAST_PT),
-            )
+        _marked_row(
+            slide,
+            Box(text_x, y, text_w, row),
+            (heads[k], texts[k]),
+            (head_h, head_size, text_size),
+        )
+
+
+def _marked_row(
+    slide: SlideType,
+    row: Box,
+    texts: tuple[str, str],
+    fit: tuple[int, float, float],
+) -> None:
+    """Строка пункта справа от маркера: заголовок, под ним пояснение."""
+    head, text = texts
+    head_h, head_size, text_size = fit
+    cy = row.y
+    if head:
+        h = head_h if text else row.h - Cm(0.2)
+        _textbox(
+            slide,
+            Box(row.x, cy, row.w, h if text else MARK + Cm(0.2)),
+            head,
+            TextStyle(
+                head_size,
+                DEEP,
+                bold=True,
+                heading=True,
+                anchor=MSO_ANCHOR.BOTTOM if text else MSO_ANCHOR.MIDDLE,
+                min_size=LAST_PT,
+            ),
+        )
+        cy += h + Cm(0.1)
+    if text:
+        _textbox(
+            slide,
+            Box(row.x, cy, row.w, row.y + row.h - cy - Cm(0.1)),
+            text,
+            TextStyle(text_size, min_size=LAST_PT),
+        )
 
 
 def _checklist(slide: SlideType, s: Slide) -> None:
@@ -1697,28 +1737,39 @@ MIN_ITEMS = {
 
 def _visual_ok(s: Slide) -> bool:
     """Хватает ли данных для рисунка; иначе слайд выводится списком."""
-    items = [i for i in s.items if _filled(i)]
-    if s.kind in MIXED:
-        # Рисуются только пункты с цифрой, пояснения — рядом.
-        items = [i for i in items if _text(i.value)]
-    if s.kind == "quote":
-        items = [i for i in items if _text(i.text)]
+    items = _drawn_items(s)
     if len(items) < MIN_ITEMS[s.kind]:
         return False
     if s.kind == "table":
         return any(_text(c) for c in items[0].cells)
+    # Главной цифры нет — показывать нечего.
+    return _numbers_ok(s.kind, items) and not (
+        s.kind == "focus" and not _text(items[0].value)
+    )
+
+
+def _drawn_items(s: Slide) -> list[Item]:
+    """Пункты, которые попадут в рисунок."""
+    items = [i for i in s.items if _filled(i)]
+    if s.kind in MIXED:
+        # Рисуются только пункты с цифрой, пояснения — рядом.
+        return [i for i in items if _text(i.value)]
+    if s.kind == "quote":
+        return [i for i in items if _text(i.text)]
+    return items
+
+
+def _numbers_ok(kind: str, items: list[Item]) -> bool:
+    """Значения можно нарисовать: числа, одна единица, у круга — положительные."""
     numbers = [_number(i.value) for i in items]
-    if s.kind in {"chart", "pie", "progress", "line", "insights"} and None in numbers:
+    if kind in {"chart", "pie", "progress", "line", "insights"} and None in numbers:
         return False
     units = {unit_key(_text(i.value)) for i in items}
-    if s.kind in {"chart", "pie", "line", "insights"} and len(units) > 1:
+    if kind in {"chart", "pie", "line", "insights"} and len(units) > 1:
         # Разные единицы на одной оси или в одном круге.
         return False
-    if s.kind == "pie" and any(v is not None and v <= 0 for v in numbers):
-        # Отрицательную или нулевую часть целого в круге не нарисовать.
-        return False
-    # Главной цифры нет — показывать нечего.
-    return not (s.kind == "focus" and not _text(items[0].value))
+    # Отрицательную или нулевую часть целого в круге не нарисовать.
+    return not (kind == "pie" and any(v is not None and v <= 0 for v in numbers))
 
 
 # Виды, где пункты с цифрой рисуются, а пункты без цифры — пояснения рядом.
@@ -1813,16 +1864,17 @@ def _add(prs: PresentationType, s: Slide, *, number: bool) -> None:
 # проверяет орфографию по языку системы (обычно английскому): весь текст
 # подчёркнут красным. Титульные макеты шаблона к тому же размечены en-US.
 LANG = "ru-RU"
-_LANG_TAGS = (qn("a:rPr"), qn("a:endParaRPr"), qn("a:defRPr"))
+_RPR = "a:rPr"
+_LANG_TAGS = (qn(_RPR), qn("a:endParaRPr"), qn("a:defRPr"))
 _RUN_TAGS = (qn("a:r"), qn("a:fld"))
 
 
 def _russian(root: BaseOxmlElement) -> None:
     """Русский язык всему тексту внутри root: фрагментам, концам абзацев, стилям."""
     for run in root.iter(*_RUN_TAGS):
-        if run.find(qn("a:rPr")) is None:
+        if run.find(qn(_RPR)) is None:
             # Свойства фрагмента — первый дочерний элемент a:r и a:fld.
-            run.insert(0, OxmlElement("a:rPr"))
+            run.insert(0, OxmlElement(_RPR))
     for el in root.iter(*_LANG_TAGS):
         el.set("lang", LANG)
     # Язык диаграммы (подписи осей и данных).

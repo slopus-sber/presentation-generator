@@ -31,6 +31,11 @@ engine = create_async_engine(DATABASE_URL, pool_pre_ping=True)
 Session = async_sessionmaker(engine, expire_on_commit=False)
 
 
+# Цели внешних ключей: на них ссылаются несколько таблиц.
+PRINCIPAL_ID = "principals.id"
+PROJECT_ID = "projects.id"
+
+
 class Base(DeclarativeBase):
     """Базовый класс таблиц."""
 
@@ -74,7 +79,7 @@ class Project(Base):
     __tablename__ = "projects"
     id: Mapped[uuid.UUID] = _uuid()
     owner_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("principals.id", ondelete="CASCADE"), index=True
+        ForeignKey(PRINCIPAL_ID, ondelete="CASCADE"), index=True
     )
     title: Mapped[str] = mapped_column(String(300), default="Новая презентация")
     # Статус: generating | ready | error.
@@ -109,10 +114,10 @@ class ProjectMember(Base):
 
     __tablename__ = "project_members"
     project_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+        ForeignKey(PROJECT_ID, ondelete="CASCADE"), primary_key=True
     )
     principal_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("principals.id", ondelete="CASCADE"), primary_key=True, index=True
+        ForeignKey(PRINCIPAL_ID, ondelete="CASCADE"), primary_key=True, index=True
     )
     joined_at: Mapped[datetime] = _created()
 
@@ -123,7 +128,7 @@ class Source(Base):
     __tablename__ = "sources"
     id: Mapped[uuid.UUID] = _uuid()
     project_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+        ForeignKey(PROJECT_ID, ondelete="CASCADE"), index=True
     )
     name: Mapped[str] = mapped_column(String(300))
     s3_key: Mapped[str] = mapped_column(Text)
@@ -137,7 +142,7 @@ class Message(Base):
     __tablename__ = "messages"
     id: Mapped[uuid.UUID] = _uuid()
     project_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+        ForeignKey(PROJECT_ID, ondelete="CASCADE"), index=True
     )
     # Значения: user | assistant.
     role: Mapped[str] = mapped_column(String(20))
@@ -156,7 +161,7 @@ class Run(Base):
     __tablename__ = "runs"
     id: Mapped[uuid.UUID] = _uuid()
     project_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+        ForeignKey(PROJECT_ID, ondelete="CASCADE"), index=True
     )
     # Значения: generate | edit | export.
     kind: Mapped[str] = mapped_column(String(20))
@@ -172,7 +177,7 @@ class DeckRow(Base):
 
     __tablename__ = "decks"
     project_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+        ForeignKey(PROJECT_ID, ondelete="CASCADE"), primary_key=True
     )
     revision: Mapped[int] = mapped_column(Integer, default=1)
     document: Mapped[dict[str, Any]] = mapped_column(JSONB)
@@ -190,7 +195,7 @@ class DeckOp(Base):
     __table_args__ = (UniqueConstraint("project_id", "revision"),)
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     project_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+        ForeignKey(PROJECT_ID, ondelete="CASCADE"), index=True
     )
     revision: Mapped[int] = mapped_column(Integer)
     op: Mapped[dict[str, Any]] = mapped_column(JSONB)
@@ -205,7 +210,7 @@ class Export(Base):
     __tablename__ = "exports"
     id: Mapped[uuid.UUID] = _uuid()
     project_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+        ForeignKey(PROJECT_ID, ondelete="CASCADE"), index=True
     )
     revision: Mapped[int] = mapped_column(Integer)
     # Pptx | pdf.
@@ -222,7 +227,7 @@ class YandexDisk(Base):
 
     __tablename__ = "yandex_disk"
     principal_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("principals.id", ondelete="CASCADE"), primary_key=True
+        ForeignKey(PRINCIPAL_ID, ondelete="CASCADE"), primary_key=True
     )
     login: Mapped[str] = mapped_column(String(200), default="")
     access_token: Mapped[str] = mapped_column(Text)

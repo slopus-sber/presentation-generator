@@ -18,6 +18,8 @@ from . import auth, bus
 from .db import Session, User
 
 router = APIRouter(prefix="/api/auth")
+# Куда вернуть после входа, если страница не задана.
+HOME = "/projects"
 Provider = Literal["vk", "yandex"]
 ISSUERS = {"vk": "https://id.vk.com", "yandex": "https://oauth.yandex.ru"}
 TTL = 600
@@ -41,7 +43,7 @@ def redirect_uri(provider: Provider) -> str:
     return f"{base}/api/auth/{provider}/callback"
 
 
-def failure(reason: str, target: str = "/projects") -> RedirectResponse:
+def failure(reason: str, target: str = HOME) -> RedirectResponse:
     """Возвращает на форму без кода и ответа провайдера."""
     query = urlencode({"oauth_error": reason, "next": target})
     return RedirectResponse(
@@ -60,13 +62,13 @@ def key(provider: Provider, state: str, nonce: str) -> str:
 async def start(
     provider: Provider,
     request: Request,
-    destination: Annotated[str, Query(alias="next")] = "/projects",
+    destination: Annotated[str, Query(alias="next")] = HOME,
 ) -> RedirectResponse:
     """Начинает вход и сохраняет секрет PKCE на десять минут."""
     target = (
         destination
         if re.fullmatch(r"/(?:projects|p/[0-9a-fA-F-]{36})?", destination)
-        else "/projects"
+        else HOME
     )
     if not client_id(provider):
         return failure("disabled", target)
@@ -204,6 +206,6 @@ async def callback(provider: Provider, request: Request) -> RedirectResponse:
         moved = await auth.claim(db, guest, owner)
         await db.commit()
         auth.set_cookie(response, owner.id)
-    if target == "/projects" and moved:
+    if target == HOME and moved:
         response.headers["location"] = f"/projects?moved={moved}"
     return response
