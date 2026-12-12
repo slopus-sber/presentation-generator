@@ -34,7 +34,7 @@ from pg_core.storage import Storage
 from pydantic import ValidationError
 
 from . import context, pipeline, render_pptx
-from .llm import FallbackProvider, LLMError, LLMProvider, make_provider
+from .llm import FallbackProvider, LLMError, LLMProvider, make_provider, socks_proxy
 
 log = logging.getLogger("generator")
 
@@ -171,15 +171,22 @@ async def _process(r: redis.Redis, raw: bytes | str, deps: pipeline.Deps) -> Non
 
 def _llm(prefix: str) -> LLMProvider:
     """Провайдер из переменных окружения с префиксом prefix (LLM_, LLM_FALLBACK_)."""
+    base_url = _env(f"{prefix}BASE_URL")
+    proxy = socks_proxy(
+        base_url, _env("OPENROUTER_PROXY_HOST", ""), _env("OPENROUTER_PROXY_PORT", "")
+    )
+    if proxy:
+        log.info("Запросы к %s идут через SOCKS-прокси", base_url)
     return make_provider(
         _env(f"{prefix}PROVIDER", "openai_compat"),
-        base_url=_env(f"{prefix}BASE_URL"),
+        base_url=base_url,
         api_key=_env(f"{prefix}API_KEY"),
         model=_env(f"{prefix}MODEL"),
         stream=_env("LLM_STREAM", "1"),
         user_agent=_env(f"{prefix}USER_AGENT", ""),
         session_header=_env(f"{prefix}SESSION_HEADER", ""),
         reasoning_effort=_env(f"{prefix}REASONING_EFFORT", ""),
+        proxy=proxy,
     )
 
 

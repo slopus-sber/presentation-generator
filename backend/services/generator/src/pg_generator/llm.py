@@ -55,6 +55,27 @@ _BACKOFF_SECONDS = 2.0
 DEFAULT_MAX_TOKENS = 12000
 # Таймаут одного запроса: длинный ответ с рассуждением идёт несколько минут.
 DEFAULT_TIMEOUT = 600.0
+# Хост, запросы к которому идут через SOCKS-прокси OPENROUTER_PROXY_*.
+PROXIED_HOST = "openrouter.ai"
+_MAX_PORT = 65535
+
+
+def socks_proxy(base_url: str, host: str, port: str) -> str:
+    """Адрес SOCKS5-прокси для base_url; пустая строка — без прокси.
+
+    Прокси включается, только когда заданы и хост, и порт, а base_url ведёт
+    на openrouter.ai: запасной провайдер ходит напрямую. socks5h — имя
+    openrouter.ai разрешает сам прокси, а не локальный DNS.
+    """
+    host, port = host.strip(), port.strip()
+    if not host or not port or httpx.URL(base_url).host != PROXIED_HOST:
+        return ""
+    if not port.isdigit() or not 0 < int(port) <= _MAX_PORT:
+        msg = f"OPENROUTER_PROXY_PORT должен быть числом от 1 до {_MAX_PORT}: {port!r}"
+        raise ValueError(msg)
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    return f"socks5h://{host}:{port}"
 
 
 async def _pause(attempt: int) -> None:
@@ -248,7 +269,8 @@ class OpenAICompatProvider:
     httpx). session_header — имя заголовка с ID сессии, которого требует
     провайдер (opencode-go: x-opencode-session); пустое — не шлём.
     reasoning_effort — глубина рассуждения модели (low, high…); пустое —
-    по умолчанию у провайдера.
+    по умолчанию у провайдера. proxy — адрес прокси для всех запросов
+    (socks_proxy); пустой — напрямую.
     """
 
     base_url: str
@@ -259,6 +281,7 @@ class OpenAICompatProvider:
     user_agent: str = ""
     session_header: str = ""
     reasoning_effort: str = ""
+    proxy: str = ""
     streaming: bool = field(init=False)
     headers: dict[str, str] = field(init=False)
 
@@ -338,7 +361,8 @@ class OpenAICompatProvider:
         """
         body = self._body(messages, schema, name, max_tokens)
         headers = self._session_headers()
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
+        proxy = self.proxy or None
+        async with httpx.AsyncClient(timeout=self.timeout, proxy=proxy) as client:
             for attempt in range(_RETRY_LIMIT):
                 try:
                     reply = await self._attempt(client, body, on_text, headers)
