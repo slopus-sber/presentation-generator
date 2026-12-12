@@ -136,6 +136,13 @@ function useRecorder(onBlob: (blob: Blob) => void, onError: (text: string | null
   return { since, start, stop }
 }
 
+function voiceState(since: number | null, sending: boolean): VoiceState {
+  if (since !== null) {
+    return 'recording'
+  }
+  return sending ? 'sending' : 'idle'
+}
+
 // Голосовой ввод: запись с микрофона, распознавание на сервере, текст — в onText.
 export function useVoice(onText: (text: string) => void): Voice {
   const { sending, error, setError, send } = useTranscribe(onText)
@@ -146,11 +153,14 @@ export function useVoice(onText: (text: string) => void): Voice {
       stop()
     }
   }, [seconds, stop])
-  const state: VoiceState = since === null ? (sending ? 'sending' : 'idle') : 'recording'
+  const state = voiceState(since, sending)
+  // Пока запись распознаётся, нажатие ничего не делает.
   const toggle = useCallback(() => {
     if (state === 'recording') {
       stop()
-    } else if (state === 'idle') {
+      return
+    }
+    if (state === 'idle') {
       void start()
     }
   }, [state, start, stop])
