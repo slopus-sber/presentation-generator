@@ -1,23 +1,39 @@
 // Copyright (c) 2026 SLOPUS Team
 import type { Item, Segment, Slide } from '../api/types'
 import { plain } from './ops'
+import { AXIS, BLOCKS, BULLETS, CARDS, CHART, COLUMNS, COMPARE, FOCUS, KPI, MARKED, PROGRESS, QUOTE, STEPS, TABLE, TIMELINE, TITLE } from './slide-geometry'
 
 // Холст 960 × 540: 1 px до масштабирования соответствует 1 pt в render_pptx.py.
 // Рамка содержимого макета 5. Все размеры ниже в пунктах, без округления до пикселей.
+// Числа в таблицах по видам слайдов повторяют render_pptx.py: сантиметры — через cm().
 const WIDTH = 828
 const HEIGHT = 342.625
 const LINE = 1.2
 const MIN_PT = 18
-const cm = (value: number) => value * 72 / 2.54
-const lengthOf = (text: string) => Array.from(text).length
+const PT_PER_INCH = 72
+const CM_PER_INCH = 2.54
+// Средняя ширина буквы и ширина буквы в самом длинном слове — в долях кегля.
+const CHAR_WIDTH = 0.64
+const WIDE_CHAR = 0.68
+const cm = (value: number) => value * PT_PER_INCH / CM_PER_INCH
+// Длина в символах (кодовых точках), как len() в render_pptx.py.
+const lengthOf = (text: string) => (text.match(/[\s\S]/gu) ?? []).length
+
+/** Значение по условию: для одного случая или для другого. */
+function either<T>(condition: boolean, yes: T, no: T): T {
+  if (condition) {
+    return yes
+  }
+  return no
+}
 
 /** Как в _text: короткие предлоги и союзы остаются со следующим словом. */
 export function slideText(segments: Segment[]) {
-  return plain(segments).trim().replaceAll(/(?<![\p{L}\p{N}_-])([\p{L}\p{N}_«(]{1,2}) (?=\S)/gu, '$1\u00A0')
+  return plain(segments).trim().replaceAll(/(?<![\p{L}\p{N}_-])([\p{L}\p{N}_«(]{1,2}) (?=\S)/gu, '$1 ')
 }
 
 function lines(text: string, width: number, size: number) {
-  const capacity = Math.max(1, width / (size * 0.64))
+  const capacity = Math.max(1, width / (size * CHAR_WIDTH))
   let count = 0
   for (const paragraph of text.split('\n')) {
     count++
@@ -33,22 +49,26 @@ function lines(text: string, width: number, size: number) {
         count += extra
         used = chars - extra * capacity
       } else {
-        used += (used > 0 ? 1 : 0) + chars
+        // Пробел перед словом, если слово не первое в строке.
+        used += Number(used > 0) + chars
       }
     }
   }
   return count
 }
 
+interface FitSize {
+  start: number
+  min?: number
+  line?: number
+}
+
 /** Как fit_size и common_size: в группе выбираем кегль по самому тесному полю. */
-function fit(texts: string[], width: number, height: number, start: number, min = MIN_PT, line = LINE) {
+function fit(texts: string[], width: number, height: number, { start, min = MIN_PT, line = LINE }: FitSize) {
   let size = start
-  for (const text of texts) {
-    if (!text) {
-      continue
-    }
-    const longest = text.split(/[ \t\n]+/u).reduce((n, word) => Math.max(n, lengthOf(word)), 0)
-    while (size > min && (longest * size * 0.68 > width || lines(text, width, size) * size * line > height)) {
+  for (const text of texts.filter(Boolean)) {
+    const longest = Math.max(0, ...text.split(/[ \t\n]+/u).map(word => lengthOf(word)))
+    while (size > min && (longest * size * WIDE_CHAR > width || lines(text, width, size) * size * line > height)) {
       size--
     }
   }
@@ -56,18 +76,26 @@ function fit(texts: string[], width: number, height: number, start: number, min 
 }
 
 function tallest(texts: string[], width: number, size: number) {
-  return Math.max(0, ...texts.filter(Boolean).map((text) => lines(text, width, size) * size * LINE))
+  return Math.max(0, ...texts.filter(Boolean).map(text => lines(text, width, size) * size * LINE))
+}
+
+function sum(values: number[]) {
+  let total = 0
+  for (const value of values) {
+    total += value
+  }
+  return total
 }
 
 function bullets(texts: string[]) {
   const items = texts.filter(Boolean)
-  let size = items.length <= 3 ? 28 : 24
+  let size = either(items.length <= BULLETS.few, BULLETS.startFew, BULLETS.startMany)
   while (size > MIN_PT) {
     let rows = 0
     for (const text of items) {
-      rows += lines(text, WIDTH - cm(1.3), size)
+      rows += lines(text, WIDTH - cm(BULLETS.indent), size)
     }
-    if ((rows * LINE + items.length * 0.5) * size <= HEIGHT - cm(0.3)) {
+    if ((rows * LINE + items.length * BULLETS.gap) * size <= HEIGHT - cm(BULLETS.bottom)) {
       break
     }
     size--
@@ -76,63 +104,81 @@ function bullets(texts: string[]) {
 }
 
 function columns(heads: string[], texts: string[]) {
-  const n = Math.min(3, heads.length)
-  const width = (WIDTH - cm(1.4) * (n - 1)) / n
-  const head = fit(heads, width, cm(2.8), n < 3 ? 26 : 24)
+  const n = Math.min(COLUMNS.max, heads.length)
+  const width = (WIDTH - cm(COLUMNS.gap) * (n - 1)) / n
+  const few = n < COLUMNS.max
+  const head = fit(heads, width, cm(COLUMNS.headHeight), { start: either(few, COLUMNS.headFew, COLUMNS.headMany) })
   const headHeight = tallest(heads, width, head)
-  const bodyOffset = cm(0.82) + (headHeight > 0 ? headHeight + cm(0.5) : 0)
-  const body = fit(texts, width, HEIGHT - bodyOffset, n < 3 ? 24 : 22)
-  const top = Math.max(0, (HEIGHT - bodyOffset - tallest(texts, width, body) - cm(0.4)) / 2)
+  let bodyOffset = cm(COLUMNS.bodyTop)
+  if (headHeight > 0) {
+    bodyOffset += headHeight + cm(COLUMNS.headGap)
+  }
+  const body = fit(texts, width, HEIGHT - bodyOffset, { start: either(few, COLUMNS.bodyFew, COLUMNS.bodyMany) })
+  const top = Math.max(0, (HEIGHT - bodyOffset - tallest(texts, width, body) - cm(COLUMNS.bottom)) / 2)
   return { head, body, top, 'body-offset': bodyOffset }
 }
 
 function kpi(heads: string[], texts: string[]) {
   const n = heads.length
-  const width = (WIDTH - cm(0.8) * (n - 1)) / n - cm(1)
-  const few = n <= 3
-  const long = heads.some((value) => lengthOf(value) > 8)
-  const head = fit(heads, width, cm(2.6), long ? (few ? 32 : 26) : (few ? 44 : 34), 20)
+  const width = (WIDTH - cm(KPI.gap) * (n - 1)) / n - cm(KPI.inset)
+  const few = n <= KPI.few
+  const long = heads.some(value => lengthOf(value) > KPI.longChars)
+  const start = either(long, either(few, KPI.longFew, KPI.longMany), either(few, KPI.shortFew, KPI.shortMany))
+  const head = fit(heads, width, cm(KPI.valueHeight), { start, min: KPI.valueMin })
   const body = MIN_PT
-  const need = cm(1.4) + head * LINE + 6 + tallest(texts, width, body)
-  const cardHeight = Math.max(cm(7.5), Math.min(HEIGHT - cm(0.5), need))
-  return { head, body, 'card-height': cardHeight, top: cm(0.5) + Math.max(0, (HEIGHT - cardHeight) / 2 - cm(1)) }
+  const need = cm(KPI.pad) + head * LINE + KPI.labelGap + tallest(texts, width, body)
+  const cardHeight = Math.max(cm(KPI.minCard), Math.min(HEIGHT - cm(KPI.bottom), need))
+  return { head, body, 'card-height': cardHeight, top: cm(KPI.bottom) + Math.max(0, (HEIGHT - cardHeight) / 2 - cm(KPI.lift)) }
 }
 
 function cards(heads: string[], texts: string[]) {
   const n = heads.length
-  const cols = n === 4 ? 2 : Math.min(n, 3)
+  let cols = Math.min(n, CARDS.perRow)
+  if (n === CARDS.square) {
+    // Четыре карточки — квадратом два на два.
+    cols = 2
+  }
   const rows = Math.ceil(n / cols)
-  const pad = cm(rows === 1 ? 0.6 : 0.45)
-  const gap = cm(rows === 1 ? 0.8 : 0.5)
-  const badgeGap = cm(rows === 1 ? 0.4 : 0.2)
+  const spacing = either(rows === 1, CARDS.oneRow, CARDS.manyRows)
+  const pad = cm(spacing.pad)
+  const gap = cm(spacing.gap)
+  const badgeGap = cm(spacing.badgeGap)
   const width = (WIDTH - gap * (cols - 1)) / cols - 2 * pad
-  const height = Math.min((HEIGHT - gap * (rows - 1)) / rows, cm(8)) - 2 * pad
-  const head = fit(heads, width - cm(1.3) - badgeGap, cm(1.5), 22)
-  const body = fit(texts, width, height - cm(1.3) - badgeGap, heads.some(Boolean) ? 18 : 20)
+  const height = Math.min((HEIGHT - gap * (rows - 1)) / rows, cm(CARDS.maxHeight)) - 2 * pad
+  const head = fit(heads, width - cm(CARDS.badge) - badgeGap, cm(CARDS.headHeight), { start: CARDS.headStart })
+  const body = fit(texts, width, height - cm(CARDS.badge) - badgeGap, { start: either(heads.some(Boolean), CARDS.bodyWithHead, CARDS.bodyAlone) })
   return { head, body, pad, gap, 'badge-gap': badgeGap }
 }
 
 function steps(heads: string[]) {
-  const width = (WIDTH - cm(heads.length - 1)) / heads.length - cm(1)
-  const head = fit(heads, width, cm(2.4), 22)
+  const width = (WIDTH - cm(heads.length - 1)) / heads.length - cm(STEPS.inset)
+  const head = fit(heads, width, cm(STEPS.headHeight), { start: STEPS.headStart })
   const headHeight = tallest(heads, width, head)
   return { head, 'head-height': headHeight, body: MIN_PT }
 }
 
+/** Доля первого столбца таблицы: по самому длинному тексту столбцов, в пределах 22–40 %. */
+function firstShare(longest: number[]): number {
+  if (longest.length === 1) {
+    return 1
+  }
+  return Math.max(TABLE.minShare, Math.min(TABLE.maxShare, (longest[0] ?? 0) / Math.max(1, sum(longest))))
+}
+
 /** Кегль таблицы, как в render_pptx._table: с 22 pt, пока строки не поместятся по высоте. */
 function table(slide: Slide) {
-  const rows = slide.items.map((it) => [slideText(it.value), ...(it.cells ?? []).map((c) => slideText(c))])
-  const cols = Math.max(1, ...rows.map((r) => r.length))
-  const longest = Array.from({ length: cols }, (_, c) => Math.max(0, ...rows.map((r) => lengthOf(r[c] ?? ''))))
-  const share = cols === 1 ? 1 : Math.max(0.22, Math.min(0.4, (longest[0] ?? 0) / Math.max(1, longest.reduce((a, b) => a + b, 0))))
-  const widths = [WIDTH * share, ...Array.from({ length: cols - 1 }, () => (WIDTH * (1 - share)) / (cols - 1))].map((w) => w - cm(0.6))
-  const rowHeight = (row: string[], size: number) =>
-    Math.max(cm(1.25), Math.max(...row.map((t, c) => lines(t || ' ', widths[c] ?? WIDTH, size) * size * LINE)) + cm(0.4))
-  let size = 22
-  while (size > MIN_PT && rows.reduce((h, r) => h + rowHeight(r, size), 0) > HEIGHT) {
+  const rows = slide.items.map(it => [slideText(it.value), ...(it.cells ?? []).map(c => slideText(c))])
+  const cols = Math.max(1, ...rows.map(r => r.length))
+  const longest = Array.from({ length: cols }, (_, c) => Math.max(0, ...rows.map(r => lengthOf(r[c] ?? ''))))
+  const share = firstShare(longest)
+  const widths = [WIDTH * share, ...Array.from({ length: cols - 1 }, () => (WIDTH * (1 - share)) / (cols - 1))].map(w => w - cm(TABLE.cellPad))
+  const rowHeight = (cells: string[], pt: number) =>
+    Math.max(cm(TABLE.minRow), Math.max(...cells.map((t, c) => lines(t || ' ', widths[c] ?? WIDTH, pt) * pt * LINE)) + cm(TABLE.rowPad))
+  let size = TABLE.start
+  while (size > MIN_PT && sum(rows.map(r => rowHeight(r, size))) > HEIGHT) {
     size--
   }
-  const row = Math.max(cm(1.25), Math.min(cm(1.7), HEIGHT / Math.max(1, rows.length)))
+  const row = Math.max(cm(TABLE.minRow), Math.min(cm(TABLE.maxRow), HEIGHT / Math.max(1, rows.length)))
   return { body: size, 'first-col': share * WIDTH, row }
 }
 
@@ -144,23 +190,24 @@ function templateSizes(slide: Slide, heads: string[], texts: string[]): Record<s
     return table(slide)
   }
   if (kind === 'checklist' || kind === 'chevrons') {
-    const row = Math.min(cm(3.2), HEIGHT / n)
-    const width = WIDTH - cm(2)
-    return { head: fit(heads, width, row * 0.45, 24), body: fit(texts, width, row * 0.5, 20) }
+    const row = Math.min(cm(MARKED.maxRow), HEIGHT / n)
+    const width = WIDTH - cm(MARKED.inset)
+    return { head: fit(heads, width, row * MARKED.headShare, { start: MARKED.headStart }), body: fit(texts, width, row * MARKED.bodyShare, { start: MARKED.bodyStart }) }
   }
   if (kind === 'blocks') {
     const values = heads.filter(Boolean)
-    return { head: fit(values, WIDTH * 0.38 - cm(1.2), (HEIGHT / Math.max(1, values.length)) * 0.5, 40, 24), body: 20, point: 24 }
+    const head = fit(values, WIDTH * BLOCKS.valueShare - cm(BLOCKS.valuePad), (HEIGHT / Math.max(1, values.length)) * BLOCKS.heightShare, { start: BLOCKS.headStart, min: BLOCKS.headMin })
+    return { head, body: BLOCKS.body, point: BLOCKS.point }
   }
   if (kind === 'quote') {
     return {
-      head: fit(texts.slice(0, 1).map((t) => `«${t}»`), cm(27.5), cm(9), 36, 24),
-      body: 20,
-      title: fit([slideText(slide.title)], cm(26.1), cm(3), 32, 24, 1),
+      head: fit(texts.slice(0, 1).map(t => `«${t}»`), cm(QUOTE.width), cm(QUOTE.height), { start: QUOTE.start, min: QUOTE.min }),
+      body: QUOTE.body,
+      title: fit([slideText(slide.title)], cm(QUOTE.titleWidth), cm(QUOTE.titleHeight), { start: QUOTE.titleStart, min: QUOTE.titleMin, line: 1 }),
     }
   }
   // график и диаграмма с выводами: подписи значений и осей — 18–20 pt, как в _line и _bar_chart
-  return { head: kind === 'insights' ? 20 : MIN_PT, body: MIN_PT, point: 20 }
+  return { head: either(kind === 'insights', AXIS.insightsHead, MIN_PT), body: MIN_PT, point: AXIS.point }
 }
 
 type Sizes = Record<string, number>
@@ -170,24 +217,29 @@ const fromTemplate: Sizer = (heads, texts, slide) => templateSizes(slide, heads,
 
 // Кегли по виду слайда; у титульного, финального, раздела, фразы, круга и сравнения — из CSS.
 const SIZERS: Partial<Record<Slide['kind'], Sizer>> = {
-  columns: (heads, texts) => columns(heads.slice(0, 3), texts.slice(0, 3)),
+  columns: (heads, texts) => columns(heads.slice(0, COLUMNS.max), texts.slice(0, COLUMNS.max)),
   kpi,
   bullets: (_heads, texts) => bullets(texts),
   cards,
-  process: (heads) => steps(heads),
-  chart: (heads) => ({ head: heads.length > 5 ? MIN_PT : 20, body: MIN_PT }),
+  process: heads => steps(heads),
+  chart: heads => ({ head: either(heads.length > CHART.manyBars, MIN_PT, CHART.labelPt), body: MIN_PT }),
   progress: (heads, texts) => ({
-    head: fit(heads, cm(5), cm(2), 32, 20),
-    body: fit(texts, WIDTH - cm(5.6), Math.min(cm(3), HEIGHT / heads.length) - cm(1.45), 20),
+    head: fit(heads, cm(PROGRESS.valueWidth), cm(PROGRESS.valueHeight), { start: PROGRESS.valueStart, min: PROGRESS.valueMin }),
+    body: fit(texts, WIDTH - cm(PROGRESS.labelPad), Math.min(cm(PROGRESS.maxRow), HEIGHT / heads.length) - cm(PROGRESS.rowPad), { start: PROGRESS.labelStart }),
   }),
   timeline: (heads, texts) => ({
-    head: fit(heads, WIDTH / heads.length - cm(0.5), HEIGHT * 0.42 - cm(0.9), 28, 18),
-    body: fit(texts, WIDTH / heads.length - cm(0.5), HEIGHT * 0.58 - cm(1), 20),
+    head: fit(heads, WIDTH / heads.length - cm(TIMELINE.gap), HEIGHT * TIMELINE.headShare - cm(TIMELINE.headPad), { start: TIMELINE.headStart, min: TIMELINE.headMin }),
+    body: fit(texts, WIDTH / heads.length - cm(TIMELINE.gap), HEIGHT * TIMELINE.bodyShare - cm(TIMELINE.bodyPad), { start: TIMELINE.bodyStart }),
   }),
   focus: (heads, texts) => ({
-    head: fit(heads.slice(0, 1), cm(9.5), HEIGHT * 0.55 - cm(1), 72, 32),
-    body: fit(texts.slice(0, 1), cm(9.5), HEIGHT * 0.45 - cm(1), 22),
-    point: fit(texts.slice(1, 5), WIDTH - cm(13.6), HEIGHT / Math.max(1, Math.min(heads.length - 1, 4)) - cm(0.3), 22),
+    head: fit(heads.slice(0, 1), cm(FOCUS.width), HEIGHT * FOCUS.valueShare - cm(FOCUS.pad), { start: FOCUS.valueStart, min: FOCUS.valueMin }),
+    body: fit(texts.slice(0, 1), cm(FOCUS.width), HEIGHT * FOCUS.textShare - cm(FOCUS.pad), { start: FOCUS.textStart }),
+    point: fit(
+      texts.slice(FOCUS.pointsFrom, FOCUS.pointsTo),
+      WIDTH - cm(FOCUS.pointsPad),
+      HEIGHT / Math.max(1, Math.min(heads.length - 1, FOCUS.pointsMax)) - cm(FOCUS.pointPad),
+      { start: FOCUS.pointStart },
+    ),
   }),
   table: fromTemplate,
   line: fromTemplate,
@@ -199,8 +251,8 @@ const SIZERS: Partial<Record<Slide['kind'], Sizer>> = {
 }
 
 function sizes(slide: Slide): Sizes {
-  const heads = slide.items.map((it) => slideText(it.value))
-  const texts = slide.items.map((it) => slideText(it.text))
+  const heads = slide.items.map(it => slideText(it.value))
+  const texts = slide.items.map(it => slideText(it.text))
   if (heads.length === 0) {
     return {}
   }
@@ -212,17 +264,17 @@ function variables(values: Record<string, number>): React.CSSProperties {
 }
 
 export function comparisonStyle(item: Item) {
-  const width = (WIDTH - cm(3.6)) / 2 - cm(1.8)
+  const width = (WIDTH - cm(COMPARE.gap)) / 2 - cm(COMPARE.inset)
   return variables({
-    head: fit([slideText(item.value)], width, cm(3.6), 60, 28),
-    body: fit([slideText(item.text)], width, cm(3.3), 22),
+    head: fit([slideText(item.value)], width, cm(COMPARE.valueHeight), { start: COMPARE.valueStart, min: COMPARE.valueMin }),
+    body: fit([slideText(item.text)], width, cm(COMPARE.textHeight), { start: COMPARE.textStart }),
   })
 }
 
 export function slideStyle(slide: Slide) {
   const values = sizes(slide)
   if (!['title', 'closing', 'section', 'statement', 'quote'].includes(slide.kind)) {
-    values['title'] = fit([slideText(slide.title)], 738.619 - cm(0.5), 104.375 - cm(0.26), 44, 24, 1)
+    values['title'] = fit([slideText(slide.title)], TITLE.width - cm(TITLE.widthPad), TITLE.height - cm(TITLE.heightPad), { start: TITLE.start, min: TITLE.min, line: 1 })
   }
   return variables(values)
 }

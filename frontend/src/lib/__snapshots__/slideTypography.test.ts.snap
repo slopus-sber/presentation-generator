@@ -1,0 +1,941 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`comparisonStyle > кегли «было → стало» 1`] = `
+{
+  "--slide-body": "22px",
+  "--slide-head": "60px",
+}
+`;
+
+exports[`comparisonStyle > кегли «было → стало» 2`] = `
+{
+  "--slide-body": "18px",
+  "--slide-head": "42px",
+}
+`;
+
+exports[`slideStyle > blocks: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {
+    "--slide-body": "20px",
+    "--slide-head": "40px",
+    "--slide-point": "24px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "40px",
+    "--slide-point": "24px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "40px",
+    "--slide-point": "24px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "29px",
+    "--slide-point": "24px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "35px",
+    "--slide-point": "24px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "29px",
+    "--slide-point": "24px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "24px",
+    "--slide-point": "24px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "24px",
+    "--slide-point": "24px",
+    "--slide-title": "29px",
+  },
+]
+`;
+
+exports[`slideStyle > bullets: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {
+    "--slide-body": "28px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "28px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "28px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "27px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "24px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "22px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "24px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "19px",
+    "--slide-title": "29px",
+  },
+]
+`;
+
+exports[`slideStyle > cards: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {
+    "--slide-badge-gap": "11.338582677165354px",
+    "--slide-body": "18px",
+    "--slide-gap": "22.677165354330707px",
+    "--slide-head": "22px",
+    "--slide-pad": "17.00787401574803px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-badge-gap": "11.338582677165354px",
+    "--slide-body": "18px",
+    "--slide-gap": "22.677165354330707px",
+    "--slide-head": "22px",
+    "--slide-pad": "17.00787401574803px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-badge-gap": "11.338582677165354px",
+    "--slide-body": "18px",
+    "--slide-gap": "22.677165354330707px",
+    "--slide-head": "22px",
+    "--slide-pad": "17.00787401574803px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-badge-gap": "11.338582677165354px",
+    "--slide-body": "18px",
+    "--slide-gap": "22.677165354330707px",
+    "--slide-head": "18px",
+    "--slide-pad": "17.00787401574803px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-badge-gap": "5.669291338582677px",
+    "--slide-body": "18px",
+    "--slide-gap": "14.173228346456693px",
+    "--slide-head": "22px",
+    "--slide-pad": "12.755905511811022px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-badge-gap": "5.669291338582677px",
+    "--slide-body": "18px",
+    "--slide-gap": "14.173228346456693px",
+    "--slide-head": "22px",
+    "--slide-pad": "12.755905511811022px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-badge-gap": "5.669291338582677px",
+    "--slide-body": "18px",
+    "--slide-gap": "14.173228346456693px",
+    "--slide-head": "22px",
+    "--slide-pad": "12.755905511811022px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-badge-gap": "5.669291338582677px",
+    "--slide-body": "18px",
+    "--slide-gap": "14.173228346456693px",
+    "--slide-head": "20px",
+    "--slide-pad": "12.755905511811022px",
+    "--slide-title": "29px",
+  },
+]
+`;
+
+exports[`slideStyle > chart: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {
+    "--slide-body": "18px",
+    "--slide-head": "20px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "20px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "20px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "20px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "20px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "20px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "18px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "18px",
+    "--slide-title": "29px",
+  },
+]
+`;
+
+exports[`slideStyle > checklist: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {
+    "--slide-body": "20px",
+    "--slide-head": "24px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "24px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "24px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "24px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "24px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "24px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "21px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "21px",
+    "--slide-title": "29px",
+  },
+]
+`;
+
+exports[`slideStyle > chevrons: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {
+    "--slide-body": "20px",
+    "--slide-head": "24px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "24px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "24px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "24px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "24px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "24px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "21px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "21px",
+    "--slide-title": "29px",
+  },
+]
+`;
+
+exports[`slideStyle > closing: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {},
+  {},
+  {},
+  {},
+  {},
+  {},
+  {},
+  {},
+]
+`;
+
+exports[`slideStyle > columns: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {
+    "--slide-body": "24px",
+    "--slide-body-offset": "68.61732283464566px",
+    "--slide-head": "26px",
+    "--slide-title": "44px",
+    "--slide-top": "116.93454724409447px",
+  },
+  {
+    "--slide-body": "24px",
+    "--slide-body-offset": "68.61732283464566px",
+    "--slide-head": "26px",
+    "--slide-title": "29px",
+    "--slide-top": "88.13454724409449px",
+  },
+  {
+    "--slide-body": "22px",
+    "--slide-body-offset": "66.21732283464567px",
+    "--slide-head": "24px",
+    "--slide-title": "44px",
+    "--slide-top": "119.3345472440945px",
+  },
+  {
+    "--slide-body": "22px",
+    "--slide-body-offset": "66.21732283464567px",
+    "--slide-head": "24px",
+    "--slide-title": "29px",
+    "--slide-top": "13.734547244094504px",
+  },
+  {
+    "--slide-body": "22px",
+    "--slide-body-offset": "66.21732283464567px",
+    "--slide-head": "24px",
+    "--slide-title": "44px",
+    "--slide-top": "119.3345472440945px",
+  },
+  {
+    "--slide-body": "22px",
+    "--slide-body-offset": "66.21732283464567px",
+    "--slide-head": "24px",
+    "--slide-title": "29px",
+    "--slide-top": "13.734547244094504px",
+  },
+  {
+    "--slide-body": "22px",
+    "--slide-body-offset": "66.21732283464567px",
+    "--slide-head": "24px",
+    "--slide-title": "44px",
+    "--slide-top": "119.3345472440945px",
+  },
+  {
+    "--slide-body": "22px",
+    "--slide-body-offset": "66.21732283464567px",
+    "--slide-head": "24px",
+    "--slide-title": "29px",
+    "--slide-top": "13.734547244094504px",
+  },
+]
+`;
+
+exports[`slideStyle > compare: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-title": "29px",
+  },
+]
+`;
+
+exports[`slideStyle > focus: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {
+    "--slide-body": "22px",
+    "--slide-head": "72px",
+    "--slide-point": "22px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "44px",
+    "--slide-point": "22px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "22px",
+    "--slide-head": "72px",
+    "--slide-point": "22px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "44px",
+    "--slide-point": "22px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "22px",
+    "--slide-head": "72px",
+    "--slide-point": "22px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "44px",
+    "--slide-point": "22px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "22px",
+    "--slide-head": "72px",
+    "--slide-point": "22px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "44px",
+    "--slide-point": "18px",
+    "--slide-title": "29px",
+  },
+]
+`;
+
+exports[`slideStyle > insights: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {
+    "--slide-body": "18px",
+    "--slide-head": "20px",
+    "--slide-point": "20px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "20px",
+    "--slide-point": "20px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "20px",
+    "--slide-point": "20px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "20px",
+    "--slide-point": "20px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "20px",
+    "--slide-point": "20px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "20px",
+    "--slide-point": "20px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "20px",
+    "--slide-point": "20px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "20px",
+    "--slide-point": "20px",
+    "--slide-title": "29px",
+  },
+]
+`;
+
+exports[`slideStyle > kpi: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {
+    "--slide-body": "18px",
+    "--slide-card-height": "212.5984251968504px",
+    "--slide-head": "44px",
+    "--slide-title": "44px",
+    "--slide-top": "50.840059055118104px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-card-height": "212.5984251968504px",
+    "--slide-head": "32px",
+    "--slide-title": "29px",
+    "--slide-top": "50.840059055118104px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-card-height": "212.5984251968504px",
+    "--slide-head": "44px",
+    "--slide-title": "44px",
+    "--slide-top": "50.840059055118104px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-card-height": "254.4850393700787px",
+    "--slide-head": "30px",
+    "--slide-title": "29px",
+    "--slide-top": "29.896751968503953px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-card-height": "212.5984251968504px",
+    "--slide-head": "34px",
+    "--slide-title": "44px",
+    "--slide-top": "50.840059055118104px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-card-height": "271.2850393700787px",
+    "--slide-head": "26px",
+    "--slide-title": "29px",
+    "--slide-top": "21.496751968503947px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-card-height": "212.5984251968504px",
+    "--slide-head": "34px",
+    "--slide-title": "44px",
+    "--slide-top": "50.840059055118104px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-card-height": "328.4517716535433px",
+    "--slide-head": "20px",
+    "--slide-title": "29px",
+    "--slide-top": "14.173228346456693px",
+  },
+]
+`;
+
+exports[`slideStyle > line: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {
+    "--slide-body": "18px",
+    "--slide-head": "18px",
+    "--slide-point": "20px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "18px",
+    "--slide-point": "20px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "18px",
+    "--slide-point": "20px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "18px",
+    "--slide-point": "20px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "18px",
+    "--slide-point": "20px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "18px",
+    "--slide-point": "20px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "18px",
+    "--slide-point": "20px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "18px",
+    "--slide-point": "20px",
+    "--slide-title": "29px",
+  },
+]
+`;
+
+exports[`slideStyle > pie: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-title": "29px",
+  },
+]
+`;
+
+exports[`slideStyle > process: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {
+    "--slide-body": "18px",
+    "--slide-head": "22px",
+    "--slide-head-height": "26.4px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "22px",
+    "--slide-head-height": "26.4px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "22px",
+    "--slide-head-height": "26.4px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "22px",
+    "--slide-head-height": "26.4px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "22px",
+    "--slide-head-height": "26.4px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "22px",
+    "--slide-head-height": "52.8px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "22px",
+    "--slide-head-height": "26.4px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "18px",
+    "--slide-head-height": "64.8px",
+    "--slide-title": "29px",
+  },
+]
+`;
+
+exports[`slideStyle > progress: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {
+    "--slide-body": "20px",
+    "--slide-head": "32px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "23px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "32px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "23px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "32px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "23px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "32px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "23px",
+    "--slide-title": "29px",
+  },
+]
+`;
+
+exports[`slideStyle > quote: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {
+    "--slide-body": "20px",
+    "--slide-head": "36px",
+    "--slide-title": "32px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "36px",
+    "--slide-title": "28px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "36px",
+    "--slide-title": "32px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "36px",
+    "--slide-title": "28px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "36px",
+    "--slide-title": "32px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "36px",
+    "--slide-title": "28px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "36px",
+    "--slide-title": "32px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "36px",
+    "--slide-title": "28px",
+  },
+]
+`;
+
+exports[`slideStyle > section: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {},
+  {},
+  {},
+  {},
+  {},
+  {},
+  {},
+  {},
+]
+`;
+
+exports[`slideStyle > statement: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {},
+  {},
+  {},
+  {},
+  {},
+  {},
+  {},
+  {},
+]
+`;
+
+exports[`slideStyle > table: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {
+    "--slide-body": "22px",
+    "--slide-first-col": "182.16px",
+    "--slide-row": "48.18897637795275px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "22px",
+    "--slide-first-col": "182.16px",
+    "--slide-row": "48.18897637795275px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "22px",
+    "--slide-first-col": "182.16px",
+    "--slide-row": "48.18897637795275px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-first-col": "182.16px",
+    "--slide-row": "48.18897637795275px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "22px",
+    "--slide-first-col": "182.16px",
+    "--slide-row": "48.18897637795275px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-first-col": "182.16px",
+    "--slide-row": "48.18897637795275px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "22px",
+    "--slide-first-col": "276px",
+    "--slide-row": "48.18897637795275px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-first-col": "182.16px",
+    "--slide-row": "48.18897637795275px",
+    "--slide-title": "29px",
+  },
+]
+`;
+
+exports[`slideStyle > timeline: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {
+    "--slide-body": "20px",
+    "--slide-head": "28px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "28px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "28px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "19px",
+    "--slide-head": "28px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "28px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "28px",
+    "--slide-title": "29px",
+  },
+  {
+    "--slide-body": "20px",
+    "--slide-head": "28px",
+    "--slide-title": "44px",
+  },
+  {
+    "--slide-body": "18px",
+    "--slide-head": "20px",
+    "--slide-title": "29px",
+  },
+]
+`;
+
+exports[`slideStyle > title: кегли для 1, 3, 4 и 6 пунктов, коротких и длинных 1`] = `
+[
+  {},
+  {},
+  {},
+  {},
+  {},
+  {},
+  {},
+  {},
+]
+`;
