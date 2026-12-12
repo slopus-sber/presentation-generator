@@ -1,0 +1,52 @@
+"""Контекст проекта для повторных обращений к LLM (правки через чат).
+
+Хранится в S3 рядом с исходниками: обезличенный текст с метками фактов, реестр фактов и карта ПДн.
+Карта ПДн шифруется ключом PII_KEY и расшифровывается только внутри generator.
+"""
+
+import base64
+import hashlib
+import json
+import os
+
+from cryptography.fernet import Fernet
+from pg_core.models import DeckMode, Fact
+from pg_core.storage import Storage
+from pydantic import BaseModel
+
+from .privacy import PiiMap
+
+
+def _fernet() -> Fernet:
+    secret = os.environ.get("PII_KEY") or os.environ.get("SECRET_KEY") or "dev-only-key"
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(secret.encode()).digest()))
+
+
+class ProjectContext(BaseModel):
+    mode: DeckMode
+    request: str  # обезличенная задача пользователя
+    text: str  # обезличенный источник с метками «78,4⟦F-12⟧» (пусто в режиме «по теме»)
+    facts: dict[str, Fact]
+    pii_encrypted: str
+
+    @property
+    def pii(self) -> PiiMap:
+        return PiiMap.from_dict(json.loads(_fernet().decrypt(self.pii_encrypted.encode())))
+
+    @staticmethod
+    def encrypt(pii: PiiMap) -> str:
+        return _fernet().encrypt(json.dumps(pii.to_dict(), ensure_ascii=False).encode()).decode()
+
+
+def context_key(project_id: str) -> str:
+    return f"projects/{project_id}/context.json"
+
+
+async def save(storage: Storage, project_id: str, ctx: ProjectContext) -> None:
+    await storage.put(context_key(project_id), ctx.model_dump_json().encode(), "application/json")
+
+
+async def load(storage: Storage, project_id: str) -> ProjectContext | None:
+    if not await storage.exists(context_key(project_id)):
+        return None
+    return ProjectContext.model_validate_json(await storage.get(context_key(project_id)))

@@ -1,0 +1,67 @@
+import type { ChatMessage, Project, ProjectBrief, User } from './types'
+
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  let resp: Response
+  try {
+    resp = await fetch(`/api${path}`, { credentials: 'same-origin', ...init })
+  } catch {
+    throw new ApiError(0, 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.')
+  }
+  if (resp.status === 204) return undefined as T
+  let body: unknown = null
+  try {
+    body = await resp.json()
+  } catch {
+    /* пустой ответ */
+  }
+  if (!resp.ok) {
+    const detail = (body as { detail?: unknown } | null)?.detail
+    const text =
+      typeof detail === 'string'
+        ? detail
+        : Array.isArray(detail)
+          ? 'Проверьте заполнение полей'
+          : resp.status >= 500
+            ? 'Сервис временно недоступен. Попробуйте через минуту.'
+            : `Ошибка ${resp.status}`
+    throw new ApiError(resp.status, text)
+  }
+  return body as T
+}
+
+const json = (data: unknown): RequestInit => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(data),
+})
+
+export const api = {
+  me: () => call<{ user: User | null }>('/me'),
+  register: (email: string, password: string, name: string) =>
+    call<{ user: User; moved: number }>('/auth/register', json({ email, password, name })),
+  login: (email: string, password: string) => call<{ user: User; moved: number }>('/auth/login', json({ email, password })),
+  logout: () => call<{ user: null }>('/auth/logout', { method: 'POST' }),
+
+  projects: () => call<ProjectBrief[]>('/projects'),
+  project: (id: string) => call<Project>(`/projects/${id}`),
+  deleteProject: (id: string) => call<void>(`/projects/${id}`, { method: 'DELETE' }),
+  createProject: (form: { prompt: string; slides: number; speaker: string; files: File[] }) => {
+    const data = new FormData()
+    data.set('prompt', form.prompt)
+    data.set('slides', String(form.slides))
+    data.set('speaker', form.speaker)
+    form.files.forEach((f) => data.append('files', f))
+    return call<ProjectBrief>('/projects', { method: 'POST', body: data })
+  },
+  sendMessage: (id: string, text: string, slide?: number) => call<ChatMessage>(`/projects/${id}/messages`, json({ text, slide })),
+  requestExport: (id: string) => call<{ ready: boolean; export_id?: string; run_id?: string }>(`/projects/${id}/exports`, { method: 'POST' }),
+  exportUrl: (exportId: string) => `/api/exports/${exportId}/file`,
+}

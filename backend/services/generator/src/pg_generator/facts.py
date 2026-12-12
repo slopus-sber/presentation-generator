@@ -1,0 +1,53 @@
+"""Реестр фактов: числа, даты и проценты извлекаются кодом и получают id, на которые ссылается LLM."""
+
+import re
+
+from pg_core.models import Fact, SourceRef
+from pg_core.numbers import find_numbers, parse_value
+
+from .ingest import Block
+from .privacy import PiiMap
+
+MARK_OPEN, MARK_CLOSE = "⟦", "⟧"
+
+
+def _sentence(text: str, start: int, end: int) -> str:
+    left = max(text.rfind(". ", 0, start), text.rfind("\n", 0, start))
+    right_candidates = [i for i in (text.find(". ", end), text.find("\n", end)) if i != -1]
+    right = min(right_candidates) if right_candidates else len(text)
+    return text[left + 1 if left != -1 else 0 : right + 1].strip()
+
+
+def extract(blocks: list[tuple[Block, str]], pii: PiiMap) -> tuple[dict[str, Fact], str]:
+    """Возвращает реестр фактов и обезличенный текст для LLM с метками «78,4⟦F-12⟧».
+
+    blocks — пары (исходный блок, обезличенный текст блока).
+    """
+    facts: dict[str, Fact] = {}
+    out_parts: list[str] = []
+    current_source = None
+    for block, anon in blocks:
+        if block.source != current_source:
+            current_source = block.source
+            out_parts.append(f"\n### Источник: {block.source}\n")
+        pieces: list[str] = []
+        pos = 0
+        for m in find_numbers(anon):
+            fid = f"F-{len(facts) + 1}"
+            raw = m.group()
+            facts[fid] = Fact(
+                id=fid,
+                raw=raw,
+                value=parse_value(raw),
+                ref=SourceRef(source=block.source, block=block.index),
+                context=pii.restore(_sentence(anon, m.start(), m.end())),
+            )
+            pieces.append(anon[pos : m.end()])
+            pieces.append(f"{MARK_OPEN}{fid}{MARK_CLOSE}")
+            pos = m.end()
+        pieces.append(anon[pos:])
+        out_parts.append("".join(pieces))
+    return facts, "\n".join(out_parts)
+
+
+FACT_TOKEN_RE = re.compile(r"\{(F-\d+)\}")

@@ -1,17 +1,24 @@
+# Корень uv workspace: два сервиса и общая библиотека.
 [project]
-name = "backend"
+name = "presentation-backend"
 version = "0.1.0"
-description = "Backend сервиса presentation-generator"
-readme = "README.md"
-authors = [
-    { name = "Aleksey Yakovlev", email = "a.iakovlev@hh.ru" }
-]
+description = "Бэкенд presentation-generator: сервисы api и generator, библиотека core"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = ["pg-core", "pg-api", "pg-generator"]
 
-[project.scripts]
-backend = "backend:main"
+[tool.uv]
+package = false
 
-[build-system]
-requires = ["uv_build>=0.8.15,<0.9.0"]
-build-backend = "uv_build"
+[tool.uv.workspace]
+members = ["libs/*", "services/*"]
+
+[tool.uv.sources]
+pg-core = { workspace = true }
+pg-api = { workspace = true }
+pg-generator = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+]

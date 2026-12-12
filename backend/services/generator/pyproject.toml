@@ -1,0 +1,24 @@
+[project]
+name = "pg-generator"
+version = "0.1.0"
+description = "Сервис генерации: разбор файлов, обезличивание, факты, LLM, сборка PPTX"
+requires-python = ">=3.12"
+dependencies = [
+    "pg-core",
+    "httpx>=0.27",
+    "redis>=5.2",
+    "python-docx>=1.1",
+    "python-pptx>=1.0.2",
+    "pypdfium2>=4.30",
+    "cryptography>=51.0.1",
+]
+
+[project.scripts]
+generator = "pg_generator:main"
+
+[tool.uv.sources]
+pg-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.8.15,<0.9.0"]
+build-backend = "uv_build"
