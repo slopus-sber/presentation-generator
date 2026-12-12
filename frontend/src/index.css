@@ -1251,6 +1251,9 @@ textarea {
   font-size: 13.5px;
   opacity: 0.9;
 }
+.att li {
+  overflow-wrap: anywhere; /* длинные имена файлов без пробелов не вылезают за пузырь */
+}
 .att li::before {
   content: '📎 ';
 }

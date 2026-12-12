@@ -223,3 +223,62 @@ def test_mixed_units_and_empty_focus_fall_back():
                                        "items": [{"value": "1,4 млрд", "text": "a"}, {"value": "900 млн", "text": "b"}]}]}
     _, slides = _slides_from(data, ch, set())
     assert slides[0].kind == "bullets" and any("единицы" in e for e in ch.errors)
+
+
+def test_pii_name_orders_genders_and_contacts():
+    pii = privacy.PiiMap()
+    anon = privacy.anonymize(
+        "Ольга Сергеевна Петрова и Ирина Ивановна. Иванова Мария Петровна и Иванов Михаил Петрович. "
+        "Директор И. В. Смирнов. Благодарность И. В. Смирнову. Тел. 312-00-07, СНИЛС 12345678901.",
+        pii,
+    )
+    for leaked in ("Ольга", "Ирина", "Иванов", "Смирнов", "312-00-07", "12345678901"):
+        assert leaked not in anon, leaked
+    assert len({anon.count(f"[ФИО_{i}]") for i in range(1, 6)}) > 1  # разные люди — разные метки
+    restored = pii.restore(anon)
+    assert "Иванова Мария Петровна и Иванов Михаил Петрович" in restored
+    assert "Смирнову" not in restored and ".." not in restored  # именительный падеж, без двойной точки
+
+
+def test_numbers_with_sign_and_word_units():
+    from pg_core.numbers import find_numbers, parse_value, unit_key
+
+    found = [m.group() for m in find_numbers("снизилось на -5 %, 1,5 тысячи, 2024–2025, COVID-19")]
+    assert found == ["-5 %", "1,5 тысячи", "2024", "2025", "19"]
+    assert parse_value("−3,2 млн") == -3.2 and unit_key("1,5 тысячи") == unit_key("900 тыс.")
+
+
+def test_ingest_encodings_tables_and_long_blocks(tmp_path):
+    from docx import Document
+    from pptx import Presentation
+    from pptx.util import Cm
+
+    txt = tmp_path / "a.txt"
+    txt.write_bytes("Выпускников 78,4 %".encode("cp1251"))
+    assert ingest.read_file(txt, "a.txt")[0].text == "Выпускников 78,4 %"
+
+    doc = Document()
+    doc.add_paragraph("До таблицы")
+    t = doc.add_table(rows=1, cols=3)
+    for c, v in zip(t.rows[0].cells, ["Число школ", "120", "120"], strict=True):
+        c.text = v
+    doc.add_paragraph("После таблицы")
+    doc.save(tmp_path / "d.docx")
+    assert [b.text for b in ingest.read_file(tmp_path / "d.docx", "d.docx")] == ["До таблицы", "Число школ | 120 | 120", "После таблицы"]
+
+    prs = Presentation()
+    s = prs.slides.add_slide(prs.slide_layouts[6])
+    tbl = s.shapes.add_table(1, 2, Cm(1), Cm(1), Cm(8), Cm(2)).table
+    tbl.cell(0, 0).text, tbl.cell(0, 1).text = "Бюджет", "1,4 млрд"
+    prs.save(tmp_path / "p.pptx")
+    assert ingest.read_file(tmp_path / "p.pptx", "p.pptx")[0].text == "Бюджет | 1,4 млрд"
+
+    blocks, truncated = ingest.collect("Слово. " * 20000, [])
+    assert blocks and truncated and all(len(b.text) <= ingest.MAX_BLOCK for b in blocks)
+
+
+def test_safe_name_keeps_extension():
+    from pg_api.routes import _safe_name
+
+    assert _safe_name("а" * 200 + ".docx").endswith(".docx")
+    assert _safe_name("../../etc/passwd.txt") == "passwd.txt"

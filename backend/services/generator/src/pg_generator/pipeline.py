@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from pg_core.models import TOPIC_MAX_CHARS, Deck, EditJob, ExportJob, GenerateJob, Segment, Slide
+from pg_core.models import STAGES, TOPIC_MAX_CHARS, TOPIC_STAGES_THIRD, Deck, EditJob, ExportJob, GenerateJob, Segment, Slide
 from pg_core.storage import PPTX_MIME, Storage
 
 from . import composer, context, facts, ingest, privacy, render_pptx
@@ -15,7 +15,7 @@ from .llm import LLMProvider
 
 log = logging.getLogger(__name__)
 
-Progress = Callable[[int, str], Awaitable[None]]
+Progress = Callable[..., Awaitable[None]]  # (stage, message, *, stages=None)
 
 
 @dataclass
@@ -91,11 +91,17 @@ def _used_facts(slides: list[Slide]) -> set[str]:
     }
 
 
-async def generate(job: GenerateJob, deps: Deps, progress: Progress) -> Deck:
-    await progress(0, "Читаем материалы")
-    long_prompt = len(job.prompt.strip()) > TOPIC_MAX_CHARS
+async def generate(job: GenerateJob, deps: Deps, progress_raw: Progress) -> Deck:
+    long_prompt = not job.topic and len(job.prompt.strip()) > TOPIC_MAX_CHARS
     grounded = bool(job.sources) or long_prompt
+    stages = STAGES if grounded else [*STAGES[:2], TOPIC_STAGES_THIRD, *STAGES[3:]]
+
+    async def progress(stage: int, message: str) -> None:
+        await progress_raw(stage, message, stages=stages)
+
+    await progress(0, "Читаем материалы")
     blocks: list[ingest.Block] = []
+    truncated = False
     if grounded:
         with tempfile.TemporaryDirectory() as tmp:
             files = []
@@ -103,7 +109,7 @@ async def generate(job: GenerateJob, deps: Deps, progress: Progress) -> Deck:
                 path = Path(tmp) / f"{i}{Path(src.name).suffix.lower()}"
                 path.write_bytes(await deps.storage.get(src.key))
                 files.append((path, src.name))
-            blocks = ingest.collect(job.prompt if long_prompt else "", files)
+            blocks, truncated = ingest.collect(job.prompt if long_prompt else "", files)
         request = "" if long_prompt else job.prompt
         speaker = job.speaker or find_speaker([b.text for b in blocks])
         if not blocks:
@@ -119,7 +125,8 @@ async def generate(job: GenerateJob, deps: Deps, progress: Progress) -> Deck:
     anon_blocks = [(b, privacy.anonymize(b.text, pii)) for b in blocks]
     request_anon = privacy.anonymize(request, pii)
 
-    await progress(2, f"Скрыли {_n(len(pii.by_label), 'упоминание', 'упоминания', 'упоминаний')} ФИО и контактов. Ищем цифры и даты")
+    hidden = f"Скрыли {_n(len(pii.by_label), 'упоминание', 'упоминания', 'упоминаний')} ФИО и контактов"
+    await progress(2, f"{hidden}. Ищем цифры и даты" if grounded else f"{hidden}. Продумываем структуру")
     registry, text = facts.extract(anon_blocks, pii) if grounded else ({}, "")
 
     mode = "grounded" if grounded else "topic"
@@ -141,7 +148,10 @@ async def generate(job: GenerateJob, deps: Deps, progress: Progress) -> Deck:
         mode=mode,
         slides=all_slides,
         facts={k: v for k, v in registry.items() if k in _used_facts(all_slides)},
-        warnings=warnings,
+        warnings=[
+            *([f"Материалы длиннее {ingest.MAX_CHARS // 1000} тыс. знаков: в слайды вошло только начало"] if truncated else []),
+            *warnings,
+        ],
         pii_hidden=len(pii.by_label),
     )
     await context.save(

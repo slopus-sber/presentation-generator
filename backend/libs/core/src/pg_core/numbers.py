@@ -3,13 +3,16 @@
 import re
 
 _SPACE = "[   ]"
-_UNIT = r"(?:%|процент\w*|млн\.?|млрд\.?|тыс\.?)"
+_UNIT = r"(?:%|процент\w*|млн\.?|млрд\.?|тыс\.?|тысяч\w*|миллион\w*|миллиард\w*)"
+# Минус: дефис или знак минуса прямо перед цифрой, если перед ним пробел, скобка или начало строки
+# («снизилось на -5 %»). Тире диапазона «2024–2025» и дефис «COVID-19» знаком не считаются.
+_SIGN = r"(?:(?<![\w.,])[-−])?"
 
 # Дата целиком, иначе число с разделителями тысяч и дробной частью и, при наличии, единицей.
 NUMBER_RE = re.compile(
     rf"(?<![\w.,])(?:"
     rf"\d{{1,2}}\.\d{{1,2}}\.\d{{2,4}}"
-    rf"|(?:\d{{1,3}}(?:{_SPACE}\d{{3}})+|\d+)(?:[.,]\d+)?(?:{_SPACE}?{_UNIT})?"
+    rf"|{_SIGN}(?:\d{{1,3}}(?:{_SPACE}\d{{3}})+|\d+)(?:[.,]\d+)?(?:{_SPACE}?{_UNIT})?"
     rf")(?![\w])"
 )
 
@@ -20,10 +23,10 @@ def parse_value(raw: str) -> float | None:
     """Числовое значение без учёта единиц; для дат — None."""
     if re.fullmatch(r"\d{1,2}\.\d{1,2}\.\d{2,4}", raw):
         return None
-    m = re.match(rf"((?:\d{{1,3}}(?:{_SPACE}\d{{3}})+|\d+)(?:[.,]\d+)?)", raw)
+    m = re.match(rf"([-−]?(?:\d{{1,3}}(?:{_SPACE}\d{{3}})+|\d+)(?:[.,]\d+)?)", raw)
     if not m:
         return None
-    digits = re.sub(_SPACE, "", m.group(1)).replace(",", ".")
+    digits = re.sub(_SPACE, "", m.group(1)).replace(",", ".").replace("−", "-")
     try:
         return float(digits)
     except ValueError:
@@ -34,7 +37,7 @@ def find_numbers(text: str) -> list[re.Match[str]]:
     return list(NUMBER_RE.finditer(text))
 
 
-_HEAD = re.compile(rf"^((?:\d{{1,3}}(?:{_SPACE}\d{{3}})+|\d+)(?:[.,](\d+))?)")
+_HEAD = re.compile(rf"^([-−]?(?:\d{{1,3}}(?:{_SPACE}\d{{3}})+|\d+)(?:[.,](\d+))?)")
 
 
 def split_value(raw: str) -> tuple[str, int, str] | None:
@@ -50,4 +53,7 @@ def unit_key(raw: str) -> str:
     """Единица для сравнения: «%» и «процентов», «млн» и «млн.» считаются одной."""
     parts = split_value(raw)
     unit = (parts[2] if parts else "").lower().rstrip(".")
-    return "%" if unit.startswith("процент") else unit
+    for prefix, key in (("процент", "%"), ("тыс", "тыс"), ("миллиард", "млрд"), ("миллион", "млн")):
+        if unit.startswith(prefix):
+            return key
+    return unit

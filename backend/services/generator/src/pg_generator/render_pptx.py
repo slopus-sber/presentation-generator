@@ -57,7 +57,8 @@ AREA = (Cm(2.3), Cm(5.1), Cm(29.2), Cm(12.1))
 NBSP = "\u00a0"
 _SHORT_WORD = re.compile(r"(?<![\w-])([\w«(]{1,2}) (?=\S)")
 # Управляющие символы (вставка из Word, PDF) python-pptx записал бы как «_x0001_».
-_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+# Одиночные суррогаты и U+FFFE/U+FFFF недопустимы в XML и роняют сборку.
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\ufffe\uffff]")
 
 
 def _clean(text: str) -> str:

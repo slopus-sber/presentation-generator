@@ -40,6 +40,13 @@ async def _authorize(ws: WebSocket, project_id: str) -> uuid.UUID | None:
     return project_uuid
 
 
+CID_TTL = 3600  # сколько помнить применённые правки: повтор после переподключения не применяется дважды
+
+
+def _cid_key(project_id: uuid.UUID, cid: str) -> str:
+    return f"pg:cid:{project_id}:{cid}"
+
+
 async def _forward(ws: WebSocket, project_id: str) -> None:
     pubsub = bus.r.pubsub()
     await pubsub.subscribe(project_channel(project_id))
@@ -54,14 +61,25 @@ async def _forward(ws: WebSocket, project_id: str) -> None:
 
 
 async def _apply(ws: WebSocket, project_id: uuid.UUID, data: dict) -> None:
-    cid = str(data.get("cid", ""))
+    cid = str(data.get("cid", ""))[:64]
+    raw_ops = data.get("ops")
+    if not isinstance(raw_ops, list) or len(raw_ops) > MAX_OPS_PER_MESSAGE:
+        await ws.send_json({"t": "reject", "cid": cid, "error": "Неверный формат правки"})
+        return
     try:
-        ops = [OpEnvelope(op=o).op for o in data.get("ops", [])[:MAX_OPS_PER_MESSAGE]]
+        ops = [OpEnvelope(op=o).op for o in raw_ops]
     except ValidationError:
         await ws.send_json({"t": "reject", "cid": cid, "error": "Неверный формат правки"})
         return
+    if cid:
+        done = await bus.r.get(_cid_key(project_id, cid))
+        if done is not None:  # правка уже применена, потерялся только ack — подтверждаем ещё раз
+            await ws.send_json({"t": "ack", "cid": cid, "revision": int(done)})
+            return
     async with Session() as db:
         try:
+            if await db.get(DeckRow, project_id) is None:
+                raise OpError("Презентация ещё не готова")
             revision, _ = await service.apply_ops(db, project_id, ops, "user")
             await db.commit()
         except OpError as e:
@@ -71,6 +89,8 @@ async def _apply(ws: WebSocket, project_id: uuid.UUID, data: dict) -> None:
                 {"t": "reject", "cid": cid, "error": str(e), "revision": row.revision if row else 0, "deck": Deck.model_validate(row.document).model_dump(mode="json") if row else None}
             )
             return
+    if cid:
+        await bus.r.set(_cid_key(project_id, cid), revision, ex=CID_TTL)
     await ws.send_json({"t": "ack", "cid": cid, "revision": revision})
     await bus.publish(str(project_id), {"t": "ops", "revision": revision, "ops": [o.model_dump(mode="json") for o in ops], "author": "user", "cid": cid})
 
@@ -82,7 +102,7 @@ async def project_socket(ws: WebSocket, project_id: str) -> None:
         await ws.close(code=4404)
         return
     await ws.accept()
-    forward = asyncio.create_task(_forward(ws, project_id))
+    forward = asyncio.create_task(_forward(ws, str(project_uuid)))  # канал — по нормализованному id
     try:
         while True:
             raw = await ws.receive_text()
@@ -93,8 +113,16 @@ async def project_socket(ws: WebSocket, project_id: str) -> None:
                 data = json.loads(raw)
             except json.JSONDecodeError:
                 continue
+            if not isinstance(data, dict):
+                continue
             if data.get("t") == "ops":
-                await _apply(ws, project_uuid, data)
+                try:
+                    await _apply(ws, project_uuid, data)
+                except WebSocketDisconnect:
+                    raise
+                except Exception:
+                    log.exception("Не удалось применить правку")
+                    await ws.send_json({"t": "reject", "cid": str(data.get("cid", ""))[:64], "error": "Не удалось сохранить правку"})
             elif data.get("t") == "ping":
                 await ws.send_json({"t": "pong"})
     except WebSocketDisconnect:

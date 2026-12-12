@@ -31,7 +31,7 @@ type Action =
   | { type: 'local'; ops: Op[]; cid: string; label: string; history: 'push' | 'undo' | 'redo' }
   | { type: 'ack'; cid: string; revision: number }
   | { type: 'remote'; ops: Op[]; revision: number; author: 'user' | 'assistant' }
-  | { type: 'reset'; deck: Deck; revision: number; notice: string }
+  | { type: 'reset'; deck: Deck; revision: number; notice: string; cid: string }
   | { type: 'deck'; deck: Deck; revision: number }
   | { type: 'message'; message: ChatMessage }
   | { type: 'run'; run: RunInfo | null }
@@ -115,8 +115,13 @@ function reducer(s: EditorState, a: Action): EditorState {
         aiChange: { slideId: changed?.id ?? null, at: Date.now() },
       }
     }
-    case 'reset':
-      return { ...s, deck: a.deck, revision: a.revision, pending: [], undo: [], redo: [], notice: a.notice }
+    case 'reset': {
+      // Отклонена одна правка; отправленные после неё сервер применит и подтвердит — накладываем их заново.
+      const pending = s.pending.filter((p) => p.cid !== a.cid)
+      let deck = a.deck
+      for (const p of pending) deck = applyAll(deck, p.ops).deck
+      return { ...s, deck, revision: a.revision, pending, undo: [], redo: [], notice: a.notice }
+    }
     case 'deck':
       return { ...s, deck: a.deck, revision: a.revision, pending: [], undo: [], redo: [] }
     case 'message':
@@ -143,6 +148,7 @@ export function useEditor(projectId: string) {
   }, [state])
   const myCids = useRef(new Set<string>())
   const waitingExport = useRef(false)
+  const runEvents = useRef(0) // сколько событий run пришло: send не перезапишет более свежее состояние
 
   const load = useCallback(async () => {
     try {
@@ -172,11 +178,21 @@ export function useEditor(projectId: string) {
           dispatch({ type: 'ack', cid: e.cid, revision: e.revision })
           break
         case 'reject':
-          if (e.deck) dispatch({ type: 'reset', deck: e.deck, revision: e.revision ?? 0, notice: `Правка не сохранилась: ${e.error}. Показываем последнюю сохранённую версию.` })
-          else dispatch({ type: 'notice', notice: e.error })
+          if (e.deck)
+            dispatch({ type: 'reset', deck: e.deck, revision: e.revision ?? 0, cid: e.cid ?? '', notice: `Правка не сохранилась: ${e.error}. Показываем последнюю сохранённую версию.` })
+          else {
+            if (e.cid) dispatch({ type: 'ack', cid: e.cid, revision: stateRef.current.revision }) // не висеть в «Сохраняем…»
+            dispatch({ type: 'notice', notice: e.error })
+            load()
+          }
           break
         case 'ops':
           if (e.cid && myCids.current.has(e.cid)) break // своя правка уже применена локально
+          if (e.revision <= stateRef.current.revision) {
+            // Рассылка пришла позже подтверждения более новой правки: применять поверх нельзя — перечитываем документ.
+            load()
+            break
+          }
           dispatch({ type: 'remote', ops: e.ops, revision: e.revision, author: e.author })
           break
         case 'deck':
@@ -194,7 +210,10 @@ export function useEditor(projectId: string) {
             }
             break
           }
+          runEvents.current++
           dispatch({ type: 'run', run: e.status === 'done' || e.status === 'error' ? null : e })
+          // Генерация закончилась ошибкой — документа нет, событие deck не придёт: перечитываем проект.
+          if ((e.status === 'done' || e.status === 'error') && !stateRef.current.deck) load()
           break
         case 'export':
           if (!waitingExport.current) break
@@ -205,7 +224,27 @@ export function useEditor(projectId: string) {
           break
       }
     }
-    socket.current = new ProjectSocket(projectId, onEvent, (status) => dispatch({ type: 'socket', status }), load)
+    const onStatus = (status: SocketStatus) => {
+      dispatch({ type: 'socket', status })
+      if (status === 'denied') dispatch({ type: 'notice', notice: 'Презентация недоступна: её удалили или вы вошли под другим аккаунтом. Правки не сохраняются — обновите страницу.' })
+    }
+    const onReconnect = async () => {
+      await load()
+      if (!waitingExport.current) return
+      // Событие export могло потеряться, пока связи не было: спрашиваем ещё раз (готовый файл вернётся сразу).
+      try {
+        const res = await api.requestExport(projectId)
+        if (res.ready && res.export_id) {
+          waitingExport.current = false
+          dispatch({ type: 'exporting', value: false })
+          download(res.export_id)
+        }
+      } catch {
+        waitingExport.current = false
+        dispatch({ type: 'exporting', value: false })
+      }
+    }
+    socket.current = new ProjectSocket(projectId, onEvent, onStatus, onReconnect)
     return () => socket.current?.close()
   }, [projectId, load, download])
 
@@ -230,9 +269,12 @@ export function useEditor(projectId: string) {
   const send = useCallback(
     async (text: string, slide?: number) => {
       try {
+        const before = runEvents.current
         const msg = await api.sendMessage(projectId, text, slide)
         dispatch({ type: 'message', message: msg })
-        dispatch({ type: 'run', run: { run_id: '', kind: stateRef.current.deck ? 'edit' : 'generate', status: 'queued', stage: 0, message: '' } })
+        // Сервер сам шлёт run queued; ставим его локально, только если событие ещё не пришло (иначе затрём «готово»).
+        if (runEvents.current === before)
+          dispatch({ type: 'run', run: { run_id: '', kind: stateRef.current.deck ? 'edit' : 'generate', status: 'queued', stage: 0, message: '' } })
         return true
       } catch (e) {
         dispatch({ type: 'notice', notice: (e as Error).message })

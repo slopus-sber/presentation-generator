@@ -60,7 +60,10 @@ export function SlideView({ slide, n, edit }: { slide: Slide; n: number; edit?: 
     field(it.value, (v) => setItem(i, { value: v }), `${label} ${i + 1}`, placeholder, className, { tag: 'b' })
   const caption = (it: Item, i: number, label: string, placeholder: string, className: string, enter = false) =>
     field(it.text, (v) => setItem(i, { text: v }), `${label} ${i + 1}`, placeholder, className, {
-      onBackspaceEmpty: () => removeItem(i),
+      // Пункт целиком удаляем, только если пусто и значение: иначе Backspace в пустой подписи стёр бы и цифру.
+      onBackspaceEmpty: () => {
+        if (!plain(it.value).trim()) removeItem(i)
+      },
       ...(enter ? { onEnter: (segs: Segment[]) => addItemAfter(i, segs) } : {}),
     })
 

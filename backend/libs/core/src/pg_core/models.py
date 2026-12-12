@@ -29,6 +29,8 @@ RunKind = Literal["generate", "edit", "export"]
 RunStatus = Literal["queued", "running", "done", "error"]
 
 # Этапы генерации в порядке выполнения; индекс этапа уходит в событие прогресса.
+# В режиме «по теме» цифры из источника не ищутся: третий этап называется иначе.
+TOPIC_STAGES_THIRD = "Продумываем структуру"
 STAGES: list[str] = [
     "Читаем материалы",
     "Скрываем персональные данные",
@@ -160,6 +162,7 @@ class GenerateJob(BaseModel):
     sources: list[SourceFile] = Field(default_factory=list)
     slides: int = 10
     speaker: str = ""  # идёт на титул напрямую и никогда не уходит в LLM
+    topic: bool = False  # режим «по теме», даже если текст задания длиннее TOPIC_MAX_CHARS (повтор с уточнением)
 
 
 class EditJob(BaseModel):

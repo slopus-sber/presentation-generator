@@ -38,7 +38,10 @@ export function Thumbs({ slides, current, onSelect, onMove, flash }: Props) {
           }}
           onDrop={(e) => {
             e.preventDefault()
-            if (drag) onMove(drag, i)
+            const from = slides.findIndex((x) => x.id === drag)
+            // Метка рисуется над целью: слайд встаёт перед ней. После изъятия слайда сверху цель сдвигается на 1.
+            const to = from < i ? i - 1 : i
+            if (drag && from >= 0 && to !== from) onMove(drag, to)
             setDrag(null)
             setOver(null)
           }}

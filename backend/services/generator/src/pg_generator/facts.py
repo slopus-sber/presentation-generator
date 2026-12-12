@@ -6,7 +6,7 @@ from pg_core.models import Fact, SourceRef
 from pg_core.numbers import find_numbers, parse_value
 
 from .ingest import Block
-from .privacy import PiiMap
+from .privacy import PiiMap, anonymize
 
 MARK_OPEN, MARK_CLOSE = "⟦", "⟧"
 
@@ -29,7 +29,8 @@ def extract(blocks: list[tuple[Block, str]], pii: PiiMap) -> tuple[dict[str, Fac
     for block, anon in blocks:
         if block.source != current_source:
             current_source = block.source
-            out_parts.append(f"\n### Источник: {block.source}\n")
+            # Имя файла тоже обезличиваем: «Доклад Петровой О. С.docx» не должно уйти в LLM.
+            out_parts.append(f"\n### Источник: {anonymize(block.source, pii)}\n")
         pieces: list[str] = []
         pos = 0
         for m in find_numbers(anon):

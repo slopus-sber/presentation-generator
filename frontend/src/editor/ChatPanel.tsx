@@ -36,7 +36,7 @@ export function ChatPanel({ messages, run, hasDeck, canUndoAi, onUndoAi, onShowA
     setSending(true)
     const ok = await onSend(t)
     setSending(false)
-    if (ok) setText('')
+    if (ok && value === text) setText('') // пример просьбы не стирает набранный текст
   }
 
   return (

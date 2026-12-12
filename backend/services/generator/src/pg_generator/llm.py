@@ -66,46 +66,45 @@ class OpenAICompatProvider:
             "model": self.model,
             "messages": messages,
             "temperature": 0.2,
-            "max_tokens": 12000,
+            # Предел длины ответа. max_tokens провайдер (Cloud.ru) вместе с json_schema не соблюдает, и зациклившаяся
+            # модель писала до 40 тыс. токенов за несколько минут; max_completion_tokens соблюдается.
+            "max_completion_tokens": 12000,
             "response_format": {"type": "json_schema", "json_schema": {"name": name, "strict": True, "schema": schema}},
         }
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             for attempt in range(3):
                 try:
-                    resp = await client.post(
-                        f"{self.base_url}/chat/completions",
-                        headers={"Authorization": f"Bearer {self.api_key}"},
-                        json=body,
-                    )
+                    status, content, finish = await self._request(client, body)
                 except httpx.TimeoutException as e:
-                    # Модель не ответила за self.timeout: повтор занял бы столько же, а задание ограничено 25 минутами.
+                    # Модель молчала дольше self.timeout: повтор занял бы столько же, а задание ограничено 25 минутами.
                     log.warning("LLM не ответила за %s с: %s", self.timeout, e)
                     raise LLMError("Нейросеть отвечает слишком долго. Попробуйте ещё раз чуть позже.") from e
                 except httpx.TransportError as e:
                     log.warning("LLM недоступна (попытка %s): %s", attempt + 1, e)
                     await asyncio.sleep(2**attempt)
                     continue
-                if resp.status_code == 429 or resp.status_code >= 500:
-                    log.warning("LLM ответила %s (попытка %s)", resp.status_code, attempt + 1)
+                if status == 429 or status >= 500:
+                    log.warning("LLM ответила %s (попытка %s)", status, attempt + 1)
                     await asyncio.sleep(2 ** (attempt + 1))
                     continue
-                if resp.status_code != 200:
-                    log.error("LLM ответила %s: %s", resp.status_code, resp.text[:300])
-                    raise LLMError(f"Нейросеть ответила ошибкой ({resp.status_code}). Попробуйте через минуту.")
-                data = resp.json()
-                usage = data.get("usage", {})
-                choice = data["choices"][0]
-                log.info(
-                    "LLM: %s токенов на входе, %s на выходе, finish=%s",
-                    usage.get("prompt_tokens"),
-                    usage.get("completion_tokens"),
-                    choice.get("finish_reason"),
-                )
-                content = choice["message"].get("content") or ""
+                if status != 200:
+                    log.error("LLM ответила %s: %s", status, content[:300])
+                    raise LLMError(f"Нейросеть ответила ошибкой ({status}). Попробуйте через минуту.")
                 try:
                     return _parse_json(content)
                 except (LLMError, json.JSONDecodeError):
-                    # Модель изредка отвечает не по схеме (пустой ответ, обрыв, текст вместо JSON) — пробуем ещё раз.
-                    log.warning("Ответ не разобран как JSON (попытка %s): %r", attempt + 1, content[:300])
+                    # Модель изредка отвечает не по схеме (пустой ответ, обрыв, зацикливание) — пробуем ещё раз.
+                    log.warning("Ответ не разобран как JSON (попытка %s, finish=%s): %r", attempt + 1, finish, content[:300])
                     continue
         raise LLMError("Попробуйте ещё раз или сформулируйте просьбу иначе.")
+
+    async def _request(self, client: httpx.AsyncClient, body: dict[str, Any]) -> tuple[int, str, str | None]:
+        resp = await client.post(f"{self.base_url}/chat/completions", headers={"Authorization": f"Bearer {self.api_key}"}, json=body)
+        if resp.status_code != 200:
+            return resp.status_code, resp.text, None
+        data = resp.json()
+        usage = data.get("usage") or {}
+        choice = data["choices"][0]
+        finish = choice.get("finish_reason")
+        log.info("LLM: %s токенов на входе, %s на выходе, finish=%s", usage.get("prompt_tokens"), usage.get("completion_tokens"), finish)
+        return 200, choice["message"].get("content") or "", finish

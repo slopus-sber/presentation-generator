@@ -97,9 +97,9 @@ export function blankItem(kind: SlideKind): Item {
 /** Число из текста так же, как его читает генератор (pg_core.numbers.parse_value): «1 742,5 %» → 1742.5. */
 export function parseNumber(raw: string): number | null {
   if (/^\d{1,2}\.\d{1,2}\.\d{2,4}$/.test(raw.trim())) return null
-  const m = raw.match(/^\s*(?:\d{1,3}(?:[\u0020\u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?/)
+  const m = raw.match(/^\s*[-−]?(?:\d{1,3}(?:[\u0020\u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?/)
   if (!m) return null
-  const n = Number(m[0].replace(/[\u0020\u00a0\u202f]/g, '').replace(',', '.'))
+  const n = Number(m[0].trim().replace(/[\u0020\u00a0\u202f]/g, '').replace(',', '.').replace('−', '-'))
   return Number.isFinite(n) ? n : null
 }
 
@@ -124,9 +124,10 @@ export function exportFallback(slide: Slide): string | null {
 
 /** Единица после числа для сравнения, как pg_core.numbers.unit_key: «98,7 %» → «%», «1,4 млрд» → «млрд». */
 export function unitKey(raw: string): string {
-  const m = raw.trim().match(/^(?:\d{1,3}(?:[\u0020\u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?/)
+  const m = raw.trim().match(/^[-−]?(?:\d{1,3}(?:[\u0020\u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?/)
   const unit = (m ? raw.trim().slice(m[0].length) : '').trim().toLowerCase().replace(/\.+$/, '')
-  return unit.startsWith('процент') ? '%' : unit
+  const same: [string, string][] = [['процент', '%'], ['тыс', 'тыс'], ['миллиард', 'млрд'], ['миллион', 'млн']]
+  return same.find(([p]) => unit.startsWith(p))?.[1] ?? unit
 }
 
 /** Столбцы диаграммы лежат горизонтально, если их много или подписи длинные (как в экспорте). */
@@ -176,9 +177,11 @@ const merged = (i: Item): Item => ({
 export function convertSlide(s: Slide, kind: SlideKind): Slide {
   if (s.kind === kind) return s
   const spec = KIND_ITEMS[kind]
-  let items: Item[] = []
+  // Виды без пунктов (крупная фраза, раздел, титул, финал) пункты не показывают, но хранят:
+  // обратная смена вида вернёт их, а не пустой слайд.
+  let items: Item[] = s.items
   if (kind === 'bullets') {
-    items = s.items.map(merged).filter((i) => plain(i.text).trim())
+    items = s.items.map(merged).filter((i) => plain(i.text).trim()).slice(0, KIND_ITEMS.bullets!.max)
     if (!items.length) items = blankSlide('bullets').items
   } else if (spec) {
     const fromText = !s.items.some((i) => plain(i.value).trim()) // из обычного списка значения ещё не выделены

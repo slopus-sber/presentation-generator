@@ -40,8 +40,10 @@ async def _process(r: redis.Redis, raw: bytes, deps: pipeline.Deps) -> None:
         log.error("Задание %s с версией контракта %s, ожидалась %s", job.run_id, job.contract_version, CONTRACT_VERSION)
         return
 
-    async def progress(stage: int, message: str, status: str = "running") -> None:
+    async def progress(stage: int, message: str, status: str = "running", stages: list[str] | None = None) -> None:
         event = RunEvent(run_id=job.run_id, kind=job.kind, stage=stage, message=message, status=status)
+        if stages:
+            event.stages = stages
         payload = event.model_dump_json()
         await r.set(run_key(job.run_id), payload, ex=RUN_TTL)
         await r.publish(project_channel(job.project_id), payload)

@@ -224,8 +224,8 @@ def _items(kind: str, raw_items: list[dict[str, Any]], ch: Checker, where: str) 
     spec = SPECS[kind]
     items: list[Item] = []
     for k, it in enumerate(raw_items, 1):
-        text = ch.segments(it.get("text", ""), f"{where}, пункт {k}")
-        value = ch.segments(it.get("value", ""), f"{where}, значение {k}")
+        text = ch.segments(_s(it.get("text")), f"{where}, пункт {k}")
+        value = ch.segments(_s(it.get("value")), f"{where}, значение {k}")
         if text is None or value is None:
             continue
         rule = spec.value
@@ -257,17 +257,27 @@ def _items(kind: str, raw_items: list[dict[str, Any]], ch: Checker, where: str) 
     return items[: spec.max_items]
 
 
-def _slides_from(data: dict[str, Any], ch: Checker, keep_ids: set[str]) -> tuple[str | None, list[Slide]]:
-    """Название (None — не прошло проверку или пустое) и слайды."""
-    title_segs = ch.segments(data.get("title", ""), "название") or []
-    title = "".join(s.text for s in title_segs).strip() or None
+def _s(v: Any) -> str:
+    """Строка из поля ответа модели: провайдер может вернуть null или число вопреки схеме."""
+    return v if isinstance(v, str) else "" if v is None else str(v)
+
+
+def _slides_from(data: dict[str, Any], ch: Checker, keep_ids: set[str], old_notes: dict[str, str] | None = None) -> tuple[str | None, list[Slide]]:
+    """Название (None — не прошло проверку или пустое) и слайды.
+
+    old_notes — заметки слайдов до правки: если новые не прошли проверку, остаются прежние, а не пустые."""
+    title_segs = ch.segments(_s(data.get("title")), "название") or []
+    title = "".join(s.text for s in title_segs).strip()[:200] or None
     slides: list[Slide] = []
-    for n, raw in enumerate(data.get("slides", []), 1):
+    for n, raw in enumerate(data.get("slides") or [], 1):
+        if not isinstance(raw, dict):
+            continue
         where = f"слайд {n}"
         kind = raw.get("kind") if raw.get("kind") in CONTENT_KINDS else "bullets"
-        t = ch.segments(raw.get("title", ""), f"{where}, заголовок") or [Segment(text="")]
-        sub = (ch.segments(raw.get("subtitle", ""), f"{where}, подзаголовок") or []) if kind == "section" else []
-        items = _items(kind, raw.get("items", []) or [], ch, where) if SPECS[kind].max_items else []
+        t = ch.segments(_s(raw.get("title")), f"{where}, заголовок") or [Segment(text="")]
+        sub = (ch.segments(_s(raw.get("subtitle")), f"{where}, подзаголовок") or []) if kind == "section" else []
+        raw_items = [i for i in (raw.get("items") or []) if isinstance(i, dict)]
+        items = _items(kind, raw_items, ch, where) if SPECS[kind].max_items else []
         if len(items) < SPECS[kind].min_items:
             # Данных на визуальный вид не хватило: показываем то, что есть, обычным списком.
             items = [_merge(i) for i in items]
@@ -280,8 +290,12 @@ def _slides_from(data: dict[str, Any], ch: Checker, keep_ids: set[str]) -> tuple
             ch.errors.append(f"{where}: в диаграмме разные единицы измерения — нужна одна единица у всех столбцов")
             items = [_merge(i) for i in items]
             kind = "bullets"
-        notes = ch.segments(raw.get("notes", ""), f"{where}, заметки")
-        slide = Slide(kind=kind, title=t, subtitle=sub, items=items, notes="".join(s.text for s in notes or []))
+        notes = ch.segments(_s(raw.get("notes")), f"{where}, заметки")
+        if notes is None and old_notes and raw.get("id") in old_notes:
+            note_text = old_notes[raw["id"]]
+        else:
+            note_text = "".join(s.text for s in notes or [])
+        slide = Slide(kind=kind, title=t, subtitle=sub, items=items, notes=note_text)
         if raw.get("id") in keep_ids:
             slide.id = raw["id"]
             keep_ids.discard(raw["id"])  # один id — один слайд
@@ -357,7 +371,7 @@ def deck_to_llm(deck: Deck, pii: PiiMap) -> dict[str, Any]:
 
 def manual_numbers(deck: Deck) -> set[str]:
     """Цифры, вписанные пользователем вручную: при правке через чат они допустимы и в режиме «по документу»."""
-    texts = [deck.title]
+    texts = [deck.title, *(s.notes for s in deck.slides)]
     for s in deck.slides:
         for part in (s.title, s.subtitle, *(i.text for i in s.items), *(i.value for i in s.items)):
             texts += [seg.text for seg in part if seg.fact is None]
@@ -384,14 +398,16 @@ async def edit(llm: LLMProvider, deck: Deck, instruction: str, text: str, facts:
     keep = {s.id for s in deck.slides}
     allowed = manual_numbers(deck)
 
+    old_notes = {s.id: s.notes for s in deck.slides}
+
     def build(data):
         ch = Checker(facts, pii, mode, allowed, source=text)
-        return _slides_from(data, ch, set(keep)), ch
+        return _slides_from(data, ch, set(keep), old_notes), ch
 
     data, (title, slides), warnings = await _ask(llm, messages, _schema(True), build)
     if not slides and any(s.kind in CONTENT_KINDS for s in deck.slides):
         raise ValueError("Нейросеть вернула пустую презентацию. Попробуйте сформулировать просьбу иначе")
     # В ответе чата ссылки на факты показываем числами из источника, неизвестные убираем.
-    reply = FACT_TOKEN_RE.sub(lambda m: facts[m.group(1)].raw if m.group(1) in facts else "", str(data.get("reply", "")))
+    reply = FACT_TOKEN_RE.sub(lambda m: facts[m.group(1)].raw if m.group(1) in facts else "", _s(data.get("reply")))
     reply = pii.restore(reply).strip() or "Готово."
     return title, slides, reply, warnings

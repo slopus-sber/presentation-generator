@@ -13,6 +13,7 @@ from pg_core.models import TOPIC_MAX_CHARS, Deck, EditJob, ExportJob, GenerateJo
 from pg_core.storage import PPTX_MIME, Storage
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import auth, bus, service
@@ -55,8 +56,11 @@ async def _own(db: AsyncSession, principal: Principal, project_id: str) -> Proje
 
 
 def _safe_name(name: str) -> str:
-    name = Path(name or "file").name
-    return re.sub(r"[^\w.\- ()]+", "_", name)[:120] or "file"
+    """Имя файла без опасных символов; длинное обрезается по основе, расширение сохраняется."""
+    p = Path(Path(name or "file").name)
+    stem = re.sub(r"[^\w.\- ()]+", "_", p.stem)[:100] or "file"
+    suffix = re.sub(r"[^\w.]+", "", p.suffix)[:10]
+    return stem + suffix
 
 
 # --- Сессия и аккаунты ---
@@ -103,7 +107,11 @@ async def register(body: RegisterIn, request: Request, response: Response, db: D
     guest = await auth.current_principal(request, response, db, create=False)
     user = User(email=email, name=body.name.strip(), password_hash=auth.hash_password(body.password))
     db.add(user)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:  # та же почта зарегистрирована параллельным запросом
+        await db.rollback()
+        raise HTTPException(409, "Аккаунт с такой почтой уже есть — войдите") from None
     owner = await auth.principal_of(db, user)
     moved = await auth.claim(db, guest, owner)
     await db.commit()
@@ -169,19 +177,24 @@ async def create_project(
     if len(files) > MAX_FILES:
         raise HTTPException(422, f"Можно прикрепить не больше {MAX_FILES} файлов")
 
-    first_line = prompt.strip().splitlines()[0][:120] if prompt.strip() else Path(files[0].filename).stem
-    project = Project(owner_id=principal.id, title=first_line or "Новая презентация", status="generating")
-    db.add(project)
-    await db.flush()
-
-    sources: list[SourceFile] = []
-    for i, f in enumerate(files):
+    # Все файлы проверяем до загрузки в хранилище: иначе отказ на втором файле оставил бы первый сиротой.
+    loaded: list[tuple[str, bytes]] = []
+    for f in files:
         name = _safe_name(f.filename)
         if Path(name).suffix.lower() not in ALLOWED:
             raise HTTPException(422, f"«{name}»: поддерживаются DOCX, PDF, PPTX и TXT")
         data = await f.read(MAX_FILE_MB * 1024 * 1024 + 1)
         if len(data) > MAX_FILE_MB * 1024 * 1024:
             raise HTTPException(413, f"«{name}» больше {MAX_FILE_MB} МБ")
+        loaded.append((name, data))
+
+    first_line = prompt.strip().splitlines()[0][:120] if prompt.strip() else Path(files[0].filename).stem[:120]
+    project = Project(owner_id=principal.id, title=first_line or "Новая презентация", status="generating")
+    db.add(project)
+    await db.flush()
+
+    sources: list[SourceFile] = []
+    for i, (name, data) in enumerate(loaded):
         key = f"projects/{project.id}/sources/{i}-{uuid.uuid4().hex[:8]}{Path(name).suffix.lower()}"
         await storage.put(key, data)
         db.add(Source(project_id=project.id, name=name, s3_key=key, size=len(data)))
@@ -236,6 +249,8 @@ class MessageIn(BaseModel):
 async def post_message(project_id: str, body: MessageIn, db: Db, principal: Me) -> dict[str, Any]:
     """Сообщение в чат: правка готовой презентации словами или повтор генерации, если её ещё нет."""
     project = await _own(db, principal, project_id)
+    # Блокировка строки проекта: две быстрые отправки (двойной клик, две вкладки) не создадут два задания.
+    await db.execute(select(Project.id).where(Project.id == project.id).with_for_update())
     if await service.active_run(db, project.id):
         raise HTTPException(409, "Дождитесь, пока закончится предыдущий запрос")
     msg = await service.add_message(db, project.id, "user", body.text.strip())
@@ -248,7 +263,8 @@ async def post_message(project_id: str, body: MessageIn, db: Db, principal: Me) 
         ).scalar_one()
         meta = first.meta or {}
         prompt = first.text
-        if not srcs and len(prompt) <= TOPIC_MAX_CHARS:
+        topic = not srcs and len(prompt) <= TOPIC_MAX_CHARS
+        if topic:
             # Тема: новое сообщение уточняет её. Доклад, вставленный текстом, остаётся источником как есть.
             prompt = f"{prompt}\n{body.text.strip()}".strip()
         run = Run(project_id=project.id, kind="generate", status="queued")
@@ -263,6 +279,7 @@ async def post_message(project_id: str, body: MessageIn, db: Db, principal: Me) 
                 sources=[SourceFile(key=s.s3_key, name=s.name) for s in srcs],
                 slides=int(meta.get("slides", 10)),
                 speaker=str(meta.get("speaker", "")),
+                topic=topic,
             )
         )
     else:

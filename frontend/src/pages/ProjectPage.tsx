@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import type { Slide, SlideKind } from '../api/types'
 import { AccountNav, Brand } from '../components/Header'
@@ -13,10 +13,13 @@ const CHAT_KEY = 'pg.chat.open'
 const DEFAULT_STAGES = ['Читаем материалы', 'Скрываем персональные данные', 'Находим цифры и даты', 'Составляем слайды', 'Проверяем слайды', 'Готовим редактор']
 
 function readChatOpen() {
+  // На узком экране чат открывается поверх слайда, поэтому там он по умолчанию свёрнут.
+  const wide = window.matchMedia('(min-width: 1101px)').matches
   try {
-    return localStorage.getItem(CHAT_KEY) !== '0'
+    const saved = localStorage.getItem(CHAT_KEY)
+    return saved === null ? wide : saved === '1' && wide
   } catch {
-    return true
+    return wide
   }
 }
 
@@ -28,26 +31,32 @@ export function ProjectPage() {
   const [chatOpen, setChatOpen] = useState(readChatOpen)
   const [flash, setFlash] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+  const toastStep = useRef(0) // глубина стека отмены сразу после смены вида: «Отменить» в тосте отменяет только её
 
   const slides = deck?.slides ?? []
   const index = Math.min(current, Math.max(0, slides.length - 1))
   const slide: Slide | null = slides[index] ?? null
   const busyAi = !!run
 
-  useEffect(() => {
+  // Запоминаем только выбор пользователя, а не значение по умолчанию для узкого экрана.
+  const toggleChat = (open: boolean) => {
+    setChatOpen(open)
     try {
-      localStorage.setItem(CHAT_KEY, chatOpen ? '1' : '0')
+      localStorage.setItem(CHAT_KEY, open ? '1' : '0')
     } catch {
       /* хранилище недоступно */
     }
-  }, [chatOpen])
+  }
 
   // После правки ассистента показываем изменённый слайд и подсвечиваем его миниатюру
   const showAiChange = () => {
     const target = state.aiChange?.slideId
     const i = target ? slides.findIndex((s) => s.id === target) : -1
     if (i < 0) return
-    setCurrent(i)
+    // Пользователь печатает на другом слайде — не уводим его, только подсвечиваем миниатюру.
+    const active = document.activeElement as HTMLElement | null
+    const typing = !!active && (active.isContentEditable || active.tagName === 'TEXTAREA' || active.tagName === 'INPUT') && !active.closest('.chat')
+    if (!typing) setCurrent(i)
     setFlash(target!)
     window.setTimeout(() => setFlash(null), 2000)
   }
@@ -113,6 +122,7 @@ export function ProjectPage() {
     onKind: (kind: SlideKind) => {
       if (!slide) return
       commit([{ type: 'update_slide', slide: convertSlide(slide, kind) }], 'смена вида слайда')
+      toastStep.current = state.undo.length + 1
       setToast('Вид слайда изменён')
     },
     onAddItem: () => {
@@ -167,7 +177,7 @@ export function ProjectPage() {
           <Link to="/projects" className="navlink">
             Мои презентации
           </Link>
-          <button type="button" className={`btn ghost small${chatOpen ? ' on' : ''}`} onClick={() => setChatOpen(!chatOpen)} aria-pressed={chatOpen}>
+          <button type="button" className={`btn ghost small${chatOpen ? ' on' : ''}`} onClick={() => toggleChat(!chatOpen)} aria-pressed={chatOpen}>
             <span className="ico i-chat" aria-hidden="true" /> Чат
           </button>
           <button type="button" className="btn primary small" onClick={exportPptx} disabled={!deck || state.exporting || state.pending.length > 0}>
@@ -203,7 +213,21 @@ export function ProjectPage() {
       <div className={`ebody${deck ? '' : ' no-deck'}`}>
         {deck ? (
           <>
-            <Thumbs slides={slides} current={index} onSelect={setCurrent} flash={flash} onMove={(sid, to) => commit([{ type: 'move_slide', id: sid, index: to }], 'перестановка слайда')} />
+            <Thumbs
+              slides={slides}
+              current={index}
+              onSelect={setCurrent}
+              flash={flash}
+              onMove={(sid, to) => {
+                commit([{ type: 'move_slide', id: sid, index: to }], 'перестановка слайда')
+                if (sid === slide?.id) setCurrent(to) // открытый слайд остаётся открытым
+                else {
+                  const from = slides.findIndex((x) => x.id === sid)
+                  if (from < index && to >= index) setCurrent(index - 1)
+                  else if (from > index && to <= index) setCurrent(index + 1)
+                }
+              }}
+            />
             <main className="canvas">
               {slide && (
                 <div className="stage-slide">
@@ -242,7 +266,7 @@ export function ProjectPage() {
                 <h1>Не получилось подготовить презентацию</h1>
                 <p className="lead">Причина — в чате справа. Уточните запрос в чате, и ассистент попробует ещё раз с теми же материалами.</p>
                 {!chatOpen && (
-                  <button type="button" className="btn primary" onClick={() => setChatOpen(true)}>
+                  <button type="button" className="btn primary" onClick={() => toggleChat(true)}>
                     Открыть чат
                   </button>
                 )}
@@ -252,7 +276,7 @@ export function ProjectPage() {
             )}
           </main>
         )}
-        {chatOpen && <ChatPanel messages={state.messages} run={run} hasDeck={!!deck} canUndoAi={state.undo.at(-1)?.label === 'правка ассистента'} onUndoAi={undo} onShowAi={showAiChange} onSend={(t) => send(t, deck ? index + 1 : undefined)} onClose={() => setChatOpen(false)} />}
+        {chatOpen && <ChatPanel messages={state.messages} run={run} hasDeck={!!deck} canUndoAi={state.undo.at(-1)?.label === 'правка ассистента'} onUndoAi={undo} onShowAi={showAiChange} onSend={(t) => send(t, deck ? index + 1 : undefined)} onClose={() => toggleChat(false)} />}
       </div>
       {busyAi && deck && <div className="ai-strip" role="status">Ассистент вносит правки… можно продолжать работать, изменения появятся автоматически</div>}
       {toast && !busyAi && (
@@ -262,7 +286,8 @@ export function ProjectPage() {
             type="button"
             className="linkbtn light"
             onClick={() => {
-              undo()
+              const top = state.undo.at(-1)
+              if (state.undo.length === toastStep.current && top?.label === 'смена вида слайда') undo()
               setToast(null)
             }}
           >
