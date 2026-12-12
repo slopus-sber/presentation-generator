@@ -122,3 +122,37 @@ def test_long_words_hyphenated_not_shrunk() -> None:
     assert render_pptx.SHY in caption.text
     assert caption.font.size is not None
     assert caption.font.size.pt >= a11y.MIN_BODY_PT
+
+
+def test_luminance_both_branches() -> None:
+    # Тёмный канал — линейный участок формулы, светлый — степенной.
+    assert a11y.luminance((10, 10, 10)) == pytest.approx(10 / 255 / 12.92)
+    assert a11y.luminance((128, 128, 128)) == pytest.approx(0.2158605)
+    assert a11y.luminance((255, 255, 255)) == pytest.approx(1)
+
+
+def test_report_rows_and_verdicts() -> None:
+    def check(size: float, ratio: float, *, body: bool = True) -> a11y.TextCheck:
+        return a11y.TextCheck(
+            slide=2,
+            text="Текст | с чертой",
+            size=size,
+            bold=False,
+            color=WHITE,
+            background=(0, 0, 0),
+            ratio=ratio,
+            body=body,
+        )
+
+    text = a11y.report("Проверка", [check(20, 21), check(12, 21), check(20, 1.5)])
+    assert "Слайдов с текстом: 1, фрагментов: 3, нарушений: 2" in text
+    assert "Минимальный контраст: 1.5:1" in text
+    rows = text.splitlines()[-3:]
+    assert [row.rsplit("|", 2)[-2].strip() for row in rows] == [
+        "OK",
+        "мелкий кегль",
+        "контраст",
+    ]
+    assert "#FFFFFF | #000000" in rows[0]
+    assert "Текст / с чертой" in rows[0]
+    assert "Минимальный контраст: 0:1" in a11y.report("Пусто", [])
