@@ -8,6 +8,11 @@ export const MAX_TITLE = 200
 
 export const newId = () => crypto.randomUUID().replaceAll('-', '').slice(0, 12)
 
+// Сюда попадает только значение неизвестного варианта: TypeScript не даст забыть новый case.
+export function unreachable(op: never): never {
+  throw new Error(`Неизвестный вариант: ${JSON.stringify(op)}`)
+}
+
 export function applyOp(deck: Deck, op: Op): Deck {
   const slides = [...deck.slides]
   const idx = (id: string) => slides.findIndex((s) => s.id === id)
@@ -52,6 +57,8 @@ export function applyOp(deck: Deck, op: Op): Deck {
         return deck
       }
       return { ...deck, slides: op.slides, facts: { ...deck.facts, ...op.facts } }
+    default:
+      return unreachable(op)
   }
 }
 
@@ -76,6 +83,8 @@ export function inverseOp(deck: Deck, op: Op): Op {
       return { type: 'set_title', title: deck.title }
     case 'replace_slides':
       return { type: 'replace_slides', slides: deck.slides, facts: deck.facts }
+    default:
+      return unreachable(op)
   }
 }
 

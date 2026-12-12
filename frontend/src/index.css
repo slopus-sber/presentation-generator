@@ -62,7 +62,7 @@ a {
   width: 1px;
   height: 1px;
   overflow: hidden;
-  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 
@@ -129,14 +129,14 @@ a {
   color: var(--white);
 }
 
-.btn.primary:hover:not(:disabled) {
-  background: var(--navy);
-}
-
 .btn.primary:disabled {
   background: var(--line);
   color: var(--muted);
   cursor: not-allowed;
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: var(--navy);
 }
 
 .btn.ghost {
@@ -145,15 +145,15 @@ a {
   color: var(--blue-dark);
 }
 
+.btn.ghost:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .btn.ghost:hover:not(:disabled),
 .btn.ghost.on {
   border-color: var(--blue);
   background: var(--light);
-}
-
-.btn.ghost:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
 }
 
 .btn.danger {
@@ -208,6 +208,12 @@ a {
   cursor: pointer;
   color: var(--ink);
   min-height: 38px;
+}
+
+.suggest .chip {
+  font-size: 13.5px;
+  padding: 5px 12px;
+  min-height: 34px;
 }
 
 .chip:hover:not(:disabled) {
@@ -596,10 +602,6 @@ textarea {
   color: var(--muted);
 }
 
-.timer-line .timer {
-  margin: 0;
-}
-
 .icon-btn.danger:hover {
   background: #fff8ec;
   box-shadow: inset 0 0 0 1.5px var(--orange);
@@ -640,7 +642,9 @@ textarea {
   gap: 20px;
 }
 
+/* Вся карточка открывает проект: ссылка заголовка растянута на карточку. */
 .pcard {
+  position: relative;
   background: var(--white);
   border-radius: var(--radius);
   padding: 12px;
@@ -685,11 +689,6 @@ textarea {
 .pdate {
   font-size: 14px;
   color: var(--muted);
-}
-
-/* вся карточка открывает проект: ссылка заголовка растянута на карточку */
-.pcard {
-  position: relative;
 }
 
 .ptitle.stretched::after {
@@ -871,13 +870,13 @@ textarea {
   cursor: pointer;
 }
 
-.tool:hover:not(:disabled) {
-  background: var(--light);
-}
-
 .tool:disabled {
   color: #a3a8b5;
   cursor: not-allowed;
+}
+
+.tool:hover:not(:disabled) {
+  background: var(--light);
 }
 
 .tool.primary {
@@ -1349,6 +1348,10 @@ textarea {
   margin-left: 8px;
 }
 
+.timer-line .timer {
+  margin: 0;
+}
+
 .steps {
   list-style: none;
   padding: 0;
@@ -1541,12 +1544,6 @@ textarea {
   flex-wrap: wrap;
   gap: 6px;
   padding: 0 16px 10px;
-}
-
-.suggest .chip {
-  font-size: 13.5px;
-  padding: 5px 12px;
-  min-height: 34px;
 }
 
 .chat-form {

@@ -520,6 +520,20 @@ async def open_shared(token: str, db: Db, principal: Me) -> dict[str, Any]:
     return {"id": str(project.id), "role": role}
 
 
+def _retry_settings(first: Message | None, text: str) -> tuple[str, int, str]:
+    """Запрос, число слайдов и докладчик для повтора неудавшейся генерации.
+
+    Берутся из первого сообщения проекта (форма создания), новая просьба
+    дописывается к исходному запросу.
+    """
+    if first is None:
+        return text, DEFAULT_SLIDES, ""
+    original = first.text.strip()
+    prompt = f"{original}\n\n{text.strip()}" if original else text
+    meta = first.meta or {}
+    return prompt, int(meta.get("slides", DEFAULT_SLIDES)), str(meta.get("speaker", ""))
+
+
 class MessageIn(BaseModel):
     """Сообщение в чат; slide — слайд, открытый в редакторе."""
 
@@ -565,11 +579,10 @@ async def post_message(
                 await db.execute(select(Source).where(Source.project_id == project.id))
             ).scalars()
         )
-        meta = first.meta if first else {}
-        original = first.text.strip() if first else ""
-        prompt = f"{original}\n\n{body.text.strip()}" if original else body.text
+        prompt, slides, speaker = _retry_settings(first, body.text)
         # Короткий запрос без файлов — тема: уточнение не должно переводить
         # повтор в режим «по документу», даже если текст стал длиннее.
+        original = first.text.strip() if first else ""
         topic = not srcs and len(original) <= TOPIC_MAX_CHARS
         run = Run(project_id=project.id, kind="generate", status="queued")
         db.add(run)
@@ -581,8 +594,8 @@ async def post_message(
                 project_id=str(project.id),
                 prompt=prompt,
                 sources=[SourceFile(key=s.s3_key, name=s.name) for s in srcs],
-                slides=int(meta.get("slides", DEFAULT_SLIDES)),
-                speaker=str(meta.get("speaker", "")),
+                slides=slides,
+                speaker=speaker,
                 topic=topic,
             )
         )

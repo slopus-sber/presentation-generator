@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { ExportFormat, ExportTarget, YandexStatus } from '../api/types'
+import { useDismiss } from '../lib/useDismiss'
 
 const FORMATS: { format: ExportFormat; label: string; hint: string }[] = [
   { format: 'pptx', label: 'PowerPoint (PPTX)', hint: 'Можно редактировать' },
@@ -17,85 +18,84 @@ type Props = {
   onDiskDisconnect: () => void
 }
 
+// Пункт меню с подписью и подсказкой; меню закрывается до действия.
+function MenuItem<T>({ value, label, hint, onPick }: { value: T; label: string; hint: string; onPick: (value: T) => void }) {
+  const click = useCallback(() => {
+    onPick(value)
+  }, [onPick, value])
+  return (
+    <button type="button" role="menuitem" aria-label={`${label}: ${hint}`} onClick={click}>
+      <span className="menu-text">
+        <span>{label}</span>
+        <span className="menu-hint">{hint}</span>
+      </span>
+    </button>
+  )
+}
+
+function DiskItems({ disk, onPick }: { disk: YandexStatus; onPick: (action: 'save' | 'disconnect') => void }) {
+  const disconnect = useCallback(() => {
+    onPick('disconnect')
+  }, [onPick])
+  const account = disk.login === '' ? '' : ` · ${disk.login}`
+  return (
+    <>
+      <hr className="menu-sep" />
+      <MenuItem
+        value="save"
+        label="На Яндекс Диск"
+        hint={disk.connected ? `PPTX в папку приложения${account}` : 'Войти через Яндекс и сохранить PPTX'}
+        onPick={onPick}
+      />
+      {disk.connected && (
+        <button type="button" role="menuitem" className="menu-minor" onClick={disconnect}>
+          Отключить Яндекс Диск
+        </button>
+      )}
+    </>
+  )
+}
+
 export function ExportMenu({ exporting, disabled, disk, onExport, onDisk, onDiskDisconnect }: Props) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) {return}
-    const close = (e: MouseEvent | KeyboardEvent) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !ref.current?.contains(e.target as Node)) {setOpen(false)}
-    }
-    document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', close)
-    return () => {
-      document.removeEventListener('mousedown', close)
-      document.removeEventListener('keydown', close)
-    }
-  }, [open])
+  const close = useCallback(() => {
+    setOpen(false)
+  }, [])
+  useDismiss(open, ref, close)
+  const toggle = useCallback(() => {
+    setOpen((o) => !o)
+  }, [])
+  const pickFormat = useCallback(
+    (format: ExportFormat) => {
+      setOpen(false)
+      onExport(format)
+    },
+    [onExport],
+  )
+  const pickDisk = useCallback(
+    (action: 'save' | 'disconnect') => {
+      setOpen(false)
+      if (action === 'save') {
+        onDisk()
+      } else {
+        onDiskDisconnect()
+      }
+    },
+    [onDisk, onDiskDisconnect],
+  )
   return (
     <div className="menu-wrap" ref={ref}>
-      <button
-        type="button"
-        className="btn primary small"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() =>{  setOpen(!open); }}
-        disabled={disabled || exporting !== null}
-      >
-        {exporting ? BUSY[exporting] : 'Скачать'}
-        {!exporting && <span className="caret" aria-hidden="true" />}
+      <button type="button" className="btn primary small" aria-haspopup="menu" aria-expanded={open} onClick={toggle} disabled={disabled || exporting !== null}>
+        {exporting === null ? 'Скачать' : BUSY[exporting]}
+        {exporting === null && <span className="caret" aria-hidden="true" />}
       </button>
       {open && (
         <div className="menu right" role="menu">
           {FORMATS.map((f) => (
-            <button
-              key={f.format}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false)
-                onExport(f.format)
-              }}
-            >
-              <span className="menu-text">
-                <span>{f.label}</span>
-                <span className="menu-hint">{f.hint}</span>
-              </span>
-            </button>
+            <MenuItem key={f.format} value={f.format} label={f.label} hint={f.hint} onPick={pickFormat} />
           ))}
-          {disk?.available && (
-            <>
-              <div className="menu-sep" role="separator" />
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false)
-                  onDisk()
-                }}
-              >
-                <span className="menu-text">
-                  <span>На Яндекс Диск</span>
-                  <span className="menu-hint">
-                    {disk.connected ? `PPTX в папку приложения${disk.login ? ` · ${disk.login}` : ''}` : 'Войти через Яндекс и сохранить PPTX'}
-                  </span>
-                </span>
-              </button>
-              {disk.connected && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="menu-minor"
-                  onClick={() => {
-                    setOpen(false)
-                    onDiskDisconnect()
-                  }}
-                >
-                  Отключить Яндекс Диск
-                </button>
-              )}
-            </>
-          )}
+          {disk?.available === true && <DiskItems disk={disk} onPick={pickDisk} />}
         </div>
       )}
     </div>

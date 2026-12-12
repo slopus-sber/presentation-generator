@@ -1,11 +1,9 @@
-import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { useCallback, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
+import { ACCEPT, checkFiles, MAX_FILES, MAX_MB, useFileDrop } from './composerFiles'
 
 export type ComposerValue = { prompt: string; files: File[]; slides: number; speaker: string }
 
-const ACCEPT = '.docx,.pdf,.pptx,.txt,.md'
-const MAX_MB = 30
-// Лимиты как на сервере (pg_api.routes.MAX_FILES и длина поля prompt)
-const MAX_FILES = 10
+// Лимит как на сервере (длина поля prompt).
 const MAX_CHARS = 200_000
 const SLIDES = [6, 8, 10, 12, 15]
 
@@ -13,180 +11,225 @@ const sizeLabel = (bytes: number) => (bytes > 1024 * 1024 ? `${(bytes / 1024 / 1
 
 type Props = { value: ComposerValue; onChange: (v: ComposerValue) => void; onSubmit: () => void; busy: boolean; error: string | null }
 
-// Поле запроса на лендинге: тема одной фразой, текст доклада или файлы с пожеланиями.
-export function Composer({ value, onChange, onSubmit, busy, error }: Props) {
-  const input = useRef<HTMLInputElement>(null)
-  const [drag, setDrag] = useState(false)
-  const [fileError, setFileError] = useState<string | null>(null)
-  const [showSpeaker, setShowSpeaker] = useState(!!value.speaker)
-  const [emptyHint, setEmptyHint] = useState(false)
-  const set = (patch: Partial<ComposerValue>) =>{  onChange({ ...value, ...patch }); }
-  const empty = !value.prompt.trim() && value.files.length === 0
-  const tooLong = value.prompt.length > MAX_CHARS
-
-  // Файл, брошенный мимо формы, браузер открыл бы вместо страницы — и введённый текст пропал бы
-  useEffect(() => {
-    const stop = (e: globalThis.DragEvent) => {
-      e.preventDefault()
-    }
-    window.addEventListener('dragover', stop)
-    window.addEventListener('drop', stop)
-    return () => {
-      window.removeEventListener('dragover', stop)
-      window.removeEventListener('drop', stop)
-    }
-  }, [])
-
-  const addFiles = (list: FileList | null) => {
-    if (!list) {
-      return
-    }
-    const ok: File[] = []
-    const bad: string[] = []
-    for (const f of Array.from(list)) {
-      const ext = f.name.slice(f.name.lastIndexOf('.')).toLowerCase()
-      if (!ACCEPT.split(',').includes(ext)) {
-        bad.push(`«${f.name}»: такой формат пока не читаем`)
-      }
-      else if (f.size > MAX_MB * 1024 * 1024) {
-        bad.push(`«${f.name}» больше ${MAX_MB} МБ`)
-      }
-      else if (!value.files.some((x) => x.name === f.name && x.size === f.size)) {
-        ok.push(f)
-      }
-    }
-    const room = MAX_FILES - value.files.length
-    if (ok.length > room) {
-      bad.push(`можно прикрепить не больше ${MAX_FILES} файлов`)
-      ok.splice(Math.max(0, room))
-    }
-    setFileError(bad.length > 0 ? bad.join('; ') : null)
-    if (ok.length > 0) {
-      set({ files: [...value.files, ...ok] })
-      setEmptyHint(false)
-    }
-  }
-
-  const onDrop = (e: DragEvent) => {
-    e.preventDefault()
-    setDrag(false)
-    if (!busy) {
-      addFiles(e.dataTransfer.files)
-    }
-  }
-
+function FileRow({ file, index, busy, onRemove }: { file: File; index: number; busy: boolean; onRemove: (i: number) => void }) {
+  const remove = useCallback(() => {
+    onRemove(index)
+  }, [onRemove, index])
   return (
-    <form
-      className={`composer${drag ? ' over' : ''}`}
-      onSubmit={(e) => {
+    <li>
+      <span className="ficon" aria-hidden="true" />
+      <span className="fname">{file.name}</span>
+      <span className="fsize">{sizeLabel(file.size)}</span>
+      <button type="button" className="x" aria-label={`Убрать файл ${file.name}`} onClick={remove} disabled={busy}>
+        ×
+      </button>
+    </li>
+  )
+}
+
+function Files({ files, busy, onRemove }: { files: File[]; busy: boolean; onRemove: (i: number) => void }) {
+  if (files.length === 0) {
+    return null
+  }
+  return (
+    <ul className="files">
+      {files.map((f, i) => (
+        <FileRow key={f.name + f.size} file={f} index={i} busy={busy} onRemove={onRemove} />
+      ))}
+    </ul>
+  )
+}
+
+type PromptProps = { prompt: string; busy: boolean; onChange: (e: ChangeEvent<HTMLTextAreaElement>) => void; onSubmit: () => void }
+
+// Ctrl+Enter (Cmd+Enter) отправляет форму.
+function PromptField({ prompt, busy, onChange, onSubmit }: PromptProps) {
+  const keyDown = useCallback(
+    (e: KeyboardEvent<HTMLTextAreaElement>) => {
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
         e.preventDefault()
-        if (empty) {
-          setEmptyHint(true)
-        }
-        else if (!busy && !tooLong) {
-          onSubmit()
-        }
-      }}
-      onDragOver={(e) => {
-        e.preventDefault()
-        setDrag(true)
-      }}
-      onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-          setDrag(false)
-        }
-      }}
-      onDrop={onDrop}
-    >
+        onSubmit()
+      }
+    },
+    [onSubmit],
+  )
+  return (
+    <>
       <label className="sr" htmlFor="composer-text">
         О чём презентация
       </label>
       <textarea
         id="composer-text"
-        value={value.prompt}
-        onChange={(e) => {
-          set({ prompt: e.target.value })
-          setEmptyHint(false)
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-            e.preventDefault()
-            if (empty) {
-              setEmptyHint(true)
-            }
-            else if (!busy && !tooLong) {
-              onSubmit()
-            }
-          }
-        }}
+        value={prompt}
+        onChange={onChange}
+        onKeyDown={keyDown}
         placeholder="Например: «Итоги учебного года для родительского собрания» — или вставьте текст доклада"
         rows={4}
         disabled={busy}
       />
+    </>
+  )
+}
 
-      {value.files.length > 0 && (
-        <ul className="files">
-          {value.files.map((f, i) => (
-            <li key={f.name + f.size}>
-              <span className="ficon" aria-hidden="true" />
-              <span className="fname">{f.name}</span>
-              <span className="fsize">{sizeLabel(f.size)}</span>
-              <button type="button" className="x" aria-label={`Убрать файл ${f.name}`} onClick={() =>{  set({ files: value.files.filter((_, j) => j !== i) }); }} disabled={busy}>
-                ×
-              </button>
-            </li>
+type BarProps = { slides: number; busy: boolean; showSpeaker: boolean; onFiles: (list: FileList) => void; onSlides: (n: number) => void; onShowSpeaker: () => void }
+
+function ComposerBar({ slides, busy, showSpeaker, onFiles, onSlides, onShowSpeaker }: BarProps) {
+  const input = useRef<HTMLInputElement>(null)
+  const pick = useCallback(() => {
+    input.current?.click()
+  }, [])
+  const picked = useCallback(
+    (e: ChangeEvent<HTMLInputElement>) => {
+      if (e.target.files) {
+        onFiles(e.target.files)
+      }
+      e.target.value = ''
+    },
+    [onFiles],
+  )
+  const slidesChange = useCallback(
+    (e: ChangeEvent<HTMLSelectElement>) => {
+      onSlides(Number(e.target.value))
+    },
+    [onSlides],
+  )
+  return (
+    <div className="composer-bar">
+      <button type="button" className="btn ghost" onClick={pick} disabled={busy}>
+        <span className="clip" aria-hidden="true" /> Прикрепить файлы
+      </button>
+      <input ref={input} type="file" accept={ACCEPT} multiple hidden onChange={picked} />
+      <label className="select">
+        <span>Слайдов</span>
+        <select value={slides} onChange={slidesChange} disabled={busy}>
+          {SLIDES.map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
           ))}
-        </ul>
+        </select>
+      </label>
+      {!showSpeaker && (
+        <button type="button" className="linkbtn" onClick={onShowSpeaker} disabled={busy}>
+          + Указать докладчика
+        </button>
       )}
+      <button className="btn primary send" type="submit" disabled={busy}>
+        {busy ? 'Создаём…' : 'Создать'}
+      </button>
+    </div>
+  )
+}
 
+function alertText(fileError: string | null, error: string | null, emptyHint: boolean, prompt: string) {
+  if (fileError !== null) {
+    return fileError
+  }
+  if (error !== null) {
+    return error
+  }
+  if (prompt.length > MAX_CHARS) {
+    return `Текст слишком длинный: ${prompt.length.toLocaleString('ru-RU')} символов из ${MAX_CHARS.toLocaleString('ru-RU')}. Сократите его или прикрепите доклад файлом.`
+  }
+  return emptyHint ? 'Напишите тему, вставьте текст доклада или прикрепите файл' : null
+}
+
+function useSetters(set: (patch: Partial<ComposerValue>) => void, files: File[]) {
+  const removeFile = useCallback(
+    (i: number) => {
+      set({ files: files.filter((_, j) => j !== i) })
+    },
+    [set, files],
+  )
+  const setSpeaker = useCallback(
+    (e: ChangeEvent<HTMLInputElement>) => {
+      set({ speaker: e.target.value })
+    },
+    [set],
+  )
+  const setSlides = useCallback(
+    (slides: number) => {
+      set({ slides })
+    },
+    [set],
+  )
+  return { removeFile, setSpeaker, setSlides }
+}
+
+// Состояние формы: изменения значения, файлы, подсказка о пустом запросе, отправка.
+function useComposer({ value, onChange, onSubmit, busy }: Props) {
+  const [fileError, setFileError] = useState<string | null>(null)
+  const [emptyHint, setEmptyHint] = useState(false)
+  const set = useCallback(
+    (patch: Partial<ComposerValue>) => {
+      onChange({ ...value, ...patch })
+    },
+    [onChange, value],
+  )
+  const addFiles = useCallback(
+    (list: FileList) => {
+      if (busy) {
+        return
+      }
+      const { ok, error } = checkFiles(list, value.files)
+      setFileError(error)
+      if (ok.length > 0) {
+        set({ files: [...value.files, ...ok] })
+        setEmptyHint(false)
+      }
+    },
+    [busy, value.files, set],
+  )
+  const submit = useCallback(() => {
+    if (value.prompt.trim() === '' && value.files.length === 0) {
+      setEmptyHint(true)
+    } else if (!busy && value.prompt.length <= MAX_CHARS) {
+      onSubmit()
+    }
+  }, [value, busy, onSubmit])
+  const setPrompt = useCallback(
+    (e: ChangeEvent<HTMLTextAreaElement>) => {
+      set({ prompt: e.target.value })
+      setEmptyHint(false)
+    },
+    [set],
+  )
+  return { fileError, emptyHint, addFiles, submit, setPrompt, ...useSetters(set, value.files) }
+}
+
+// Поле запроса на лендинге: тема одной фразой, текст доклада или файлы с пожеланиями.
+export function Composer(props: Props) {
+  const { value, busy, error } = props
+  const { fileError, emptyHint, addFiles, submit, setPrompt, removeFile, setSpeaker, setSlides } = useComposer(props)
+  const form = useRef<HTMLFormElement>(null)
+  const drag = useFileDrop(form, addFiles)
+  const [showSpeaker, setShowSpeaker] = useState(value.speaker !== '')
+  const formSubmit = useCallback(
+    (e: { preventDefault: () => void }) => {
+      e.preventDefault()
+      submit()
+    },
+    [submit],
+  )
+  const openSpeaker = useCallback(() => {
+    setShowSpeaker(true)
+  }, [])
+  const alert = alertText(fileError, error, emptyHint, value.prompt)
+
+  return (
+    <form ref={form} className={`composer${drag ? ' over' : ''}`} onSubmit={formSubmit}>
+      <PromptField prompt={value.prompt} busy={busy} onChange={setPrompt} onSubmit={submit} />
+      <Files files={value.files} busy={busy} onRemove={removeFile} />
       {showSpeaker && (
         <label className="speaker">
           <span>Кто выступает</span>
-          <input type="text" value={value.speaker} onChange={(e) =>{  set({ speaker: e.target.value }); }} placeholder="Например: А. С. Петрова, заместитель министра" maxLength={200} disabled={busy} />
+          <input type="text" value={value.speaker} onChange={setSpeaker} placeholder="Например: А. С. Петрова, заместитель министра" maxLength={200} disabled={busy} />
         </label>
       )}
-
-      <div className="composer-bar">
-        <button type="button" className="btn ghost" onClick={() => input.current?.click()} disabled={busy}>
-          <span className="clip" aria-hidden="true" /> Прикрепить файлы
-        </button>
-        <input
-          ref={input}
-          type="file"
-          accept={ACCEPT}
-          multiple
-          hidden
-          onChange={(e) => {
-            addFiles(e.target.files)
-            e.target.value = ''
-          }}
-        />
-        <label className="select">
-          <span>Слайдов</span>
-          <select value={value.slides} onChange={(e) =>{  set({ slides: Number(e.target.value) }); }} disabled={busy}>
-            {SLIDES.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
-        {!showSpeaker && (
-          <button type="button" className="linkbtn" onClick={() =>{  setShowSpeaker(true); }} disabled={busy}>
-            + Указать докладчика
-          </button>
-        )}
-        <button className="btn primary send" type="submit" disabled={busy}>
-          {busy ? 'Создаём…' : 'Создать'}
-        </button>
-      </div>
-      {(fileError || error || emptyHint || tooLong) && (
+      <ComposerBar slides={value.slides} busy={busy} showSpeaker={showSpeaker} onFiles={addFiles} onSlides={setSlides} onShowSpeaker={openSpeaker} />
+      {alert !== null && (
         <p className="alert" role="alert">
-          {fileError ||
-            error ||
-            (tooLong
-              ? `Текст слишком длинный: ${value.prompt.length.toLocaleString('ru-RU')} символов из ${MAX_CHARS.toLocaleString('ru-RU')}. Сократите его или прикрепите доклад файлом.`
-              : 'Напишите тему, вставьте текст доклада или прикрепите файл')}
+          {alert}
         </p>
       )}
       <p className="hint">

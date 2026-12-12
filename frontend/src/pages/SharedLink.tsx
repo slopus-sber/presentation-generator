@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { api } from '../api/http'
+import { api, errorText } from '../api/http'
 import { AccountNav, Brand } from '../components/Header'
 
 // Ссылка-приглашение /s/:token: сервер запоминает посетителя участником, и мы открываем проект.
@@ -11,10 +11,18 @@ export function SharedLink() {
 
   useEffect(() => {
     let cancelled = false
-    api
-      .openShared(token)
-      .then((r) => !cancelled && navigate(`/p/${r.id}`, { replace: true }))
-      .catch((e) => !cancelled && setError((e as Error).message))
+    void (async () => {
+      try {
+        const r = await api.openShared(token)
+        if (!cancelled) {
+          await navigate(`/p/${r.id}`, { replace: true })
+        }
+      } catch (e) {
+        if (!cancelled) {
+          setError(errorText(e))
+        }
+      }
+    })()
     return () => {
       cancelled = true
     }
@@ -27,7 +35,9 @@ export function SharedLink() {
         <AccountNav />
       </header>
       <main className="wrap narrow center-box">
-        {error ? (
+        {error === null ? (
+          <p className="lead">Открываем презентацию…</p>
+        ) : (
           <>
             <h1>Не получается открыть презентацию</h1>
             <p className="lead">{error.replace(/\.$/u, '')}. Попросите у автора новую ссылку.</p>
@@ -35,8 +45,6 @@ export function SharedLink() {
               Создать свою презентацию
             </Link>
           </>
-        ) : (
-          <p className="lead">Открываем презентацию…</p>
         )}
       </main>
     </div>
