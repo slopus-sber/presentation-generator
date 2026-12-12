@@ -1,8 +1,8 @@
 // Copyright (c) 2026 SLOPUS Team
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ChatMessage, RunInfo, Slide } from '../api/types'
-import { VoiceButton } from '../components/VoiceButton'
-import { joinText, useVoice, voiceSupported, type Voice } from '../lib/useVoice'
+import { joinText, useVoice } from '../lib/useVoice'
+import { ChatForm, ChatHint } from './chat-form'
 import { TargetChips } from './ChatTargets'
 import type { Targets } from './useTargets'
 
@@ -10,7 +10,7 @@ const SUGGESTIONS = ['Сократи текст на слайдах', 'Доба�
 
 const time = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' })
 
-type Props = {
+interface Properties {
   messages: ChatMessage[]
   run: RunInfo | null
   hasDeck: boolean
@@ -28,17 +28,26 @@ type Props = {
   sel: Targets
 }
 
-type BubbleProps = { m: ChatMessage; actions: boolean } & Pick<Props, 'canUndoAi' | 'onUndoAi' | 'onShowAi'>
+interface BubbleProperties extends Pick<Properties, 'canUndoAi' | 'onUndoAi' | 'onShowAi'> { m: ChatMessage; actions: boolean }
 
-function Bubble({ m, actions, canUndoAi, onUndoAi, onShowAi }: BubbleProps) {
+/** Классы пузыря: роль автора и отметка ошибки. */
+function bubbleClass(m: ChatMessage): string {
+  const classes = ['bubble', m.role]
+  if (m.meta.error === true) {
+    classes.push('err')
+  }
+  return classes.join(' ')
+}
+
+function Bubble({ m, actions, canUndoAi, onUndoAi, onShowAi }: Readonly<BubbleProperties>) {
   // одинаковые имена вложений показываем один раз (они же — ключи списка)
   const files = [...new Set(m.meta.files ?? [])]
   const targets = m.meta.targets ?? []
   return (
-    <li className={`bubble ${m.role}${m.meta.error === true ? ' err' : ''}`}>
+    <li className={bubbleClass(m)}>
       {targets.length > 0 && (
         <ul className="bubble-targets" aria-label="Выделено на слайдах">
-          {targets.map((t) => (
+          {targets.map(t => (
             <li key={t}>{t}</li>
           ))}
         </ul>
@@ -60,7 +69,7 @@ function Bubble({ m, actions, canUndoAi, onUndoAi, onShowAi }: BubbleProps) {
       )}
       {files.length > 0 && (
         <ul className="att">
-          {files.map((f) => (
+          {files.map(f => (
             <li key={f}>{f}</li>
           ))}
         </ul>
@@ -70,7 +79,7 @@ function Bubble({ m, actions, canUndoAi, onUndoAi, onShowAi }: BubbleProps) {
   )
 }
 
-function Chip({ text, onPick }: { text: string; onPick: (t: string) => void }) {
+function Chip({ text, onPick }: Readonly<{ text: string; onPick: (t: string) => void }>) {
   const click = useCallback(() => {
     onPick(text)
   }, [onPick, text])
@@ -82,117 +91,53 @@ function Chip({ text, onPick }: { text: string; onPick: (t: string) => void }) {
 }
 
 // Примеры просьб: сразу видны до первой правки, потом — по кнопке.
-function Suggestions({ userEdits, onPick }: { userEdits: boolean; onPick: (t: string) => void }) {
+function Suggestions({ userEdits, onPick }: Readonly<{ userEdits: boolean; onPick: (t: string) => void }>) {
   const [examples, setExamples] = useState(false)
   const toggle = useCallback(() => {
-    setExamples((v) => !v)
+    setExamples(v => !v)
   }, [])
   return (
     <>
       {(!userEdits || examples) && (
         <div className="suggest" aria-label="Примеры просьб">
-          {SUGGESTIONS.map((s) => (
+          {SUGGESTIONS.map(s => (
             <Chip key={s} text={s} onPick={onPick} />
           ))}
         </div>
       )}
       {userEdits && (
         <button type="button" className="linkbtn examples-toggle" onClick={toggle} aria-expanded={examples}>
-          {examples ? 'Скрыть примеры' : 'Примеры просьб'}
+          {examples && 'Скрыть примеры'}
+          {!examples && 'Примеры просьб'}
         </button>
       )}
     </>
   )
 }
 
-type FormProps = { text: string; busy: boolean; hasDeck: boolean; targeted: boolean; voice: Voice; onText: (t: string) => void; onSubmit: () => void }
-
-function placeholder(hasDeck: boolean, targeted: boolean) {
-  if (targeted) {
-    return 'Что сделать с выделенным? Например: «сократи» или «сделай официальнее»'
+function runText(run: RunInfo): string {
+  if (run.message !== '') {
+    return run.message
   }
-  return hasDeck ? 'Что изменить? Например: «сократи этот слайд»' : 'Опишите, что поправить в задании'
+  if (run.kind === 'edit') {
+    return 'Выполняю просьбу…'
+  }
+  return 'Начинаю работу…'
 }
 
-function ChatForm({ text, busy, hasDeck, targeted, voice, onText, onSubmit }: FormProps) {
-  const submit = useCallback(
-    (e: { preventDefault: () => void }) => {
-      e.preventDefault()
-      onSubmit()
-    },
-    [onSubmit],
-  )
-  const change = useCallback(
-    (e: ChangeEvent<HTMLTextAreaElement>) => {
-      onText(e.target.value)
-    },
-    [onText],
-  )
-  const keyDown = useCallback(
-    (e: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault()
-        onSubmit()
-      }
-    },
-    [onSubmit],
-  )
-  return (
-    <form className="chat-form" onSubmit={submit}>
-      <label className="sr" htmlFor="chat-input">
-        Сообщение ассистенту
-      </label>
-      <div className="chat-field">
-        <textarea
-          id="chat-input"
-          value={text}
-          onChange={change}
-          onKeyDown={keyDown}
-          placeholder={placeholder(hasDeck, targeted)}
-          rows={2}
-          maxLength={4000}
-        />
-        {voiceSupported() && <VoiceButton state={voice.state} disabled={false} onToggle={voice.toggle} />}
-        <button type="submit" className="btn primary send-ico" disabled={busy || text.trim() === ''} aria-label="Отправить">
-          <span className="ico send" aria-hidden="true" />
-        </button>
-      </div>
-    </form>
-  )
-}
-
-const runText = (run: RunInfo) => (run.message === '' ? (run.kind === 'edit' ? 'Выполняю просьбу…' : 'Начинаю работу…') : run.message)
-
-function hintText(busy: boolean, hasDeck: boolean, { state }: Voice) {
-  if (state === 'recording') {
-    return 'Идёт запись — нажмите ■, чтобы закончить'
+/** Для экранного диктора: что делает ассистент. */
+function liveText(run: RunInfo | null): string {
+  if (!run) {
+    return ''
   }
-  if (state === 'sending') {
-    return 'Распознаём речь — текст появится в поле'
-  }
-  if (!busy) {
-    return null
-  }
-  return hasDeck ? 'Ассистент работает — можно продолжать править вручную' : 'Ассистент готовит презентацию'
-}
-
-function ChatHint({ busy, hasDeck, voice }: { busy: boolean; hasDeck: boolean; voice: Voice }) {
-  if (voice.error !== null && voice.state === 'idle') {
-    return (
-      <p className="chat-hint err" role="alert">
-        {voice.error}
-      </p>
-    )
-  }
-  const hint = hintText(busy, hasDeck, voice)
-  return hint === null ? null : <p className="chat-hint">{hint}</p>
+  return run.message || 'Ассистент работает'
 }
 
 // Голосовой ввод в чате: текст дописывается в поле, Enter во время записи не отправляет.
 function useChatVoice(setText: (update: (current: string) => string) => void, submit: () => void) {
   const dictate = useCallback(
     (t: string) => {
-      setText((current) => joinText(current, t))
+      setText(current => joinText(current, t))
     },
     [setText],
   )
@@ -206,7 +151,15 @@ function useChatVoice(setText: (update: (current: string) => string) => void, su
 }
 
 // Отправка сообщения: поле очищается, только если сервер принял просьбу и отправлен набранный текст.
-function useSend(onSend: Props['onSend'], blocked: boolean) {
+/** Поле после отправки: пустое, если в нём всё ещё отправленный текст. */
+function clearSent(current: string, sent: string): string {
+  if (current === sent) {
+    return ''
+  }
+  return current
+}
+
+function useSend(onSend: Properties['onSend'], blocked: boolean) {
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const send = useCallback(
@@ -221,7 +174,7 @@ function useSend(onSend: Props['onSend'], blocked: boolean) {
         setSending(false)
         // Пример просьбы не стирает набранный текст: поле очищаем, только если в нём отправленный текст
         if (ok) {
-          setText((current) => (current === value ? '' : current))
+          setText(current => clearSent(current, value))
         }
       })()
     },
@@ -233,21 +186,40 @@ function useSend(onSend: Props['onSend'], blocked: boolean) {
   return { text, setText, sending, send, submit }
 }
 
-// Чат с ассистентом: история запросов проекта и правки словами.
-export function ChatPanel({ messages, run, hasDeck, canUndoAi, onUndoAi, onShowAi, readOnly, onSend, onClose, slides, sel }: Props) {
-  const { text, setText, sending, send, submit } = useSend(onSend, run !== null)
-  const lastAiEdit = messages.findLast((m) => m.role === 'assistant' && (m.meta.revision ?? 0) > 0)
-  const userEdits = messages.filter((m) => m.role === 'user').length > 1
-  const list = useRef<HTMLOListElement>(null)
-  const busy = run !== null || sending
-  const { voice, submitText } = useChatVoice(setText, submit)
+type ListProperties = Pick<Properties, 'messages' | 'run' | 'readOnly' | 'canUndoAi' | 'onUndoAi' | 'onShowAi'>
 
+// История чата; новое сообщение прокручивает список вниз.
+function ChatList({ messages, run, readOnly, canUndoAi, onUndoAi, onShowAi }: Readonly<ListProperties>) {
+  const lastAiEdit = messages.findLast(m => m.role === 'assistant' && (m.meta.revision ?? 0) > 0)
+  const list = useRef<HTMLOListElement>(null)
   useEffect(() => {
-    const el = list.current
-    if (el && (messages.length > 0 || run !== null)) {
-      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    const element = list.current
+    if (element && (messages.length > 0 || run !== null)) {
+      element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' })
     }
   }, [messages.length, run])
+  return (
+    <ol className="chat-list" ref={list}>
+      {messages.map(m => (
+        <Bubble key={m.id} m={m} actions={m === lastAiEdit && !readOnly} canUndoAi={canUndoAi} onUndoAi={onUndoAi} onShowAi={onShowAi} />
+      ))}
+      {run && (
+        <li className="bubble assistant working">
+          <span className="spinner" aria-hidden="true" />
+          <p>{runText(run)}</p>
+        </li>
+      )}
+    </ol>
+  )
+}
+
+// Чат с ассистентом: история запросов проекта и правки словами.
+export function ChatPanel({ messages, run, hasDeck, canUndoAi, onUndoAi, onShowAi, readOnly, onSend, onClose, slides, sel }: Readonly<Properties>) {
+  const { text, setText, sending, send, submit } = useSend(onSend, run !== null)
+  const userEdits = messages.filter(m => m.role === 'user').length > 1
+  const busy = run !== null || sending
+  const { voice, submitText } = useChatVoice(setText, submit)
+  const targeted = hasDeck && sel.targets.length > 0
 
   return (
     <aside className="chat" aria-label="Чат с ассистентом">
@@ -257,30 +229,19 @@ export function ChatPanel({ messages, run, hasDeck, canUndoAi, onUndoAi, onShowA
           <span className="ico close" aria-hidden="true" />
         </button>
       </div>
-      <ol className="chat-list" ref={list}>
-        {messages.map((m) => (
-          <Bubble key={m.id} m={m} actions={m === lastAiEdit && !readOnly} canUndoAi={canUndoAi} onUndoAi={onUndoAi} onShowAi={onShowAi} />
-        ))}
-        {run && (
-          <li className="bubble assistant working">
-            <span className="spinner" aria-hidden="true" />
-            <p>{runText(run)}</p>
-          </li>
-        )}
-      </ol>
+      <ChatList messages={messages} run={run} readOnly={readOnly} canUndoAi={canUndoAi} onUndoAi={onUndoAi} onShowAi={onShowAi} />
       <p className="sr" aria-live="polite">
-        {run ? run.message || 'Ассистент работает' : ''}
+        {liveText(run)}
       </p>
       {hasDeck && !busy && !readOnly && <Suggestions userEdits={userEdits} onPick={send} />}
-      {readOnly ? (
-        <p className="chat-hint">Просить ассистента о правках могут владелец и те, у кого доступ на редактирование.</p>
-      ) : (
+      {readOnly && <p className="chat-hint">Просить ассистента о правках могут владелец и те, у кого доступ на редактирование.</p>}
+      {!readOnly && (
         <>
           {hasDeck && <TargetChips slides={slides} sel={sel} />}
-          <ChatForm text={text} busy={busy} hasDeck={hasDeck} targeted={hasDeck && sel.targets.length > 0} voice={voice} onText={setText} onSubmit={submitText} />
+          <ChatForm text={text} busy={busy} hasDeck={hasDeck} targeted={targeted} voice={voice} onText={setText} onSubmit={submitText} />
+          <ChatHint busy={busy} hasDeck={hasDeck} voice={voice} />
         </>
       )}
-      {!readOnly && <ChatHint busy={busy} hasDeck={hasDeck} voice={voice} />}
     </aside>
   )
 }
