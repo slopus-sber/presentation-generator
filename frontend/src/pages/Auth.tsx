@@ -15,7 +15,9 @@ export function Auth() {
   const [name, setName] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const next = params.get('next') || '/projects'
+  // Только путь внутри сайта: «//evil.com» и «/\\evil.com» браузер считает чужим адресом
+  const rawNext = params.get('next') ?? ''
+  const next = /^\/(?![/\\])/u.test(rawNext) && !rawNext.startsWith('/login') ? rawNext : '/projects'
 
   const submit = async () => {
     setBusy(true)
@@ -24,7 +26,7 @@ export function Auth() {
       const res = mode === 'login' ? await api.login(email, password) : await api.register(email, password, name)
       setUser(res.user)
       const moved = res.moved ? `?moved=${res.moved}` : ''
-      navigate(next.startsWith('/') ? `${next}${next === '/projects' ? moved : ''}` : '/projects')
+      navigate(`${next}${next === '/projects' ? moved : ''}`)
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -39,10 +41,10 @@ export function Auth() {
       <main className="wrap narrow">
         <div className="auth-card">
           <div className="tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'on' : ''} onClick={() => setMode('login')}>
+            <button type="button" role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'on' : ''} onClick={() =>{  setMode('login'); }}>
               Вход
             </button>
-            <button type="button" role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'on' : ''} onClick={() => setMode('register')}>
+            <button type="button" role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'on' : ''} onClick={() =>{  setMode('register'); }}>
               Регистрация
             </button>
           </div>
@@ -57,19 +59,19 @@ export function Auth() {
             {mode === 'register' && (
               <label className="field">
                 <span className="label">Как к вам обращаться</span>
-                <input type="text" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={200} />
+                <input type="text" value={name} onChange={(e) =>{  setName(e.target.value); }} autoComplete="name" maxLength={200} />
               </label>
             )}
             <label className="field">
               <span className="label">Электронная почта</span>
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
+              <input type="email" value={email} onChange={(e) =>{  setEmail(e.target.value); }} autoComplete="email" required />
             </label>
             <label className="field">
               <span className="label">Пароль</span>
               <input
                 type="password"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) =>{  setPassword(e.target.value); }}
                 autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                 minLength={mode === 'register' ? 8 : undefined}
                 required

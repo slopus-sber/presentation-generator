@@ -1,54 +1,76 @@
 """Разбор входных файлов в блоки текста с привязкой к источнику."""
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-MAX_CHARS = 80_000  # ограничение объёма текста, уходящего дальше по пайплайну
+# У pypdfium2 нет аннотаций типов.
+import pypdfium2 as pdfium  # type: ignore[import-untyped]
+from docx import Document
+from docx.table import Table
+from docx.text.paragraph import Paragraph
+from pptx import Presentation
+from pptx.shapes.autoshape import Shape
+from pptx.shapes.base import BaseShape
+from pptx.shapes.graphfrm import GraphicFrame
+from pptx.shapes.group import GroupShape
+
+# Ограничение объёма текста, уходящего дальше по пайплайну.
+MAX_CHARS = 80_000
+# Длинные «простыни» без пустых строк режем по строкам.
+MAX_PARAGRAPH_CHARS = 1500
 
 
 @dataclass
 class Block:
-    source: str  # имя файла или «Текст запроса»
-    index: int  # номер блока внутри источника, с 1
+    """Абзац или строка таблицы с привязкой к источнику."""
+
+    # Имя файла или «Текст запроса»
+    source: str
+    # Номер блока внутри источника, с 1.
+    index: int
     text: str
 
 
-MAX_BLOCK = 1500
-
-
 def _split_long(p: str) -> list[str]:
-    """Длинный кусок без переносов режем по предложениям (а сплошной текст — по длине), чтобы не потерять его целиком."""
-    if len(p) <= MAX_BLOCK:
+    """Длинный кусок без переносов строк — по предложениям, сплошной текст — по длине.
+
+    Иначе такой кусок либо раздувал бы один блок, либо терялся при обрезке целиком.
+    """
+    if len(p) <= MAX_PARAGRAPH_CHARS:
         return [p]
     out: list[str] = []
     cur = ""
-    for sent in re.split(r"(?<=[.!?…])\s+", p):
-        while len(sent) > MAX_BLOCK:  # «предложение» без точек
-            cut = sent.rfind(" ", 0, MAX_BLOCK)
-            cut = cut if cut > MAX_BLOCK // 2 else MAX_BLOCK
+    for sentence in re.split(r"(?<=[.!?\u2026])\s+", p):
+        rest = sentence
+        while len(rest) > MAX_PARAGRAPH_CHARS:
+            # «Предложение» без точек: режем по пробелу ближе к пределу.
+            cut = rest.rfind(" ", 0, MAX_PARAGRAPH_CHARS)
+            cut = cut if cut > MAX_PARAGRAPH_CHARS // 2 else MAX_PARAGRAPH_CHARS
             if cur:
                 out.append(cur)
                 cur = ""
-            out.append(sent[:cut].strip())
-            sent = sent[cut:].strip()
-        if cur and len(cur) + 1 + len(sent) > MAX_BLOCK:
+            out.append(rest[:cut].strip())
+            rest = rest[cut:].strip()
+        if cur and len(cur) + 1 + len(rest) > MAX_PARAGRAPH_CHARS:
             out.append(cur)
-            cur = sent
+            cur = rest
         else:
-            cur = f"{cur} {sent}".strip()
+            cur = f"{cur} {rest}".strip()
     if cur:
         out.append(cur)
     return [x for x in out if x]
 
 
 def _split_text(text: str) -> list[str]:
+    """Абзацы текста; длинные куски без пустых строк — по строкам и предложениям."""
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     out: list[str] = []
     for p in (p.strip() for p in re.split(r"\n\s*\n", text)):
         if not p:
             continue
-        if len(p) > MAX_BLOCK:  # длинные «простыни» без пустых строк режем по строкам, а длинные строки — по предложениям
+        if len(p) > MAX_PARAGRAPH_CHARS:
             for line in p.splitlines():
                 if line.strip():
                     out.extend(_split_long(line.strip()))
@@ -57,29 +79,13 @@ def _split_text(text: str) -> list[str]:
     return out
 
 
-def _decode(data: bytes) -> str:
-    """Текстовый файл в любой из распространённых кодировок: UTF-8 (с BOM и без), UTF-16, Windows-1251."""
-    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return data.decode("utf-16")
-    try:
-        return data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        pass
-    try:
-        return data.decode("cp1251")
-    except UnicodeDecodeError:
-        return data.decode("utf-8", errors="replace")
-
-
 def _read_docx(path: Path) -> list[str]:
-    from docx import Document
+    """Абзацы и строки таблиц DOCX в порядке документа.
 
-    from docx.table import Table
-    from docx.text.paragraph import Paragraph
-
+    Цифры таблицы остаются рядом с абзацем, который их поясняет.
+    """
     doc = Document(str(path))
     parts: list[str] = []
-    # Абзацы и таблицы — в том порядке, в каком они стоят в документе: цифры таблицы остаются рядом с пояснением.
     for el in doc.element.body.iterchildren():
         tag = el.tag.rsplit("}", 1)[-1]
         if tag == "p":
@@ -87,22 +93,33 @@ def _read_docx(path: Path) -> list[str]:
             if text:
                 parts.extend(_split_long(text))
         elif tag == "tbl":
-            for row in Table(el, doc).rows:
-                seen, cells = set(), []
-                for c in row.cells:
-                    if id(c._tc) in seen:  # объединённая ячейка повторяется в каждой колонке, которую занимает
-                        continue
-                    seen.add(id(c._tc))
-                    if c.text.strip():
-                        cells.append(c.text.strip())
-                if cells:
-                    parts.append(" | ".join(cells))
+            parts.extend(_table_rows(Table(el, doc)))
     return parts
 
 
-def _read_pdf(path: Path) -> list[str]:
-    import pypdfium2 as pdfium
+def _table_rows(table: Table) -> list[str]:
+    """Строки таблицы DOCX; объединённая ячейка входит в строку один раз."""
+    rows: list[str] = []
+    for row in table.rows:
+        seen: set[int] = set()
+        cells: list[str] = []
+        for c in row.cells:
+            # Объединённая ячейка повторяется в каждой колонке, которую
+            # занимает: склеиваем по XML-элементу, а не по тексту, чтобы не
+            # терять равные значения в соседних ячейках.
+            tc = id(c._tc)  # noqa: SLF001 — у python-docx нет публичного id ячейки
+            if tc in seen:
+                continue
+            seen.add(tc)
+            if c.text.strip():
+                cells.append(c.text.strip())
+        if cells:
+            rows.append(" | ".join(cells))
+    return rows
 
+
+def _read_pdf(path: Path) -> list[str]:
+    """Текст страниц PDF по абзацам (сканы без текстового слоя дают пусто)."""
     pdf = pdfium.PdfDocument(str(path))
     parts: list[str] = []
     for page in pdf:
@@ -112,33 +129,32 @@ def _read_pdf(path: Path) -> list[str]:
 
 
 def _read_pptx(path: Path) -> list[str]:
-    from pptx import Presentation
-
-    from pptx.enum.shapes import MSO_SHAPE_TYPE
-
-    def shapes_text(shapes) -> list[str]:
-        out: list[str] = []
-        for shape in shapes:
-            if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
-                out.extend(shapes_text(shape.shapes))
-            elif getattr(shape, "has_table", False) and shape.has_table:
-                for row in shape.table.rows:
-                    cells = [c.text.strip() for c in row.cells if c.text.strip()]
-                    if cells:
-                        out.append(" | ".join(dict.fromkeys(cells)))
-            elif shape.has_text_frame and shape.text_frame.text.strip():
-                out.append(shape.text_frame.text.strip())
-        return out
-
+    """Текст фигур, таблиц и заметок слайдов PPTX, включая сгруппированные фигуры."""
     prs = Presentation(str(path))
     parts: list[str] = []
     for slide in prs.slides:
-        parts.extend(shapes_text(slide.shapes))
+        parts.extend(_shapes_text(slide.shapes))
         if slide.has_notes_slide and slide.notes_slide.notes_text_frame is not None:
             notes = slide.notes_slide.notes_text_frame.text.strip()
             if notes:
                 parts.append(notes)
     return parts
+
+
+def _shapes_text(shapes: Iterable[BaseShape]) -> list[str]:
+    """Текст фигур; группы разбираются рекурсивно."""
+    out: list[str] = []
+    for shape in shapes:
+        if isinstance(shape, GroupShape):
+            out.extend(_shapes_text(shape.shapes))
+        elif isinstance(shape, GraphicFrame) and shape.has_table:
+            for row in shape.table.rows:
+                cells = [c.text.strip() for c in row.cells if c.text.strip()]
+                if cells:
+                    out.append(" | ".join(dict.fromkeys(cells)))
+        elif isinstance(shape, Shape) and shape.text_frame.text.strip():
+            out.append(shape.text_frame.text.strip())
+    return out
 
 
 READERS = {
@@ -148,31 +164,75 @@ READERS = {
 }
 
 
+# Доля «битых» символов, после которой текст считается не текстом.
+_MAX_JUNK_SHARE = 0.05
+
+
+def _read_text(path: Path, name: str) -> str:
+    """Текст файла в UTF-8, UTF-16 или Windows-1251.
+
+    Последние две кодировки — так сохраняет Блокнот в Windows.
+    """
+    data = path.read_bytes()
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        # UTF-16 с BOM: так сохраняет «Юникод» в Блокноте Windows.
+        return data.decode("utf-16")
+    for encoding in ("utf-8-sig", "cp1251"):
+        try:
+            text = data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+        junk = sum(1 for ch in text if ch < " " and ch not in "\n\r\t")
+        if junk <= len(text) * _MAX_JUNK_SHARE:
+            return text
+    msg = f"«{name}» не похож на текстовый файл. Сохраните доклад как DOCX или TXT"
+    raise ValueError(msg)
+
+
 def read_file(path: Path, name: str) -> list[Block]:
+    """Блоки текста файла; неподдерживаемый формат — ValueError для пользователя."""
     ext = path.suffix.lower()
     if ext in READERS:
-        parts = READERS[ext](path)
+        try:
+            parts = READERS[ext](path)
+        except Exception as e:
+            # Битый или защищённый паролем файл: библиотеки бросают что угодно.
+            msg = f"Файл «{name}» повреждён или не открывается. Сохраните его заново"
+            raise ValueError(msg) from e
     elif ext in {".txt", ".md", ".csv"}:
-        parts = _split_text(_decode(path.read_bytes()))
+        parts = _split_text(_read_text(path, name))
     else:
-        raise ValueError(f"Формат {ext or 'без расширения'} пока не поддерживается: загрузите DOCX, PDF, PPTX или TXT")
+        msg = (
+            f"Формат {ext or 'без расширения'} пока не поддерживается: "
+            "загрузите DOCX, PDF, PPTX или TXT"
+        )
+        raise ValueError(msg)
     return [Block(name, i, t) for i, t in enumerate(parts, 1)]
 
 
 def collect(prompt: str, files: list[tuple[Path, str]]) -> tuple[list[Block], bool]:
-    """Все блоки запроса: сначала файлы, затем текст из поля ввода. Второе значение — текст обрезан по MAX_CHARS."""
+    """Все блоки запроса и признак, что текст обрезан по MAX_CHARS.
+
+    Текст из поля ввода идёт первым: при обрезке теряется хвост файлов,
+    а не то, что пользователь написал сам.
+    """
     blocks: list[Block] = []
+    if prompt.strip():
+        blocks.extend(
+            Block("Текст запроса", i, t) for i, t in enumerate(_split_text(prompt), 1)
+        )
     for path, name in files:
         blocks.extend(read_file(path, name))
-    if prompt.strip():
-        blocks.extend(Block("Текст запроса", i, t) for i, t in enumerate(_split_text(prompt), 1))
-    total, kept = 0, []
+    total = 0
+    kept: list[Block] = []
     for b in blocks:
-        if total + len(b.text) > MAX_CHARS:
-            rest = MAX_CHARS - total
-            if rest > 200:  # хвост последнего блока, а не весь блок
-                kept.append(Block(b.source, b.index, b.text[:rest].rsplit(" ", 1)[0]))
+        room = MAX_CHARS - total
+        if room <= 0:
             return kept, True
-        total += len(b.text)
+        if len(b.text) > room:
+            # Длинный блок без переводов строк режем, а не выбрасываем целиком.
+            kept.append(Block(b.source, b.index, b.text[:room]))
+            return kept, True
         kept.append(b)
+        total += len(b.text)
     return kept, False

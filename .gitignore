@@ -11,10 +11,18 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
 
 # Node
 node_modules/
 dist/
+coverage/
+*.tsbuildinfo
+.eslintcache
+.stylelintcache
 
 # Env
 .env
@@ -26,3 +34,15 @@ backend/data/
 
 # Временные файлы Office
 ~$*
+
+# SonarQube
+.sonar-reports/
+.scannerwork/
+.sonarqube/
+.sonar-config-*/
+# Локальные копии, которые пересоздаёт sonar_bootstrap; настройки Python — в backend/pyproject.toml
+/ruff.toml
+/mypy.ini
+
+# Рабочие копии сессий Claude Code
+.claude/worktrees/

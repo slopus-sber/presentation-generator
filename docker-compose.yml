@@ -1,6 +1,6 @@
 # frontend (nginx) → api ⇄ PostgreSQL; api → Redis (очередь) → generator; файлы — в RustFS (S3).
 x-backend-env: &backend-env
-  DATABASE_URL: postgresql+asyncpg://pg:${POSTGRES_PASSWORD:-pg}@postgres:5432/presentations
+  DATABASE_URL: postgresql+asyncpg://pg:${POSTGRES_PASSWORD:?задай POSTGRES_PASSWORD в .env}@postgres:5432/presentations
   REDIS_URL: redis://redis:6379/0
   S3_ENDPOINT: http://rustfs:9000
   S3_ACCESS_KEY: ${S3_ACCESS_KEY:-rustfsadmin}
@@ -12,7 +12,7 @@ services:
     image: postgres:17
     environment:
       POSTGRES_USER: pg
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pg}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задай POSTGRES_PASSWORD в .env}
       POSTGRES_DB: presentations
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -41,6 +41,8 @@ services:
       context: ./backend
       dockerfile: services/api/Dockerfile
     image: presentation-generator-api
+    # RustFS без healthcheck: если он ещё не поднялся, ensure_bucket падает — перезапускаемся
+    restart: unless-stopped
     env_file:
       - path: .env
         required: false
@@ -58,12 +60,12 @@ services:
       context: ./backend
       dockerfile: services/generator/Dockerfile
     image: presentation-generator-generator
+    # RustFS без healthcheck: если он ещё не поднялся, ensure_bucket падает — перезапускаемся
+    restart: unless-stopped
     env_file:
       - path: .env
         required: false
     environment: *backend-env
-    volumes:
-      - "./МинОбр_кейс/Шаблон презентации (стандарт).pptx:/template/template.pptx:ro"
     depends_on:
       redis:
         condition: service_healthy
@@ -73,8 +75,9 @@ services:
   frontend:
     build: ./frontend
     image: presentation-generator-frontend
+    restart: unless-stopped
     ports:
-      - "${FRONTEND_PORT:-8080}:80"
+      - "${FRONTEND_PORT:-8080}:8080"
     depends_on:
       - api
 

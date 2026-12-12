@@ -4,8 +4,35 @@
     {
       "name": "frontend",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "frontend", "run", "dev", "--", "--port", "5173", "--strictPort"],
+      "runtimeArgs": [
+        "--prefix",
+        "frontend",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "5173",
+        "--strictPort"
+      ],
       "port": 5173
+    },
+    {
+      "name": "api-sharing",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd ../presentation-generator-sharing/backend && set -a && . ../.env && set +a && DATABASE_URL=postgresql+asyncpg://pg:pg@localhost:5432/presentations_sharing API_PORT=8001 uv run api"
+      ],
+      "port": 8001
+    },
+    {
+      "name": "frontend-sharing",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd ../presentation-generator-sharing/frontend && API_URL=http://127.0.0.1:8001 npm run dev -- --port 5174 --strictPort"
+      ],
+      "port": 5174
     }
   ]
 }

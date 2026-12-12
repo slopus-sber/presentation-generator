@@ -1,4 +1,4 @@
-"""Модель документа презентации и контракты сообщений между сервисами api и generator."""
+"""Модель документа презентации и контракты сообщений между api и generator."""
 
 import uuid
 from typing import Annotated, Literal
@@ -15,17 +15,26 @@ SlideKind = Literal[
     "kpi",
     "statement",
     "closing",
-    # Визуальные слайды: схемы и диаграммы из фигур и нативных диаграмм PowerPoint.
-    "chart",  # столбчатая диаграмма: items[].value — число, items[].text — подпись категории
-    "progress",  # доли: полосы прогресса, items[].value — процент, items[].text — что измерено
-    "compare",  # было → стало: ровно два пункта, крупные цифры и стрелка между ними
-    "timeline",  # шкала времени: items[].value — дата или период, items[].text — событие
-    "process",  # схема этапов со стрелками: items[].value — название этапа, items[].text — описание
-    "cards",  # сетка смысловых блоков: items[].value — заголовок блока, items[].text — описание
-    "focus",  # одна главная цифра (первый пункт) и 2–4 пояснения к ней (остальные пункты)
+    # Визуальные слайды: схемы и диаграммы из фигур и нативных диаграмм
+    # PowerPoint (что лежит в items[].value и text — см. slide-kinds.md).
+    # Столбчатая диаграмма: value — число, text — подпись категории.
+    "chart",
+    # Доли полосами прогресса: value — процент, text — что измерено.
+    "progress",
+    # Было → стало: ровно два пункта, крупные цифры и стрелка между ними.
+    "compare",
+    # Шкала времени: value — дата или период, text — событие.
+    "timeline",
+    # Схема этапов со стрелками: value — название этапа, text — описание.
+    "process",
+    # Сетка смысловых блоков: value — заголовок блока, text — описание.
+    "cards",
+    # Одна главная цифра (первый пункт) и пояснения к ней (остальные).
+    "focus",
 ]
 DeckMode = Literal["grounded", "topic"]
 RunKind = Literal["generate", "edit", "export"]
+ExportFormat = Literal["pptx", "pdf"]
 RunStatus = Literal["queued", "running", "done", "error"]
 
 # Этапы генерации в порядке выполнения; индекс этапа уходит в событие прогресса.
@@ -42,24 +51,30 @@ STAGES: list[str] = [
 
 
 def new_id() -> str:
+    """Короткий случайный id слайда или пункта."""
     return uuid.uuid4().hex[:12]
 
 
 class SourceRef(BaseModel):
     """Где в исходнике находится фрагмент."""
 
-    source: str  # имя файла или «Текст запроса»
-    block: int  # номер абзаца/блока внутри источника, с 1
+    # Имя файла или «Текст запроса»
+    source: str
+    # Номер абзаца/блока внутри источника, с 1.
+    block: int
 
 
 class Fact(BaseModel):
     """Число, дата или процент, извлечённые из источника кодом."""
 
-    id: str  # F-12
-    raw: str  # как записано в источнике: «1 742 000», «78,4 %»
+    # F-12.
+    id: str
+    # Как записано в источнике: «1 742 000», «78,4 %»
+    raw: str
     value: float | None = None
     ref: SourceRef
-    context: str  # предложение вокруг числа (с восстановленными ПДн)
+    # Предложение вокруг числа (с восстановленными ПДн)
+    context: str
 
 
 class Segment(BaseModel):
@@ -70,7 +85,11 @@ class Segment(BaseModel):
 
 
 class Item(BaseModel):
-    """Пункт слайда. value — крупная цифра, дата или заголовок блока (смысл зависит от вида слайда), text — подпись."""
+    """Пункт слайда.
+
+    value — крупная цифра, дата или заголовок блока (смысл зависит от вида
+    слайда), text — подпись.
+    """
 
     id: str = Field(default_factory=new_id)
     text: list[Segment] = Field(default_factory=list)
@@ -78,8 +97,11 @@ class Item(BaseModel):
 
 
 class Slide(BaseModel):
+    """Слайд документа."""
+
     id: str = Field(default_factory=new_id)
     kind: SlideKind
+    transition: Literal["none", "fade", "cover", "wipe"] = "none"
     title: list[Segment]
     subtitle: list[Segment] = Field(default_factory=list)
     items: list[Item] = Field(default_factory=list)
@@ -87,41 +109,54 @@ class Slide(BaseModel):
 
 
 class Deck(BaseModel):
+    """Документ презентации: слайды и факты, на которые они ссылаются."""
+
     schema_version: int = 2
     title: str
     mode: DeckMode = "grounded"
     slides: list[Slide]
     facts: dict[str, Fact] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)
-    pii_hidden: int = 0  # сколько ФИО и контактов скрыто перед отправкой в LLM
+    # Сколько ФИО и контактов скрыто перед отправкой в LLM.
+    pii_hidden: int = 0
 
 
 # --- Операции над документом (применяются в core.ops и зеркально на фронтенде) ---
 
 
 class UpdateSlide(BaseModel):
+    """Замена слайда по id."""
+
     type: Literal["update_slide"] = "update_slide"
     slide: Slide
 
 
 class InsertSlide(BaseModel):
+    """Вставка слайда в позицию index."""
+
     type: Literal["insert_slide"] = "insert_slide"
     index: int
     slide: Slide
 
 
 class DeleteSlide(BaseModel):
+    """Удаление слайда."""
+
     type: Literal["delete_slide"] = "delete_slide"
     id: str
 
 
 class MoveSlide(BaseModel):
+    """Перенос слайда в позицию index."""
+
     type: Literal["move_slide"] = "move_slide"
     id: str
     index: int
 
 
 class SetTitle(BaseModel):
+    """Новое название презентации."""
+
     type: Literal["set_title"] = "set_title"
     title: str
 
@@ -131,13 +166,19 @@ class ReplaceSlides(BaseModel):
 
     type: Literal["replace_slides"] = "replace_slides"
     slides: list[Slide]
-    facts: dict[str, Fact] = Field(default_factory=dict)  # факты, на которые ссылаются новые слайды
+    # Факты, на которые ссылаются новые слайды.
+    facts: dict[str, Fact] = Field(default_factory=dict)
 
 
-Op = Annotated[UpdateSlide | InsertSlide | DeleteSlide | MoveSlide | SetTitle | ReplaceSlides, Field(discriminator="type")]
+Op = Annotated[
+    UpdateSlide | InsertSlide | DeleteSlide | MoveSlide | SetTitle | ReplaceSlides,
+    Field(discriminator="type"),
+]
 
 
 class OpEnvelope(BaseModel):
+    """Обёртка для разбора операции по полю type."""
+
     op: Op
 
 
@@ -145,8 +186,12 @@ class OpEnvelope(BaseModel):
 
 
 class SourceFile(BaseModel):
-    key: str  # ключ объекта в S3
-    name: str  # исходное имя файла
+    """Исходный файл проекта в хранилище."""
+
+    # Ключ объекта в S3.
+    key: str
+    # Исходное имя файла.
+    name: str
 
 
 # Короче этого (и без файлов) текст задания считается темой, а не докладом.
@@ -154,6 +199,8 @@ TOPIC_MAX_CHARS = 600
 
 
 class GenerateJob(BaseModel):
+    """Задание на генерацию презентации."""
+
     kind: Literal["generate"] = "generate"
     contract_version: int = CONTRACT_VERSION
     run_id: str
@@ -161,11 +208,16 @@ class GenerateJob(BaseModel):
     prompt: str
     sources: list[SourceFile] = Field(default_factory=list)
     slides: int = 10
-    speaker: str = ""  # идёт на титул напрямую и никогда не уходит в LLM
-    topic: bool = False  # режим «по теме», даже если текст задания длиннее TOPIC_MAX_CHARS (повтор с уточнением)
+    # Идёт на титул напрямую и никогда не уходит в LLM.
+    speaker: str = ""
+    # Режим «по теме», даже если текст задания длиннее TOPIC_MAX_CHARS
+    # (повтор с уточнением).
+    topic: bool = False
 
 
 class EditJob(BaseModel):
+    """Задание на правку презентации словами."""
+
     kind: Literal["edit"] = "edit"
     contract_version: int = CONTRACT_VERSION
     run_id: str
@@ -173,10 +225,15 @@ class EditJob(BaseModel):
     instruction: str
     deck: Deck
     revision: int
-    focus_slide: int | None = None  # номер слайда (с 1), открытого у пользователя в редакторе
+    focus_slide: int | None = (
+        # Номер слайда (с 1), открытого у пользователя в редакторе.
+        None
+    )
 
 
 class ExportJob(BaseModel):
+    """Задание на сборку PPTX."""
+
     kind: Literal["export"] = "export"
     contract_version: int = CONTRACT_VERSION
     run_id: str
@@ -184,12 +241,15 @@ class ExportJob(BaseModel):
     deck: Deck
     revision: int
     speaker: str = ""
+    format: ExportFormat = "pptx"
 
 
 Job = Annotated[GenerateJob | EditJob | ExportJob, Field(discriminator="kind")]
 
 
 class JobEnvelope(BaseModel):
+    """Обёртка для разбора задания по полю kind."""
+
     job: Job
 
 
@@ -202,10 +262,16 @@ class JobResult(BaseModel):
     project_id: str
     ok: bool
     error: str | None = None
-    deck: Deck | None = None  # generate: новый документ; edit: документ после правки
-    reply: str = ""  # ответ ассистента в чат
-    revision: int | None = None  # edit/export: ревизия, к которой относится результат
-    export_key: str | None = None  # export: ключ PPTX в S3
+    # Generate: новый документ; edit: документ после правки.
+    deck: Deck | None = None
+    # Ответ ассистента в чат.
+    reply: str = ""
+    # Edit/export: ревизия, к которой относится результат.
+    revision: int | None = None
+    # Export: ключ файла в S3.
+    export_key: str | None = None
+    # Export: формат файла по export_key.
+    export_format: ExportFormat | None = None
 
 
 class RunEvent(BaseModel):

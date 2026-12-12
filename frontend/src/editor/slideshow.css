@@ -1,0 +1,117 @@
+.slideshow {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: #101520;
+  color: white;
+}
+
+.show-screen {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  background: #101520;
+}
+
+.show-stage {
+  position: relative;
+  width: min(100vw, 100dvh * 16 / 9);
+  overflow: hidden;
+  color: var(--ink);
+}
+
+.show-stage .slide {
+  isolation: isolate;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.show-previous,
+.show-advance {
+  position: absolute;
+  inset: 0;
+}
+
+.show-advance {
+  z-index: 1;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .show-fade {
+    animation: show-fade 420ms ease-out;
+  }
+
+  .show-cover {
+    animation: show-cover 550ms ease-out;
+  }
+
+  .show-wipe {
+    animation: show-wipe 650ms ease-in-out;
+  }
+}
+
+@keyframes show-fade {
+  from { opacity: 0; }
+}
+
+@keyframes show-cover {
+  from { transform: translateX(100%); }
+}
+
+@keyframes show-wipe {
+  from { clip-path: inset(0 0 100%); }
+  to { clip-path: inset(0); }
+}
+
+.show-controls {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 10px;
+  background: rgb(16 21 32 / 70%);
+  color: white;
+  font-size: 14px;
+  opacity: 0.35;
+  transition: opacity 0.2s;
+}
+
+.show-controls:hover,
+.show-controls:focus-within {
+  opacity: 1;
+}
+
+.show-controls button {
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.show-controls button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.show-controls .show-exit {
+  font-size: 14px;
+}

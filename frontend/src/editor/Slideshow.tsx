@@ -1,0 +1,131 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Slide } from '../api/types'
+import { SlideView } from '../components/SlideView'
+import './slideshow.css'
+
+type Props = { slides: Slide[]; index: number; onSelect: (index: number) => void }
+
+function usePresentationScreen() {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const screen = useRef<HTMLDivElement>(null)
+  const [playing, setPlaying] = useState(false)
+  const close = useCallback(() => { dialog.current?.close() }, [])
+  const stop = useCallback(() => { setPlaying(false) }, [])
+  const start = useCallback(() => {
+    dialog.current?.showModal()
+    setPlaying(true)
+    // Если браузер отклоняет запрос, показ продолжается во вкладке.
+    void screen.current?.requestFullscreen?.().catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    const surface = screen.current
+    const fullscreenChanged = () => {
+      if (!document.fullscreenElement) { close() }
+    }
+    if (playing) { document.addEventListener('fullscreenchange', fullscreenChanged) }
+    return () => {
+      document.removeEventListener('fullscreenchange', fullscreenChanged)
+      if (playing && surface && document.fullscreenElement === surface) { void document.exitFullscreen() }
+    }
+  }, [playing, close])
+
+  return { dialog, screen, playing, start, stop, close }
+}
+
+function useNavigation({ slides, index, onSelect }: Props, close: () => void) {
+  const [previous, setPrevious] = useState<number | null>(null)
+  const last = slides.length - 1
+  const goTo = useCallback((next: number) => {
+    if (next < 0 || next > last || next === index) { return }
+    setPrevious(index)
+    onSelect(next)
+  }, [index, last, onSelect])
+  const back = useCallback(() => { goTo(index - 1) }, [index, goTo])
+  const forward = useCallback(() => { goTo(index + 1) }, [index, goTo])
+  const advance = index === last ? close : forward
+  const handleKey = useCallback((event: KeyboardEvent) => {
+    switch (event.key) {
+      case 'ArrowRight':
+      case 'ArrowDown':
+      case 'PageDown':
+      case ' ':
+        advance()
+        break
+      case 'ArrowLeft':
+      case 'ArrowUp':
+      case 'PageUp':
+        back()
+        break
+      case 'Home':
+        goTo(0)
+        break
+      case 'End':
+        goTo(last)
+        break
+      case 'Escape':
+        close()
+        break
+      default:
+        return
+    }
+    event.preventDefault()
+  }, [advance, back, close, goTo, last])
+  useEffect(() => {
+    document.addEventListener('keydown', handleKey)
+    return () => { document.removeEventListener('keydown', handleKey) }
+  }, [handleKey])
+  return { previous, advance, back }
+}
+
+function Player({ close, ...props }: Props & { close: () => void }) {
+  const { slides, index } = props
+  const { previous, advance, back } = useNavigation(props, close)
+  const slide = slides[index]
+  const outgoing = previous === null ? null : slides[previous]
+  if (!slide) { return null }
+  return (
+    <div className="show-stage">
+      {outgoing && (
+        <div className="show-previous" aria-hidden="true">
+          <SlideView slide={outgoing} n={(previous ?? 0) + 1} />
+        </div>
+      )}
+      <div key={slide.id} className={`show-${slide.transition ?? 'none'}`}>
+        <SlideView slide={slide} n={index + 1} />
+      </div>
+      <button type="button" className="show-advance" aria-label={index === slides.length - 1 ? 'Завершить показ' : 'Далее'} onClick={advance} />
+      {/* Видимые кнопки: на планшете нет клавиши Esc и полноэкранного режима */}
+      <div className="show-controls">
+        <button type="button" onClick={back} disabled={index === 0} aria-label="Предыдущий слайд">
+          ‹
+        </button>
+        <span aria-live="polite">
+          {index + 1} / {slides.length}
+        </span>
+        <button type="button" onClick={advance} aria-label={index === slides.length - 1 ? 'Завершить показ' : 'Следующий слайд'}>
+          ›
+        </button>
+        <button type="button" onClick={close} className="show-exit">
+          Выйти
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export function Slideshow(props: Props) {
+  const { dialog, screen, playing, start, stop, close } = usePresentationScreen()
+  return (
+    <>
+      <button type="button" className="btn ghost small" onClick={start} title="Показ с текущего слайда">
+        <span aria-hidden="true">▶</span> Показ
+      </button>
+      <dialog className="slideshow" ref={dialog} onClose={stop} aria-label="Показ слайдов">
+        <div ref={screen} className="show-screen">
+          {playing && <Player {...props} close={close} />}
+        </div>
+      </dialog>
+    </>
+  )
+}

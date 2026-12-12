@@ -19,9 +19,45 @@ pg-generator = { workspace = true }
 
 [dependency-groups]
 dev = [
+    "botocore-stubs>=1.43.126",
+    "mypy>=2.4.1",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.7",
+    "types-aioboto3[s3]>=15.5.0",
 ]
 
 [tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "--strict-config", "-ra"]
+xfail_strict = true
 asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ["error"]
+
+# Strict lint profile: every ruff rule, with only formatter conflicts switched off.
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "D203", "D213",  # contradict D211 / D212 (the google convention picks D212)
+    "COM812", "ISC001",  # clash with the formatter
+    "CPY001",  # copyright header: preview only
+]
+# Russian is the product language: Cyrillic letters are not confusables here.
+# Dashes and no-break spaces stay flagged: write them as escapes.
+allowed-confusables = [
+    "а", "б", "в", "г", "е", "к", "м", "н", "о", "п", "р", "с", "т", "у", "х", "ь", "ы", "з", "ч",
+    "А", "В", "Г", "Е", "З", "К", "М", "Н", "О", "П", "Р", "С", "Т", "У", "Х", "Ь", "Ч",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"**/{tests,test}/**" = ["S101", "D", "ANN", "PLR2004", "SLF001", "INP001"]
+"**/{test_*,*_test,conftest}.py" = ["S101", "D", "ANN", "PLR2004", "SLF001", "INP001"]
+
+[tool.mypy]
+strict = true
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+files = ["libs", "services", "tests"]

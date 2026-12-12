@@ -1,4 +1,4 @@
-import type { ChatMessage, Project, ProjectBrief, User } from './types'
+import type { AccessMode, ChatMessage, ExportFormat, Project, ProjectBrief, Role, Sharing, User, YandexStatus } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -15,7 +15,9 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new ApiError(0, 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.')
   }
-  if (resp.status === 204) return undefined as T
+  if (resp.status === 204) {
+    return undefined as T
+  }
   let body: unknown = null
   try {
     body = await resp.json()
@@ -25,13 +27,22 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   if (!resp.ok) {
     const detail = (body as { detail?: unknown } | null)?.detail
     const text =
-      typeof detail === 'string'
+      // Стандартные английские ответы FastAPI пользователю не показываем
+      typeof detail === 'string' && !/^[\u0020-\u007E]*$/u.test(detail)
         ? detail
-        : Array.isArray(detail)
-          ? 'Проверьте заполнение полей'
-          : resp.status >= 500
-            ? 'Сервис временно недоступен. Попробуйте через минуту.'
-            : `Ошибка ${resp.status}`
+        : resp.status === 404
+          ? 'Не найдено: возможно, её удалили или ссылка устарела'
+        : typeof detail === 'string'
+          ? 'Что-то пошло не так. Обновите страницу и попробуйте ещё раз.'
+        : resp.status === 413
+          ? 'Файлы слишком большие. Прикрепите файлы поменьше или вставьте текст доклада в поле.'
+          : Array.isArray(detail)
+            ? 'Проверьте заполнение полей: слишком длинный текст или неверное значение'
+            : resp.status >= 500
+              ? 'Сервис временно недоступен. Попробуйте через минуту.'
+              : resp.status === 401 || resp.status === 403
+                ? 'Нет доступа. Войдите в аккаунт или попросите автора открыть доступ.'
+                : 'Что-то пошло не так. Обновите страницу и попробуйте ещё раз.'
     throw new ApiError(resp.status, text)
   }
   return body as T
@@ -52,16 +63,27 @@ export const api = {
 
   projects: () => call<ProjectBrief[]>('/projects'),
   project: (id: string) => call<Project>(`/projects/${id}`),
-  deleteProject: (id: string) => call<void>(`/projects/${id}`, { method: 'DELETE' }),
+  deleteProject: (id: string) => call<undefined>(`/projects/${id}`, { method: 'DELETE' }),
   createProject: (form: { prompt: string; slides: number; speaker: string; files: File[] }) => {
     const data = new FormData()
     data.set('prompt', form.prompt)
     data.set('slides', String(form.slides))
     data.set('speaker', form.speaker)
-    form.files.forEach((f) => data.append('files', f))
+    form.files.forEach((f) =>{  data.append('files', f); })
     return call<ProjectBrief>('/projects', { method: 'POST', body: data })
   },
+  setAccess: (id: string, access: AccessMode) =>
+    call<Sharing>(`/projects/${id}/access`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ access }) }),
+  resetLink: (id: string) => call<Sharing>(`/projects/${id}/access/reset`, { method: 'POST' }),
+  openShared: (token: string) => call<{ id: string; role: Role }>(`/shared/${encodeURIComponent(token)}`, { method: 'POST' }),
+  shareUrl: (token: string) => `${location.origin}/s/${token}`,
   sendMessage: (id: string, text: string, slide?: number) => call<ChatMessage>(`/projects/${id}/messages`, json({ text, slide })),
-  requestExport: (id: string) => call<{ ready: boolean; export_id?: string; run_id?: string }>(`/projects/${id}/exports`, { method: 'POST' }),
+  requestExport: (id: string, format: ExportFormat, destination: 'download' | 'yandex_disk' = 'download') =>
+    call<{ ready: boolean; export_id?: string; run_id?: string }>(`/projects/${id}/exports`, json({ format, destination })),
   exportUrl: (exportId: string) => `/api/exports/${exportId}/file`,
+
+  yandexStatus: () => call<YandexStatus>('/integrations/yandex'),
+  // Вход через Яндекс ID: полная навигация, после согласия Яндекс вернёт на next с ?yandex=connected|denied|error
+  yandexLoginUrl: (next: string) => `/api/integrations/yandex/login?next=${encodeURIComponent(next)}`,
+  yandexDisconnect: () => call<void>('/integrations/yandex', { method: 'DELETE' }),
 }

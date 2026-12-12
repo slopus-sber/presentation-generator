@@ -19,4 +19,8 @@
 - [architecture.md](architecture.md) — общая архитектура, принятые решения и открытые вопросы.
 - [slide-kinds.md](slide-kinds.md) — виды слайдов (текстовые и визуальные: диаграммы, схемы, шкалы), их лимиты, правила проверки и рендера в PPTX.
 - [system.md](system.md) — как устроен сервис: страницы и сценарий, api / generator / core, данные, WebSocket, генерация и правки, ограничения.
+- [sharing.md](sharing.md) — совместный доступ по ссылке: режимы, роли, API, события WebSocket, ограничения.
+- [export.md](export.md) — экспорт в PPTX и PDF: контракт, конвертация через LibreOffice, шрифт Geologica в образе, кандидаты в новые форматы.
+- [yandex-disk.md](yandex-disk.md) — экспорт на Яндекс Диск: вход через Яндекс ID (OAuth + PKCE), папка приложения, хранение токенов, настройка oauth.yandex.ru.
 - [work-plan.md](work-plan.md) — план работ по полному сценарию «лендинг → генерация → редактор → PPTX».
+- [ci.md](ci.md) — CI: зеркало GitVerse → GitHub, сборка Docker-образов в GitHub Actions и публикация в ghcr.io, нужные секреты.

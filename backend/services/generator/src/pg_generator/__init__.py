@@ -1,4 +1,7 @@
-"""Сервис generator: забирает задания из очереди Redis, публикует прогресс и отдаёт итог в очередь результатов.
+"""Сервис generator.
+
+Забирает задания из очереди Redis, публикует прогресс и отдаёт итог в очередь
+результатов.
 
 В PostgreSQL generator не пишет: итог задания сохраняет api.
 """
@@ -9,68 +12,125 @@ import os
 from pathlib import Path
 
 import redis.asyncio as redis
-from pg_core.models import CONTRACT_VERSION, JobEnvelope, JobResult, RunEvent
+from pg_core.models import (
+    CONTRACT_VERSION,
+    JobEnvelope,
+    JobResult,
+    RunEvent,
+    RunStatus,
+)
 from pg_core.queue import JOBS_KEY, RESULTS_KEY, RUN_TTL, project_channel, run_key
 from pg_core.storage import Storage
 from pydantic import ValidationError
 
-from . import pipeline
+from . import context, pipeline, render_pptx
 from .llm import LLMError, make_provider
 
 log = logging.getLogger("generator")
 
-# Предел на одно задание: генерация по кейсу укладывается в 25 минут вместе с очередью.
-JOB_DEADLINE = 24 * 60
+# Общий срок задания (по кейсу генерация — не дольше 25 минут). После него
+# пользователь получает понятную ошибку, а не вечное «Готовим презентацию».
+JOB_TIMEOUT_SECONDS = 20 * 60
+RESULT_PUSH_ATTEMPTS = 5
+TIMEOUT_MESSAGE = (
+    "Нейросеть не успела ответить за отведённое время. "
+    "Попробуйте ещё раз или уменьшите число слайдов."
+)
+
+
+async def _push_result(r: redis.Redis, result: JobResult) -> None:
+    """Кладёт итог в очередь; при сбое Redis повторяет, чтобы итог не потерялся."""
+    payload = result.model_dump_json()
+    for attempt in range(RESULT_PUSH_ATTEMPTS):
+        try:
+            await r.rpush(RESULTS_KEY, payload)
+        except redis.RedisError:
+            log.warning(
+                "Не удалось отдать итог %s (попытка %s)", result.run_id, attempt
+            )
+            await asyncio.sleep(2**attempt)
+        else:
+            return
+    log.error("Итог задания %s потерян: Redis недоступен", result.run_id)
 
 
 def _env(name: str, default: str | None = None) -> str:
+    """Переменная окружения; без значения и без default — остановка сервиса."""
     value = os.environ.get(name, default)
     if value is None:
-        raise SystemExit(f"Не задана переменная окружения {name} (см. .env.example)")
+        msg = f"Не задана переменная окружения {name} (см. .env.example)"
+        raise SystemExit(msg)
     return value
 
 
-async def _process(r: redis.Redis, raw: bytes, deps: pipeline.Deps) -> None:
+async def _process(r: redis.Redis, raw: bytes | str, deps: pipeline.Deps) -> None:
+    """Выполняет задание и кладёт итог в очередь результатов."""
     try:
         job = JobEnvelope.model_validate_json(raw).job
     except ValidationError:
         log.exception("Не удалось разобрать задание")
         return
     if job.contract_version != CONTRACT_VERSION:
-        log.error("Задание %s с версией контракта %s, ожидалась %s", job.run_id, job.contract_version, CONTRACT_VERSION)
+        log.error(
+            "Задание %s с версией контракта %s, ожидалась %s",
+            job.run_id,
+            job.contract_version,
+            CONTRACT_VERSION,
+        )
         return
 
-    async def progress(stage: int, message: str, status: str = "running", stages: list[str] | None = None) -> None:
-        event = RunEvent(run_id=job.run_id, kind=job.kind, stage=stage, message=message, status=status)
+    async def progress(
+        stage: int,
+        message: str,
+        status: RunStatus = "running",
+        stages: list[str] | None = None,
+    ) -> None:
+        event = RunEvent(
+            run_id=job.run_id,
+            kind=job.kind,
+            stage=stage,
+            message=message,
+            status=status,
+        )
         if stages:
             event.stages = stages
         payload = event.model_dump_json()
         await r.set(run_key(job.run_id), payload, ex=RUN_TTL)
         await r.publish(project_channel(job.project_id), payload)
 
-    result = JobResult(kind=job.kind, run_id=job.run_id, project_id=job.project_id, ok=True)
+    result = JobResult(
+        kind=job.kind, run_id=job.run_id, project_id=job.project_id, ok=True
+    )
+    timeout = float(os.environ.get("GENERATOR_JOB_TIMEOUT", JOB_TIMEOUT_SECONDS))
     try:
-        async with asyncio.timeout(JOB_DEADLINE):
+        async with asyncio.timeout(timeout):
             if job.kind == "generate":
                 result.deck = await pipeline.generate(job, deps, progress)
             elif job.kind == "edit":
                 result.deck, result.reply = await pipeline.edit(job, deps, progress)
                 result.revision = job.revision
             else:
+                result.export_format, result.revision = job.format, job.revision
                 result.export_key = await pipeline.export(job, deps, progress)
-                result.revision = job.revision
     except TimeoutError:
-        log.error("Задание %s %s не уложилось в %s с", job.kind, job.run_id, JOB_DEADLINE)
-        result.ok, result.error = False, "Нейросеть отвечает слишком долго. Попробуйте ещё раз чуть позже."
+        log.warning("Задание %s %s не уложилось в %s с", job.kind, job.run_id, timeout)
+        result.ok, result.error = False, TIMEOUT_MESSAGE
     except (ValueError, LLMError) as e:
         result.ok, result.error = False, str(e)
+    # Граница задания: любой сбой становится ответом пользователю, сервис живёт.
+    # pylint: disable-next=broad-exception-caught
     except Exception:
         log.exception("Сбой задания %s %s", job.kind, job.run_id)
-        result.ok, result.error = False, "Не получилось выполнить запрос. Попробуйте ещё раз."
-    await r.rpush(RESULTS_KEY, result.model_dump_json())
+        result.ok, result.error = (
+            False,
+            "Не получилось выполнить запрос. Попробуйте ещё раз.",
+        )
+    await _push_result(r, result)
 
 
 async def _serve() -> None:
+    """Цикл чтения очереди заданий с ограничением параллельности."""
+    context.require_key()
     r = redis.from_url(_env("REDIS_URL", "redis://localhost:6379/0"), socket_timeout=30)
     llm = make_provider(
         _env("LLM_PROVIDER", "openai_compat"),
@@ -78,28 +138,43 @@ async def _serve() -> None:
         api_key=_env("LLM_API_KEY"),
         model=_env("LLM_MODEL"),
     )
-    template = Path(_env("TEMPLATE_PATH", str(Path(__file__).parents[5] / "МинОбр_кейс" / "Шаблон презентации (стандарт).pptx")))
-    if not template.exists():
-        raise SystemExit(f"Не найден шаблон PPTX: {template}")
+    template = Path(_env("TEMPLATE_PATH", str(render_pptx.TEMPLATE)))
+    if not await asyncio.to_thread(template.exists):
+        msg = f"Не найден шаблон PPTX: {template}"
+        raise SystemExit(msg)
     storage = Storage.from_env()
     await storage.ensure_bucket()
     deps = pipeline.Deps(llm=llm, storage=storage, template=template)
     concurrency = int(_env("GENERATOR_CONCURRENCY", "4"))
-    log.info("generator готов: шаблон %s, хранилище %s/%s", template, storage.endpoint, storage.bucket)
+    log.info(
+        "generator готов: шаблон %s, хранилище %s/%s",
+        template,
+        storage.endpoint,
+        storage.bucket,
+    )
 
     sem = asyncio.Semaphore(concurrency)
-    tasks: set[asyncio.Task] = set()
+    tasks: set[asyncio.Task[None]] = set()
+
+    def done(task: asyncio.Task[None]) -> None:
+        tasks.discard(task)
+        sem.release()
+
     while True:
         await sem.acquire()
-        popped = await r.blpop([JOBS_KEY], timeout=5)  # короткое ожидание: соединение не висит бесконечно
+        # Короткое ожидание: соединение не висит бесконечно.
+        popped = await r.blpop([JOBS_KEY], timeout=5)
         if popped is None:
             sem.release()
             continue
         task = asyncio.create_task(_process(r, popped[1], deps))
         tasks.add(task)
-        task.add_done_callback(lambda t: (tasks.discard(t), sem.release()))
+        task.add_done_callback(done)
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    """Точка входа: uv run generator."""
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
     asyncio.run(_serve())

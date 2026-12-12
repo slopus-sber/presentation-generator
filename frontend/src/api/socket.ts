@@ -1,6 +1,6 @@
 import type { Op, ServerEvent } from './types'
 
-export type SocketStatus = 'connecting' | 'open' | 'closed' | 'denied' // denied — проект удалён или недоступен
+export type SocketStatus = 'connecting' | 'open' | 'closed' | 'denied'
 
 // WebSocket канала проекта с переподключением. После переподключения вызывается onReconnect,
 // чтобы редактор перечитал документ и дослал неподтверждённые правки.
@@ -24,7 +24,7 @@ export class ProjectSocket {
   }
 
   private connect() {
-    if (this.stopped) return
+    if (this.stopped) {return}
     this.onStatus('connecting')
     const proto = location.protocol === 'https:' ? 'wss' : 'ws'
     const ws = new WebSocket(`${proto}://${location.host}/api/ws/projects/${this.projectId}`)
@@ -32,7 +32,7 @@ export class ProjectSocket {
     ws.onopen = () => {
       this.retry = 0
       this.onStatus('open')
-      if (this.opened) this.onReconnect()
+      if (this.opened) {this.onReconnect()}
       this.opened = true
       this.ping = window.setInterval(() => this.raw({ t: 'ping' }), 25_000)
     }
@@ -45,21 +45,21 @@ export class ProjectSocket {
     }
     ws.onclose = (e) => {
       window.clearInterval(this.ping)
-      if (e.code === 4404) {
-        // сервер не пустил: проект удалён, чужой или сессия сменилась — переподключаться бессмысленно
+      // 4403/4404 — доступа нет (владелец закрыл ссылку): переподключаться бессмысленно
+      if (e.code === 4403 || e.code === 4404) {
         this.stopped = true
         this.onStatus('denied')
         return
       }
       this.onStatus('closed')
-      if (this.stopped) return
+      if (this.stopped) {return}
       const delay = Math.min(10_000, 500 * 2 ** this.retry++)
-      window.setTimeout(() => this.connect(), delay)
+      window.setTimeout(() =>{  this.connect(); }, delay)
     }
   }
 
   private raw(data: unknown): boolean {
-    if (this.ws?.readyState !== WebSocket.OPEN) return false
+    if (this.ws?.readyState !== WebSocket.OPEN) {return false}
     this.ws.send(JSON.stringify(data))
     return true
   }

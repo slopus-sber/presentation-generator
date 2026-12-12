@@ -1,131 +1,307 @@
-"""WebSocket канала проекта: правки документа и события (прогресс, сообщения чата, экспорт).
+"""WebSocket канала проекта: правки документа и события.
 
-Клиент → сервер:  {"t": "ops", "cid": "...", "base": 7, "ops": [...]}, {"t": "ping"}
-Сервер → клиент:  {"t": "ack", "cid", "revision"}, {"t": "reject", "cid", "error", "revision", "deck"},
-                  {"t": "ops", "revision", "ops", "author", "cid"}, {"t": "run" | "message" | "deck" | "export", ...}
+События: прогресс, сообщения чата, экспорт.
 
-Сервер — арбитр ревизий: операции адресуются по id слайдов, поэтому применяются к текущей ревизии,
-даже если клиент прислал их на основе более ранней.
+Клиент → сервер:
+    {"t": "ops", "cid": "...", "base": 7, "ops": [...]}, {"t": "ping"}
+Сервер → клиент:
+    {"t": "hello", "conn", "principal", "role"},
+    {"t": "presence", "users": [...]},
+    {"t": "ack", "cid", "revision"},
+    {"t": "reject", "cid", "error", "revision", "deck"},
+    {"t": "ops", "revision", "ops", "author", "cid", "by"},
+    {"t": "access", "role", "access"},
+    {"t": "run" | "message" | "deck" | "export", ...}
+
+Подключиться может владелец или участник проекта (см. access.py). Зритель
+получает события, но его правки отклоняются. По событию {"t": "access"}
+соединение перепроверяет роль: нет доступа — закрывается с кодом 4403.
+
+Сервер — арбитр ревизий: операции адресуются по id слайдов, поэтому
+применяются к текущей ревизии, даже если клиент прислал их на основе
+более ранней.
 """
 
 import asyncio
+import contextlib
 import json
 import logging
+import time
 import uuid
+from typing import Any
 
+import redis.asyncio as redis
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from pg_core.models import Deck, OpEnvelope
+from pg_core.models import Deck, Op, OpEnvelope
 from pg_core.ops import OpError
-from pg_core.queue import project_channel
+from pg_core.queue import APPLIED_TTL, applied_key, project_channel
 from pydantic import ValidationError
+from sqlalchemy.exc import NoResultFound
 
-from . import auth, bus, service
+from . import access, auth, bus, service
 from .db import DeckRow, Project, Session
 
 log = logging.getLogger("api.ws")
 router = APIRouter()
 MAX_OPS_PER_MESSAGE = 50
+MAX_MESSAGE_CHARS = 2_000_000
 
 
-async def _authorize(ws: WebSocket, project_id: str) -> uuid.UUID | None:
+class Conn:
+    """Соединение редактора: кто подключён и с какими правами.
+
+    Роль меняется на лету при смене режима доступа.
+    """
+
+    def __init__(
+        self,
+        project_id: uuid.UUID,
+        principal_id: uuid.UUID,
+        role: access.Role,
+        name: str,
+    ) -> None:
+        """Новое соединение с id для списка присутствующих."""
+        self.id = uuid.uuid4().hex[:12]
+        self.project_id = project_id
+        self.principal_id = principal_id
+        self.role: access.Role = role
+        self.presence = {
+            "conn": self.id,
+            "principal": str(principal_id),
+            "name": name,
+            "role": role,
+            "since": 0.0,
+        }
+
+
+async def _role(
+    project_uuid: uuid.UUID, principal_id: uuid.UUID
+) -> tuple[access.Role | None, str]:
+    async with Session() as db:
+        project = await db.get(Project, project_uuid)
+        if project is None:
+            return None, "private"
+        return await access.resolve(db, project, principal_id), project.access
+
+
+async def _authorize(ws: WebSocket, project_id: str) -> Conn | None:
     pid = auth.principal_from_cookie(ws.cookies.get(auth.COOKIE))
     try:
         project_uuid = uuid.UUID(project_id)
     except ValueError:
         return None
-    async with Session() as db:
-        project = await db.get(Project, project_uuid)
-    if pid is None or project is None or project.owner_id != pid:
+    if pid is None:
         return None
-    return project_uuid
+    role, _ = await _role(project_uuid, pid)
+    if role is None:
+        return None
+    async with Session() as db:
+        name = await access.display_name(db, pid)
+    return Conn(project_uuid, pid, role, name)
 
 
-CID_TTL = 3600  # сколько помнить применённые правки: повтор после переподключения не применяется дважды
+async def _recheck(ws: WebSocket, conn: Conn, *, notify: bool = True) -> bool:
+    """Обновляет роль соединения по БД. False — доступа больше нет.
+
+    notify=False: клиенту сообщаем, только если роль изменилась.
+    """
+    role, mode = await _role(conn.project_id, conn.principal_id)
+    if role is None:
+        await ws.send_json({"t": "access", "role": None, "access": mode})
+        await _close(ws, 4403)
+        return False
+    changed = role != conn.role
+    if changed:
+        conn.role = role
+        conn.presence["role"] = role
+        await access.presence_touch(str(conn.project_id), conn.presence)
+        await access.presence_broadcast(str(conn.project_id))
+    if notify or changed:
+        await ws.send_json({"t": "access", "role": role, "access": mode})
+    return True
 
 
-def _cid_key(project_id: uuid.UUID, cid: str) -> str:
-    return f"pg:cid:{project_id}:{cid}"
-
-
-async def _forward(ws: WebSocket, project_id: str) -> None:
+async def _forward(ws: WebSocket, conn: Conn) -> None:
     pubsub = bus.r.pubsub()
-    await pubsub.subscribe(project_channel(project_id))
+    await pubsub.subscribe(project_channel(str(conn.project_id)))
     try:
         while True:
             msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=20)
-            if msg is not None:
-                await ws.send_text(msg["data"].decode() if isinstance(msg["data"], bytes) else msg["data"])
+            if msg is None:
+                continue
+            text = (
+                msg["data"].decode() if isinstance(msg["data"], bytes) else msg["data"]
+            )
+            if (
+                text.startswith('{"t": "access"')
+                and json.loads(text).get("t") == "access"
+            ):
+                if not await _recheck(ws, conn):
+                    return
+                continue
+            await ws.send_text(text)
+    except (WebSocketDisconnect, RuntimeError):
+        # Клиент ушёл или сокет закрыт после отзыва доступа.
+        pass
+    except redis.RedisError:
+        # Без канала событий редактор молча отстанет: закрываем соединение,
+        # клиент переподключится и перечитает проект.
+        log.warning("Канал проекта %s недоступен", conn.project_id)
+        await _close(ws, 1011)
     finally:
         await pubsub.unsubscribe()
         await pubsub.aclose()
 
 
-async def _apply(ws: WebSocket, project_id: uuid.UUID, data: dict) -> None:
-    cid = str(data.get("cid", ""))[:64]
-    raw_ops = data.get("ops")
+async def _close(ws: WebSocket, code: int) -> None:
+    # RuntimeError — сокет уже закрыт.
+    with contextlib.suppress(RuntimeError):
+        await ws.close(code=code)
+
+
+async def _reject(ws: WebSocket, cid: str, error: str) -> None:
+    await ws.send_json({"t": "reject", "cid": cid, "error": error})
+
+
+async def _parse_ops(
+    ws: WebSocket, conn: Conn, data: dict[str, Any], cid: str
+) -> list[Op] | None:
+    """Операции из сообщения клиента; None — отказ уже отправлен."""
+    # Роль перепроверяем по БД: событие о смене доступа могло не дойти.
+    if not await _recheck(ws, conn, notify=False):
+        return None
+    if conn.role == "viewer":
+        await _reject(ws, cid, "У вас доступ только на просмотр")
+        return None
+    raw_ops = data.get("ops", [])
     if not isinstance(raw_ops, list) or len(raw_ops) > MAX_OPS_PER_MESSAGE:
-        await ws.send_json({"t": "reject", "cid": cid, "error": "Неверный формат правки"})
-        return
+        await _reject(ws, cid, "Слишком много изменений за раз")
+        return None
     try:
-        ops = [OpEnvelope(op=o).op for o in raw_ops]
+        return [OpEnvelope(op=o).op for o in raw_ops]
     except ValidationError:
-        await ws.send_json({"t": "reject", "cid": cid, "error": "Неверный формат правки"})
+        await _reject(ws, cid, "Неверный формат правки")
+        return None
+
+
+async def _apply(ws: WebSocket, conn: Conn, data: dict[str, Any]) -> None:
+    """Применяет операции клиента и рассылает их остальным."""
+    project_id = conn.project_id
+    cid = str(data.get("cid", ""))[:64]
+    ops = await _parse_ops(ws, conn, data, cid)
+    if ops is None:
         return
-    if cid:
-        done = await bus.r.get(_cid_key(project_id, cid))
-        if done is not None:  # правка уже применена, потерялся только ack — подтверждаем ещё раз
-            await ws.send_json({"t": "ack", "cid": cid, "revision": int(done)})
-            return
+    # Повторная отправка после обрыва связи: правка уже применена.
+    done = await bus.r.get(applied_key(str(project_id), cid)) if cid else None
+    if done is not None:
+        await ws.send_json({"t": "ack", "cid": cid, "revision": int(done)})
+        return
     async with Session() as db:
+        if await db.get(DeckRow, project_id) is None:
+            await _reject(ws, cid, "Презентация ещё не готова")
+            return
         try:
-            if await db.get(DeckRow, project_id) is None:
-                raise OpError("Презентация ещё не готова")
             revision, _ = await service.apply_ops(db, project_id, ops, "user")
             await db.commit()
+        except NoResultFound:
+            # Проект удалили, пока его правили.
+            await ws.send_json({"t": "access", "role": None, "access": "private"})
+            await _close(ws, 4404)
+            return
         except OpError as e:
             await db.rollback()
             row = await db.get(DeckRow, project_id)
             await ws.send_json(
-                {"t": "reject", "cid": cid, "error": str(e), "revision": row.revision if row else 0, "deck": Deck.model_validate(row.document).model_dump(mode="json") if row else None}
+                {
+                    "t": "reject",
+                    "cid": cid,
+                    "error": str(e),
+                    "revision": row.revision if row else 0,
+                    "deck": Deck.model_validate(row.document).model_dump(mode="json")
+                    if row
+                    else None,
+                }
             )
             return
     if cid:
-        await bus.r.set(_cid_key(project_id, cid), revision, ex=CID_TTL)
+        await bus.r.set(applied_key(str(project_id), cid), revision, ex=APPLIED_TTL)
     await ws.send_json({"t": "ack", "cid": cid, "revision": revision})
-    await bus.publish(str(project_id), {"t": "ops", "revision": revision, "ops": [o.model_dump(mode="json") for o in ops], "author": "user", "cid": cid})
+    await bus.publish(
+        str(project_id),
+        {
+            "t": "ops",
+            "revision": revision,
+            "ops": [o.model_dump(mode="json") for o in ops],
+            "author": "user",
+            "cid": cid,
+            "by": conn.presence["name"],
+        },
+    )
+
+
+async def _handle(
+    ws: WebSocket, conn: Conn, project_id: str, data: dict[str, Any]
+) -> None:
+    """Одно сообщение клиента: правка или ping."""
+    if data.get("t") == "ops":
+        try:
+            await _apply(ws, conn, data)
+        except WebSocketDisconnect:
+            raise
+        # Сбой одной правки не должен рвать соединение: клиент получит отказ.
+        except Exception:
+            log.exception("Не удалось применить правку")
+            cid = str(data.get("cid", ""))[:64]
+            await _reject(ws, cid, "Не удалось сохранить правку")
+    elif data.get("t") == "ping":
+        await access.presence_touch(project_id, conn.presence)
+        await ws.send_json({"t": "pong"})
 
 
 @router.websocket("/api/ws/projects/{project_id}")
 async def project_socket(ws: WebSocket, project_id: str) -> None:
-    project_uuid = await _authorize(ws, project_id)
-    if project_uuid is None:
+    """Соединение редактора с проектом: правки, присутствие, события."""
+    conn = await _authorize(ws, project_id)
+    if conn is None:
+        # Закрытие до accept браузер видит как обрыв (1006) и переподключается
+        # без конца; после accept он получает код 4404 и прекращает попытки.
+        await ws.accept()
         await ws.close(code=4404)
         return
     await ws.accept()
-    forward = asyncio.create_task(_forward(ws, str(project_uuid)))  # канал — по нормализованному id
+    forward = asyncio.create_task(_forward(ws, conn))
+    conn.presence["since"] = time.time()
     try:
+        await ws.send_json(
+            {
+                "t": "hello",
+                "conn": conn.id,
+                "principal": str(conn.principal_id),
+                "role": conn.role,
+            }
+        )
+        await access.presence_touch(project_id, conn.presence)
+        # Рассылка может опередить подписку _forward на канал:
+        # текущий список отдаём напрямую.
+        await ws.send_json(
+            {"t": "presence", "users": await access.presence_list(project_id)}
+        )
+        await access.presence_broadcast(project_id)
         while True:
             raw = await ws.receive_text()
-            if len(raw) > 2_000_000:
+            if len(raw) > MAX_MESSAGE_CHARS:
                 await ws.send_json({"t": "reject", "error": "Слишком большая правка"})
                 continue
             try:
                 data = json.loads(raw)
             except json.JSONDecodeError:
                 continue
-            if not isinstance(data, dict):
-                continue
-            if data.get("t") == "ops":
-                try:
-                    await _apply(ws, project_uuid, data)
-                except WebSocketDisconnect:
-                    raise
-                except Exception:
-                    log.exception("Не удалось применить правку")
-                    await ws.send_json({"t": "reject", "cid": str(data.get("cid", ""))[:64], "error": "Не удалось сохранить правку"})
-            elif data.get("t") == "ping":
-                await ws.send_json({"t": "pong"})
-    except WebSocketDisconnect:
+            if isinstance(data, dict):
+                await _handle(ws, conn, project_id, data)
+    except (WebSocketDisconnect, RuntimeError):
+        # RuntimeError — соединение уже закрыл сервер (доступ отозван).
         pass
     finally:
         forward.cancel()
+        await access.presence_leave(project_id, conn.id)
+        await access.presence_broadcast(project_id)

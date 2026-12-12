@@ -16,7 +16,8 @@ export type SlideKind =
   | 'process'
   | 'cards'
   | 'focus'
-export type Slide = { id: string; kind: SlideKind; title: Segment[]; subtitle: Segment[]; items: Item[]; notes: string }
+export type Transition = 'none' | 'fade' | 'cover' | 'wipe'
+export type Slide = { id: string; kind: SlideKind; title: Segment[]; subtitle: Segment[]; items: Item[]; notes: string; transition?: Transition }
 export type Fact = { id: string; raw: string; value: number | null; ref: { source: string; block: number }; context: string }
 export type Deck = {
   schema_version: number
@@ -36,6 +37,10 @@ export type Op =
   | { type: 'set_title'; title: string }
   | { type: 'replace_slides'; slides: Slide[]; facts?: Record<string, Fact> }
 
+// Совместный доступ: режим ссылки задаёт владелец, роль посетителя из него вытекает.
+export type AccessMode = 'private' | 'view' | 'edit'
+export type Role = 'owner' | 'editor' | 'viewer'
+
 export type ProjectBrief = {
   id: string
   title: string
@@ -44,7 +49,14 @@ export type ProjectBrief = {
   created_at: string
   updated_at: string
   cover?: Slide
+  role?: Role
+  access?: AccessMode
 }
+
+export type Sharing = { role: Role; access: AccessMode; share_token?: string | null | undefined }
+
+// Кто сейчас в редакторе (одна запись — одна вкладка)
+export type PresenceUser = { conn: string; principal: string; name: string; role: Role }
 
 export type ChatMessage = {
   id: string
@@ -63,7 +75,7 @@ export type RunInfo = {
   message: string
 }
 
-export type Project = ProjectBrief & {
+export type Project = ProjectBrief & Sharing & {
   deck: Deck | null
   revision: number
   messages: ChatMessage[]
@@ -71,15 +83,24 @@ export type Project = ProjectBrief & {
   active_run: RunInfo | null
 }
 
+export type ExportFormat = 'pptx' | 'pdf'
+// Что сейчас собирается: файл для скачивания или PPTX для Яндекс Диска
+export type ExportTarget = ExportFormat | 'disk'
+export type YandexStatus = { available: boolean; connected: boolean; login: string }
+
 export type User = { id: string; email: string; name: string }
 
 // События WebSocket канала проекта
 export type ServerEvent =
   | { t: 'ack'; cid: string; revision: number }
   | { t: 'reject'; cid?: string; error: string; revision?: number; deck?: Deck | null }
-  | { t: 'ops'; revision: number; ops: Op[]; author: 'user' | 'assistant'; cid?: string }
+  | { t: 'ops'; revision: number; ops: Op[]; author: 'user' | 'assistant'; cid?: string; by?: string }
+  | { t: 'hello'; conn: string; principal: string; role: Role }
+  | { t: 'presence'; users: PresenceUser[] }
+  | { t: 'access'; role: Role | null; access: AccessMode }
   | ({ t: 'run' } & RunInfo)
   | { t: 'message'; message: ChatMessage }
   | { t: 'deck'; revision: number; deck: Deck; project: ProjectBrief }
-  | { t: 'export'; ok: boolean; export_id?: string; error?: string }
+  | { t: 'export'; ok: boolean; export_id?: string; error?: string; format?: ExportFormat | null }
+  | { t: 'disk'; ok: boolean; name?: string; url?: string; folder_url?: string; error?: string; reconnect?: boolean }
   | { t: 'pong' }

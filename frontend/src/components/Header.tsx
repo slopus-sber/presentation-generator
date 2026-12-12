@@ -21,23 +21,27 @@ export function AccountNav() {
       </NavLink>
       {user ? (
         <>
-          <span className="who" title={user.email}>
-            Вы вошли как <b>{user.name || user.email}</b>
-          </span>
+          <span className="who">{user.name || user.email}</span>
           <button
             type="button"
             className="btn ghost small"
-            onClick={async () => {
-              await api.logout()
-              setUser(null)
-              navigate('/')
+            onClick={() => {
+              void (async () => {
+                try {
+                  await api.logout()
+                  setUser(null)
+                  await navigate('/')
+                } catch (e) {
+                  window.alert(e instanceof Error ? e.message : 'Не получилось выйти. Попробуйте ещё раз.')
+                }
+              })()
             }}
           >
             Выйти
           </button>
         </>
       ) : (
-        <Link to={`/login?next=${encodeURIComponent(loc.pathname)}`} className="btn ghost small">
+        <Link to={loc.pathname === '/login' ? '/login' : `/login?next=${encodeURIComponent(loc.pathname)}`} className="btn ghost small">
           Войти
         </Link>
       )}

@@ -6,8 +6,18 @@ type Props = {
   slides: Slide[]
   current: number
   onSelect: (i: number) => void
-  onMove: (id: string, to: number) => void
+  onMove?: ((id: string, to: number) => void) | undefined // нет — перетаскивание выключено (только просмотр)
   flash: string | null // миниатюра, изменённая ассистентом
+}
+
+/**
+ * Куда встанет перетащенный слайд. Метка рисуется над целью: слайд встаёт перед ней,
+ * а после изъятия слайда сверху цель сдвигается на 1. null — слайд остаётся на месте.
+ */
+function dropIndex(slides: Slide[], id: string | null, target: number): number | null {
+  const from = slides.findIndex((x) => x.id === id)
+  const to = from < target ? target - 1 : target
+  return from < 0 || to === from ? null : to
 }
 
 // Миниатюры слайдов: выбор, перетаскивание, стрелки клавиатуры.
@@ -32,16 +42,14 @@ export function Thumbs({ slides, current, onSelect, onMove, flash }: Props) {
           key={s.id}
           className={over === i && drag ? 'drop-target' : ''}
           onDragOver={(e) => {
-            if (!drag) return
+            if (!drag) {return}
             e.preventDefault()
             setOver(i)
           }}
           onDrop={(e) => {
             e.preventDefault()
-            const from = slides.findIndex((x) => x.id === drag)
-            // Метка рисуется над целью: слайд встаёт перед ней. После изъятия слайда сверху цель сдвигается на 1.
-            const to = from < i ? i - 1 : i
-            if (drag && from >= 0 && to !== from) onMove(drag, to)
+            const to = dropIndex(slides, drag, i)
+            if (drag !== null && to !== null) {onMove?.(drag, to)}
             setDrag(null)
             setOver(null)
           }}
@@ -52,13 +60,13 @@ export function Thumbs({ slides, current, onSelect, onMove, flash }: Props) {
             className={`thumb${i === current ? ' on' : ''}${flash === s.id ? ' flash' : ''}`}
             aria-current={i === current}
             aria-label={`Слайд ${i + 1}`}
-            draggable
-            onDragStart={() => setDrag(s.id)}
+            draggable={!!onMove}
+            onDragStart={() =>{  setDrag(s.id); }}
             onDragEnd={() => {
               setDrag(null)
               setOver(null)
             }}
-            onClick={() => onSelect(i)}
+            onClick={() =>{  onSelect(i); }}
           >
             <SlideView slide={s} n={i + 1} />
           </button>
