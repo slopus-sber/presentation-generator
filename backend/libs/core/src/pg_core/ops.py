@@ -30,6 +30,7 @@ class OpError(ValueError):
 
 
 def _index(deck: Deck, slide_id: str) -> int:
+    """Позиция слайда в документе; OpError, если слайда нет."""
     for i, s in enumerate(deck.slides):
         if s.id == slide_id:
             return i
@@ -38,6 +39,7 @@ def _index(deck: Deck, slide_id: str) -> int:
 
 
 def _clean(segs: list[Segment], facts: dict[str, Fact]) -> list[Segment]:
+    """Снимает ссылку на факт с кусков, чей текст с фактом уже не совпадает."""
     return [
         s
         if s.fact is None or (s.fact in facts and facts[s.fact].raw == s.text)
@@ -118,6 +120,7 @@ def replay(deck: Deck, ops: list[dict[str, Any]]) -> tuple[Deck, int]:
 
 
 def _replace(d: Deck, op: ReplaceSlides, *, trusted: bool) -> None:
+    """Заменяет все слайды; факты берёт только из доверенной правки."""
     if not op.slides:
         msg = "Пустой список слайдов"
         raise OpError(msg)
