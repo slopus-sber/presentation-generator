@@ -60,6 +60,7 @@ def sanitize_facts(slide: Slide, facts: dict[str, Fact]) -> Slide:
                     update={
                         "text": _clean(i.text, facts),
                         "value": _clean(i.value, facts),
+                        "cells": [_clean(c, facts) for c in i.cells],
                     }
                 )
                 for i in slide.items

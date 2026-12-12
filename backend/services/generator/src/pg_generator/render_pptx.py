@@ -29,6 +29,7 @@ from pptx.enum.chart import (
     XL_CHART_TYPE,
     XL_LABEL_POSITION,
     XL_LEGEND_POSITION,
+    XL_MARKER_STYLE,
     XL_TICK_LABEL_POSITION,
     XL_TICK_MARK,
 )
@@ -46,6 +47,7 @@ from pptx.util import Cm, Emu, Pt
 
 if TYPE_CHECKING:
     from pptx.shapes.graphfrm import GraphicFrame
+    from pptx.table import _Cell
 
 # Шаблон министерства без слайдов: только мастер, макеты, тема и шрифты
 # Geologica. Собран из «Шаблон презентации (стандарт).pptx»
@@ -58,6 +60,8 @@ TEMPLATE = Path(__file__).parent / "assets" / "template.pptx"
 LAYOUT = {
     "title": 9,
     "closing": 9,
+    # 1_Только заголовок: синяя заливка, белый текст (образец 15).
+    "quote": 17,
     "section": 10,
     "statement": 20,
 }
@@ -614,7 +618,11 @@ CHART_LABEL_SHARE_MAX = 0.6
 
 def _chart(slide: SlideType, s: Slide) -> None:
     """Нативная диаграмма: данные лежат во встроенной таблице."""
-    area = _take_area(slide)
+    _bar_chart(slide, s, _take_area(slide))
+
+
+def _bar_chart(slide: SlideType, s: Slide, area: Box) -> None:
+    """Столбчатая диаграмма пунктов s в рамке area."""
     pairs = [(i, _number(i.value)) for i in s.items]
     items = [(i, v) for i, v in pairs if v is not None]
     labels = [_text(i.text) or _text(i.value) for i, _ in items]
@@ -1218,6 +1226,434 @@ def _columns(slide: SlideType, s: Slide) -> None:
         )
 
 
+# --- Таблица ---
+
+TABLE_HEAD_PT = 22
+TABLE_BODY_PT = 22
+# Строка не ниже этого: тонкие строки читаются хуже.
+TABLE_ROW_MIN = Cm(1.25)
+TABLE_ROW_ROOMY = Cm(1.7)
+# Поля ячейки: по краям и сверху-снизу.
+CELL_PAD_X = Cm(0.3)
+CELL_PAD_Y = Cm(0.15)
+TABLE_LINE_PT = 1
+# Доля ширины первого столбца (названия строк) — по длине текста, в пределах.
+FIRST_COL_MIN = 0.22
+FIRST_COL_MAX = 0.4
+
+
+def _table_widths(rows: list[list[str]], width: int) -> list[int]:
+    """Ширины столбцов: первый — по длине названий строк, остальные поровну."""
+    n = len(rows[0])
+    if n == 1:
+        return [width]
+    longest = [max((len(r[c]) for r in rows), default=0) for c in range(n)]
+    share = longest[0] / max(1, sum(longest))
+    first = int(width * max(FIRST_COL_MIN, min(FIRST_COL_MAX, share)))
+    rest = int((width - first) / (n - 1))
+    return [first] + [rest] * (n - 1)
+
+
+def _cell_line(cell: "_Cell", color: RGBColor) -> None:
+    """Тонкая линия под ячейкой; границы идут в tcPr перед заливкой."""
+    tc_pr = cell._tc.get_or_add_tcPr()  # noqa: SLF001 — у ячейки нет API границ
+    for tag in ("a:lnL", "a:lnR", "a:lnT", "a:lnB"):
+        ln = OxmlElement(tag)
+        ln.set("w", str(int(Pt(TABLE_LINE_PT))))
+        if tag == "a:lnB":
+            fill = OxmlElement("a:solidFill")
+            clr = OxmlElement("a:srgbClr")
+            clr.set("val", str(color))
+            fill.append(clr)
+            ln.append(fill)
+        else:
+            ln.append(OxmlElement("a:noFill"))
+        tc_pr.insert(len(tc_pr) - len(tc_pr.findall(qn("a:solidFill"))), ln)
+
+
+def _table_cell(cell: "_Cell", text: str, style: TextStyle, fill: RGBColor) -> None:
+    """Ячейка таблицы: текст, заливка, поля и линия снизу."""
+    cell.fill.solid()  # type: ignore[no-untyped-call]  # в python-pptx без аннотаций
+    cell.fill.fore_color.rgb = fill
+    cell.margin_left = cell.margin_right = CELL_PAD_X
+    cell.margin_top = cell.margin_bottom = CELL_PAD_Y
+    cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+    tf = cell.text_frame
+    tf.word_wrap = True
+    p = tf.paragraphs[0]
+    p.alignment = style.align
+    if text:
+        _run(p, text, style)
+    _cell_line(cell, SOFT_BLUE)
+
+
+def _table(slide: SlideType, s: Slide) -> None:
+    """Нативная таблица: шапка на синей заливке, строки через одну с подложкой.
+
+    Остаётся таблицей PowerPoint: строки и столбцы правятся штатно.
+    """
+    area = _take_area(slide)
+    n = max(1, len(s.items[0].cells))
+    rows = [
+        [_text(i.value), *(_text(c) for c in i.cells[:n]), *[""] * (n - len(i.cells))]
+        for i in s.items
+    ]
+    widths = _table_widths(rows, area.w)
+    inner = [w - 2 * CELL_PAD_X for w in widths]
+    # Один кегль на всю таблицу: самый тесный столбец задаёт его.
+    size: float = TABLE_BODY_PT
+    while size > LAST_PT:
+        height = sum(_row_height(r, inner, size) for r in rows)
+        if height <= area.h:
+            break
+        size -= 1
+    # Немного строк — выше строки, чтобы таблица не выглядела полоской.
+    row_min = max(TABLE_ROW_MIN, min(TABLE_ROW_ROOMY, int(area.h / len(rows))))
+    heights = [max(row_min, _row_height(r, inner, size)) for r in rows]
+    top = area.y + max(0, int((area.h - sum(heights)) / 2))
+    frame = slide.shapes.add_table(
+        len(rows), len(widths), Emu(area.x), Emu(top), Emu(area.w), Emu(sum(heights))
+    )
+    table = frame.table
+    # Своё оформление вместо стиля таблицы по умолчанию.
+    table.first_row = True
+    table.horz_banding = False
+    for c, w in enumerate(widths):
+        table.columns[c].width = Emu(w)
+    for r, (row, h) in enumerate(zip(rows, heights, strict=True)):
+        table.rows[r].height = Emu(h)
+        head = r == 0
+        fill = DEEP if head else (PALE if r % 2 == 0 else WHITE)
+        for c, text in enumerate(row):
+            numeric = not head and c > 0 and parse_value(text) is not None
+            style = TextStyle(
+                size if not head else max(size, min(TABLE_HEAD_PT, size + 1)),
+                WHITE if head else (DEEP if c == 0 else INK),
+                bold=head or c == 0 or numeric,
+                heading=head,
+                align=PP_ALIGN.CENTER if (head and c) or numeric else PP_ALIGN.LEFT,
+            )
+            _table_cell(table.cell(r, c), text, style, fill)
+
+
+def _row_height(row: list[str], inner: list[int], size: float) -> int:
+    """Высота строки таблицы по самой высокой ячейке."""
+    tallest = max(
+        text_height(t or " ", w, size) for t, w in zip(row, inner, strict=True)
+    )
+    return max(TABLE_ROW_MIN, tallest + 2 * CELL_PAD_Y + Cm(0.1))
+
+
+# --- Линейный график ---
+
+LINE_WIDTH_PT = 3
+LINE_MARKER = 9
+# Запас по вертикали над и под линией в долях размаха значений.
+LINE_PAD = 0.25
+
+
+def _line(slide: SlideType, s: Slide) -> None:
+    """Линейный график динамики: нативная диаграмма с подписями значений."""
+    area = _take_area(slide)
+    items = [(i, v) for i in s.items if (v := _number(i.value)) is not None]
+    values = [v for _, v in items]
+    # У CategoryChartData в python-pptx нет аннотаций типов.
+    data = CategoryChartData(  # type: ignore[no-untyped-call]
+        number_format=number_format([_text(i.value) for i, _ in items])
+    )
+    data.categories = [_text(i.text) or str(k + 1) for k, (i, _) in enumerate(items)]
+    data.add_series(  # type: ignore[no-untyped-call]
+        _text(s.title) or "Значение", values
+    )
+    frame = slide.shapes.add_chart(
+        XL_CHART_TYPE.LINE_MARKERS,
+        Emu(area.x),
+        Emu(area.y + Cm(0.3)),
+        Emu(area.w),
+        Emu(area.h - Cm(0.3)),
+        cast("ChartData", data),
+    )
+    chart = cast("GraphicFrame", frame).chart
+    chart.has_legend = False
+    chart.has_title = False
+    chart.font.size = Pt(MIN_PT)
+    chart.font.color.rgb = INK
+    plot = chart.plots[0]
+    series = plot.series[0]
+    series.smooth = False
+    series.format.line.color.rgb = TEAL
+    series.format.line.width = Pt(LINE_WIDTH_PT)
+    marker = series.marker
+    marker.style = XL_MARKER_STYLE.CIRCLE
+    marker.size = LINE_MARKER
+    marker.format.fill.solid()
+    marker.format.fill.fore_color.rgb = TEAL
+    marker.format.line.color.rgb = WHITE
+
+    plot.has_data_labels = True
+    labels_fmt = plot.data_labels
+    labels_fmt.number_format = data.number_format
+    labels_fmt.number_format_is_linked = False
+    labels_fmt.show_value = True
+    labels_fmt.position = XL_LABEL_POSITION.ABOVE
+    labels_fmt.font.size = Pt(MIN_PT)
+    labels_fmt.font.bold = True
+    labels_fmt.font.color.rgb = DEEP
+
+    lo, hi = min(values), max(values)
+    pad = (hi - lo) * LINE_PAD or abs(hi) * LINE_PAD or 1.0
+    value_axis = chart.value_axis
+    value_axis.visible = False
+    value_axis.has_major_gridlines = False
+    value_axis.minimum_scale = 0.0 if lo >= 0 and lo - pad < 0 else lo - pad
+    value_axis.maximum_scale = hi + pad
+    cat = chart.category_axis
+    cat.has_major_gridlines = False
+    cat.major_tick_mark = XL_TICK_MARK.NONE
+    cat.tick_label_position = XL_TICK_LABEL_POSITION.LOW
+    cat.tick_labels.font.size = Pt(MIN_PT)
+    cat.tick_labels.font.color.rgb = INK
+    cat.format.line.color.rgb = SOFT_BLUE
+
+
+# --- Пункты с галочками и со стрелками ---
+
+MARK = Cm(1.3)
+MARK_GAP = Cm(0.7)
+LIST_ROW_MAX = Cm(3.2)
+CHECK_LINE_PT = 3
+
+
+def _check_mark(slide: SlideType, x: int, y: int, size: int) -> None:
+    """Галочка в квадрате со скруглением, как в образце шаблона."""
+    _block(
+        slide,
+        Box(x, y, size, size),
+        Look(line=TEAL, line_width=CHECK_LINE_PT, radius=size // 6),
+    )
+    pts = [(0.24, 0.52), (0.43, 0.7), (0.78, 0.3)]
+    builder = slide.shapes.build_freeform(
+        x + int(size * pts[0][0]), y + int(size * pts[0][1])
+    )
+    builder.add_line_segments(
+        [(x + int(size * px), y + int(size * py)) for px, py in pts[1:]], close=False
+    )
+    tick = builder.convert_to_shape()
+    tick.fill.background()
+    tick.line.color.rgb = BLUE
+    tick.line.width = Pt(CHECK_LINE_PT + 1)
+    tick.shadow.inherit = False
+
+
+def _chevron_mark(slide: SlideType, x: int, y: int, size: int, k: int) -> None:
+    """Шеврон-маркер пункта; цвета чередуются."""
+    box = Box(x + size // 6, y + size // 8, size * 2 // 3, size * 3 // 4)
+    _shape(slide, MSO_SHAPE.CHEVRON, box, Look(fill=STEPS[k % 2], radius=None))
+
+
+def _marked_rows(
+    slide: SlideType,
+    items: list[Item],
+    area: Box,
+    mark: Callable[[SlideType, int, int, int, int], None],
+) -> None:
+    """Пункты строками: маркер слева, заголовок и пояснение справа."""
+    n = len(items)
+    row = min(LIST_ROW_MAX, int(area.h / max(1, n)))
+    y0 = area.y + int((area.h - row * n) / 2)
+    text_x = area.x + MARK + MARK_GAP
+    text_w = area.x + area.w - text_x
+    heads = [_text(i.value) for i in items]
+    texts = [_text(i.text) for i in items]
+    both = any(heads) and any(texts)
+    head_h = int(row * 0.45) if both else row - Cm(0.2)
+    head_size = common_size(heads, (text_w, head_h), 24, LAST_PT)
+    text_size = common_size(
+        texts, (text_w, row - (head_h if any(heads) else 0) - Cm(0.2)), 20, LAST_PT
+    )
+    for k in range(n):
+        y = y0 + k * row
+        mark(slide, area.x, y + Cm(0.1), MARK, k)
+        cy = y
+        if heads[k]:
+            h = head_h if texts[k] else row - Cm(0.2)
+            anchor = MSO_ANCHOR.BOTTOM if texts[k] else MSO_ANCHOR.MIDDLE
+            _textbox(
+                slide,
+                Box(text_x, cy, text_w, h if texts[k] else MARK + Cm(0.2)),
+                heads[k],
+                TextStyle(
+                    head_size,
+                    DEEP,
+                    bold=True,
+                    heading=True,
+                    anchor=anchor,
+                    min_size=LAST_PT,
+                ),
+            )
+            cy += h + Cm(0.1)
+        if texts[k]:
+            _textbox(
+                slide,
+                Box(text_x, cy, text_w, y + row - cy - Cm(0.1)),
+                texts[k],
+                TextStyle(text_size, min_size=LAST_PT),
+            )
+
+
+def _checklist(slide: SlideType, s: Slide) -> None:
+    """Пункты с галочками (образец 9)."""
+    _marked_rows(
+        slide,
+        s.items,
+        _take_area(slide),
+        lambda sl, x, y, size, _k: _check_mark(sl, x, y, size),
+    )
+
+
+def _chevrons(slide: SlideType, s: Slide) -> None:
+    """Пункты со стрелками-шевронами (образец 10)."""
+    _marked_rows(slide, s.items, _take_area(slide), _chevron_mark)
+
+
+# --- Цифры и пояснения, диаграмма с выводами ---
+
+BLOCK_LINE_PT = 1.5
+
+
+def _split_mixed(s: Slide) -> tuple[list[Item], list[Item]]:
+    """Пункты с цифрой и пункты-пояснения."""
+    numbers = [i for i in s.items if _text(i.value)]
+    texts = [i for i in s.items if not _text(i.value) and _text(i.text)]
+    return numbers, texts
+
+
+def _blocks(slide: SlideType, s: Slide) -> None:
+    """Цифры в блоках слева и пояснения одним блоком справа (образцы 7 и 11)."""
+    area = _take_area(slide)
+    numbers, texts = _split_mixed(s)
+    gap = Cm(0.8)
+    left_w = int(area.w * 0.38) if texts else area.w
+    n = len(numbers)
+    block_h = int((area.h - gap * (n - 1)) / max(1, n))
+    pad = Cm(0.6)
+    inner = left_w - 2 * pad
+    value_size = common_size(
+        [_text(i.value) for i in numbers], (inner, int(block_h * 0.5)), 40, 24
+    )
+    cap_h = block_h - 2 * pad - Pt(value_size * LINE)
+    cap_size = common_size(
+        [_text(i.text) for i in numbers], (inner, cap_h), 20, LAST_PT
+    )
+    look = Look(fill=WHITE, line=BLUE, line_width=BLOCK_LINE_PT)
+    for k, item in enumerate(numbers):
+        y = area.y + k * (block_h + gap)
+        _block(slide, Box(area.x, y, left_w, block_h), look)
+        value_h = Pt(value_size * LINE)
+        _textbox(
+            slide,
+            Box(area.x + pad, y + pad, inner, value_h),
+            _text(item.value),
+            TextStyle(value_size, DEEP, bold=True, heading=True, min_size=24),
+        )
+        _textbox(
+            slide,
+            Box(area.x + pad, y + pad + value_h, inner, cap_h),
+            _text(item.text),
+            TextStyle(cap_size, min_size=LAST_PT),
+        )
+    if not texts:
+        return
+    x = area.x + left_w + gap
+    w = area.x + area.w - x
+    _block(slide, Box(x, area.y, w, area.h), look)
+    lines = [_text(i.text) for i in texts]
+    if len(lines) > 1:
+        # Брендбук: из маркеров — только цифры с точкой.
+        lines = [f"{k}. {t}" for k, t in enumerate(lines, 1)]
+    pad = Cm(0.8)
+    box = Box(x + pad, area.y + pad, w - 2 * pad, area.h - 2 * pad)
+    size = _body_size(lines, (box.w, box.h), 24)
+    tb = slide.shapes.add_textbox(Emu(box.x), Emu(box.y), Emu(box.w), Emu(box.h))
+    tf = tb.text_frame
+    tf.word_wrap = True
+    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+    _no_margins(tf)
+    for k, line in enumerate(lines):
+        p = tf.paragraphs[0] if k == 0 else tf.add_paragraph()
+        if k:
+            p.space_before = Pt(size * 0.6)
+        _run(p, line, TextStyle(size))
+
+
+def _insights(slide: SlideType, s: Slide) -> None:
+    """Диаграмма слева, выводы с галочками справа (образец 6)."""
+    area = _take_area(slide)
+    numbers, texts = _split_mixed(s)
+    chart_w = int(area.w * 0.58)
+    gap = Cm(1.0)
+    chart = s.model_copy(update={"items": numbers})
+    _bar_chart(slide, chart, Box(area.x, area.y, chart_w, area.h))
+    x = area.x + chart_w + gap
+    points = [Item(id=i.id, text=i.text) for i in texts]
+    _marked_rows(
+        slide,
+        points,
+        Box(x, area.y, area.x + area.w - x, area.h),
+        lambda sl, mx, my, size, _k: _check_mark(sl, mx, my, size),
+    )
+
+
+# --- Цитата ---
+
+QUOTE_PT = 36
+QUOTE_AUTHOR_PT = 20
+# Заголовок цитаты — сверху, как у содержательных слайдов, а не в середине
+# макета: середину занимает сама цитата.
+QUOTE_TITLE = Box(Cm(2.3), Cm(1.0), Cm(26.1), Cm(3.0))
+QUOTE_TITLE_PT = 32
+
+
+def _quote(slide: SlideType, s: Slide) -> None:
+    """Цитата крупным белым текстом на синей заливке (образцы 15 и 20)."""
+    item = s.items[0]
+    ph = _ph(slide, TITLE_IDX)
+    if ph is not None:
+        ph.left, ph.top, ph.width, ph.height = (Emu(v) for v in QUOTE_TITLE)
+        ph.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+        text = ph.text_frame.text
+        size = fit_size(text, (QUOTE_TITLE.w, QUOTE_TITLE.h), QUOTE_TITLE_PT, line=1.0)
+        for r in ph.text_frame.paragraphs[0].runs:
+            r.font.size = Pt(size)
+    top = QUOTE_TITLE.y + QUOTE_TITLE.h + Cm(1.0)
+    left = QUOTE_TITLE.x
+    width = Cm(27.5)
+    bottom = Cm(16.8)
+    author = _text(item.value)
+    quote = f"«{_text(item.text).strip('«»"„“ ')}»"
+    author_h = text_height(author, width, QUOTE_AUTHOR_PT) if author else 0
+    room = bottom - top - Cm(0.7) - (author_h + Cm(0.8) if author else 0)
+    size = fit_size(quote, (width, room), QUOTE_PT, min_size=24)
+    quote_h = min(room, text_height(quote, width, size))
+    # Метка, цитата и автор одной группой по центру свободного места.
+    y = top + max(0, int((room - quote_h) / 2))
+    _block(slide, Box(left, y, Cm(2.4), Cm(0.22)), Look(fill=WHITE, radius=Cm(0.11)))
+    y += Cm(0.7)
+    _textbox(
+        slide,
+        Box(left, y, width, quote_h),
+        quote,
+        TextStyle(size, WHITE, heading=True, min_size=24),
+    )
+    if author:
+        _textbox(
+            slide,
+            Box(left, y + quote_h + Cm(0.8), width, author_h),
+            author,
+            TextStyle(QUOTE_AUTHOR_PT, WHITE, bold=True, min_size=LAST_PT),
+        )
+
+
 VISUALS: dict[str, Callable[[SlideType, Slide], None]] = {
     "kpi": _kpi_cards,
     "chart": _chart,
@@ -1229,6 +1665,13 @@ VISUALS: dict[str, Callable[[SlideType, Slide], None]] = {
     "cards": _cards,
     "focus": _focus,
     "columns": _columns,
+    "table": _table,
+    "line": _line,
+    "checklist": _checklist,
+    "chevrons": _chevrons,
+    "blocks": _blocks,
+    "insights": _insights,
+    "quote": _quote,
 }
 MIN_ITEMS = {
     "chart": 2,
@@ -1241,19 +1684,33 @@ MIN_ITEMS = {
     "focus": 1,
     "kpi": 1,
     "columns": 1,
+    "table": 2,
+    "line": 2,
+    "checklist": 1,
+    "chevrons": 1,
+    "blocks": 1,
+    "insights": 2,
+    "quote": 1,
 }
 
 
 def _visual_ok(s: Slide) -> bool:
     """Хватает ли данных для рисунка; иначе слайд выводится списком."""
-    items = [i for i in s.items if _text(i.value) or _text(i.text)]
+    items = [i for i in s.items if _filled(i)]
+    if s.kind in MIXED:
+        # Рисуются только пункты с цифрой, пояснения — рядом.
+        items = [i for i in items if _text(i.value)]
+    if s.kind == "quote":
+        items = [i for i in items if _text(i.text)]
     if len(items) < MIN_ITEMS[s.kind]:
         return False
+    if s.kind == "table":
+        return any(_text(c) for c in items[0].cells)
     numbers = [_number(i.value) for i in items]
-    if s.kind in {"chart", "pie", "progress"} and None in numbers:
+    if s.kind in {"chart", "pie", "progress", "line", "insights"} and None in numbers:
         return False
     units = {unit_key(_text(i.value)) for i in items}
-    if s.kind in {"chart", "pie"} and len(units) > 1:
+    if s.kind in {"chart", "pie", "line", "insights"} and len(units) > 1:
         # Разные единицы на одной оси или в одном круге.
         return False
     if s.kind == "pie" and any(v is not None and v <= 0 for v in numbers):
@@ -1263,11 +1720,29 @@ def _visual_ok(s: Slide) -> bool:
     return not (s.kind == "focus" and not _text(items[0].value))
 
 
+# Виды, где пункты с цифрой рисуются, а пункты без цифры — пояснения рядом.
+MIXED = frozenset({"blocks", "insights"})
+
+
+def _filled(item: Item) -> bool:
+    """Есть ли в пункте хоть какой-то текст."""
+    return any(_text(p) for p in item.parts())
+
+
 def _as_lines(s: Slide) -> list[str]:
-    """Пункты визуального слайда строками списка: «значение — подпись»."""
+    """Пункты визуального слайда строками списка: «значение — подпись».
+
+    У таблицы — «название строки — ячейки через запятую», без шапки.
+    """
     out = []
-    for i in s.items:
-        value, text = _text(i.value), _text(i.text)
+    rows = s.items[1:] if s.kind == "table" else s.items
+    for i in rows:
+        value = _text(i.value)
+        text = (
+            ", ".join(t for c in i.cells if (t := _text(c)))
+            if s.kind == "table"
+            else _text(i.text)
+        )
         out.append(f"{value} — {text}" if value and text else value or text)
     return [line for line in out if line]
 
@@ -1290,7 +1765,7 @@ def _visual_items(s: Slide) -> list[Item]:
     """
     if s.kind == "kpi":
         return [i for i in s.items if _text(i.value)]
-    return [i for i in s.items if _text(i.value) or _text(i.text)]
+    return [i for i in s.items if _filled(i)]
 
 
 def _add(prs: PresentationType, s: Slide, *, number: bool) -> None:
@@ -1305,7 +1780,7 @@ def _add(prs: PresentationType, s: Slide, *, number: bool) -> None:
         slide,
         _text(s.title),
         _title_size(s),
-        fit=layout == CONTENT_LAYOUT,
+        fit=layout == CONTENT_LAYOUT or s.kind == "quote",
         color=color,
     )
     if s.kind in {"title", "closing", "section"}:

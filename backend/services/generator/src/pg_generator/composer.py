@@ -41,8 +41,11 @@ class KindSpec:
 
     value: "none" — пусто, "number" — число (в «по документу» — ссылка на факт),
     "required" — непустое, "label" — по желанию, "focus" — число у первого
-    пункта, пусто у остальных. text_chars — сколько символов в подписи
-    пункта ещё помещается на слайд (в промпте предел строже, с запасом).
+    пункта, пусто у остальных, "mixed" — число или пусто (пункты с числом —
+    цифры или столбцы, без числа — пояснения), "table" — первый столбец
+    таблицы, а text — остальные ячейки через «|». text_chars — сколько
+    символов в подписи пункта ещё помещается на слайд (в промпте предел
+    строже, с запасом).
     """
 
     min_items: int
@@ -66,6 +69,13 @@ SPECS: dict[str, KindSpec] = {
     "cards": KindSpec(3, 5, "label", 80),
     "focus": KindSpec(2, 5, "focus", 80),
     "columns": KindSpec(2, 3, "label", 180),
+    "table": KindSpec(3, 8, "table"),
+    "line": KindSpec(3, 12, "number", 20),
+    "checklist": KindSpec(2, 5, "label", 80),
+    "chevrons": KindSpec(2, 4, "label", 80),
+    "blocks": KindSpec(2, 7, "mixed", 80),
+    "insights": KindSpec(3, 9, "mixed", 70),
+    "quote": KindSpec(1, 1, "label", 220),
     "section": KindSpec(0, 0, "none"),
     "statement": KindSpec(0, 0, "none"),
 }
@@ -532,7 +542,7 @@ def _number_ok(kind: str, item: Item, where: str, ch: Checker) -> bool:
         ch.errors.append(f"{where}: в value нужна ровно одна ссылка вида {{F-n}}")
         return False
     if (
-        kind in {"chart", "pie", "progress"}
+        kind in {"chart", "pie", "progress", "line", "insights"}
         and parse_value(_joined(item.value).strip()) is None
     ):
         ch.errors.append(f"{where}: для диаграммы нужно число, а не дата")
@@ -558,6 +568,8 @@ def _item(
 ) -> Item | None:
     """Пункт слайда по правилам вида; None — пункт с ошибкой (она в ch.errors)."""
     spec = SPECS[kind]
+    if spec.value == "table":
+        return _table_row(k, it, where, ch)
     text = ch.segments(_s(it.get("text")), f"{where}, пункт {k}")
     value = ch.segments(_s(it.get("value")), f"{where}, значение {k}")
     if text is None or value is None:
@@ -566,6 +578,13 @@ def _item(
     rule = spec.value
     if rule == "focus":
         rule = "number" if k == 1 else "none"
+    if rule == "mixed":
+        rule = "number" if _joined(value).strip() else "none"
+        if rule == "none":
+            # Пояснение: текст как в списке, value пустое.
+            item.value = []
+            item.text = _cap(item.text)
+            return item if _joined(item.text).strip() else None
     if rule == "none":
         item = _merge(item)
         item.text = _cap(item.text)
@@ -576,6 +595,75 @@ def _item(
             item.text = _cap(item.text)
         return item if _joined(text).strip() or _joined(value).strip() else None
     return item if _value_ok(kind, rule, item, f"{where}, пункт {k}", ch) else None
+
+
+# Ячейки строки таблицы в ответе модели разделены этим знаком.
+CELL_SEP = "|"
+# Столбцов в таблице после первого: на слайде 16:9 при кегле 18 pt больше
+# не помещается.
+TABLE_MAX_CELLS = 4
+TABLE_CELL_CHARS = 40
+
+
+def _table_row(k: int, it: dict[str, Any], where: str, ch: Checker) -> Item | None:
+    """Строка таблицы: value — первый столбец, text — ячейки через «|»."""
+    value = ch.segments(_s(it.get("value")), f"{where}, строка {k}")
+    cells: list[list[Segment]] = []
+    for c, raw in enumerate(_s(it.get("text")).split(CELL_SEP), 2):
+        cell = ch.segments(raw.strip(), f"{where}, строка {k}, столбец {c}")
+        if cell is None:
+            return None
+        size = len(_joined(cell).strip())
+        if size > TABLE_CELL_CHARS:
+            ch.soft.append(
+                f"{where}, строка {k}, столбец {c}: {size} символов — в ячейке "
+                f"поместится до {TABLE_CELL_CHARS * 3 // 4}"
+            )
+        cells.append(cell)
+    if value is None:
+        return None
+    if not _joined(value).strip() and not any(_joined(c).strip() for c in cells):
+        return None
+    return Item(value=_cap(value), cells=cells)
+
+
+def _table_items(items: list[Item], where: str, ch: Checker) -> list[Item] | None:
+    """Строки таблицы с одинаковым числом ячеек; None — таблицы не вышло.
+
+    Число столбцов задаёт шапка (первый пункт): у строк лишние ячейки
+    отбрасываются, недостающие остаются пустыми.
+    """
+    if not items:
+        return None
+    n = min(len(items[0].cells), TABLE_MAX_CELLS)
+    if n == 0 or not any(_joined(c).strip() for c in items[0].cells):
+        ch.errors.append(
+            f"{where}: у таблицы нет столбцов — в text первого пункта (шапки) "
+            "нужны названия столбцов через «|»"
+        )
+        return None
+    return [
+        i.model_copy(
+            update={"cells": [*i.cells[:n], *([] for _ in range(n - len(i.cells)))]}
+        )
+        for i in items
+    ]
+
+
+def _table_lines(items: list[Item]) -> list[Item]:
+    """Строки таблицы пунктами списка: «первый столбец — ячейки через запятую».
+
+    Ссылки на факты в ячейках сохраняются.
+    """
+    out = []
+    for i in items[1:]:
+        cells = [c for c in i.cells if _joined(c).strip()]
+        text: list[Segment] = []
+        for n, c in enumerate(cells):
+            text += [Segment(text=", ")] if n else []
+            text += c
+        out.append(_merge(Item(id=i.id, value=i.value, text=text)))
+    return [i for i in out if _joined(i.text).strip()]
 
 
 def _value_ok(kind: str, rule: str, item: Item, where: str, ch: Checker) -> bool:
@@ -606,7 +694,13 @@ def _items(
         item
         for k, it in enumerate(raw_items if isinstance(raw_items, list) else [], 1)
         if (item := _item(kind, k, _as_item(it), where, ch)) is not None
-    ][: spec.max_items]
+    ]
+    if spec.value == "mixed":
+        # Сначала цифры, потом пояснения: так их рисует слайд.
+        items = [i for i in items if _has(i.value)] + [
+            i for i in items if not _has(i.value)
+        ]
+    items = items[: spec.max_items]
     for k, item in enumerate(items, 1):
         size = len(_joined(item.text).strip())
         if spec.text_chars and size > spec.text_chars:
@@ -614,29 +708,89 @@ def _items(
                 f"{where}, пункт {k}: {size} символов — на слайде не поместится, "
                 f"сократи до {spec.text_chars * 3 // 4} символов, сохранив цифры"
             )
+    return _checked(kind, items, where, ch)
+
+
+def _checked(
+    kind: SlideKind, items: list[Item], where: str, ch: Checker
+) -> tuple[SlideKind, list[Item]]:
+    """Итоговый вид по проверенным пунктам: данных на рисунок может не хватить."""
+    spec = SPECS[kind]
+    if kind == "table":
+        table = _table_items(items, where, ch)
+        if table is None or len(table) < spec.min_items:
+            return "bullets", _table_lines(items)[: SPECS["bullets"].max_items]
+        return kind, table
+    if kind == "quote":
+        items = [i for i in items if _has(i.text)]
+    if spec.value == "mixed":
+        return _mixed(kind, items, where, ch)
     if len(items) < spec.min_items or (
         kind == "focus" and not _joined(items[0].value).strip()
     ):
-        return "bullets", [_merge(i) for i in items][: SPECS["bullets"].max_items]
-    units = {unit_key(_joined(i.value)) for i in items}
-    if kind in {"chart", "pie"} and len(units) > 1:
-        # «1,4 млрд» и «900 млн» на одной оси дали бы столбцы 1,4 и 900.
-        ch.errors.append(
-            f"{where}: в диаграмме разные единицы измерения — "
-            "нужна одна единица у всех столбцов"
-        )
-        return "bullets", [_merge(i) for i in items][: SPECS["bullets"].max_items]
-    if kind == "chart" and _spread(items) > _CHART_MAX_SPREAD:
-        # Столбец в сотни раз ниже соседнего превращается в полоску без подписи.
-        ch.errors.append(
-            f"{where}: в диаграмме величины разного порядка — маленьких столбцов "
-            "не будет видно; оставь сопоставимые величины или выбери другой вид"
-        )
-        return "bullets", [_merge(i) for i in items][: SPECS["bullets"].max_items]
-    if kind == "pie" and (problem := _pie_problem(items)):
+        return "bullets", _as_bullets(items)
+    if problem := _numbers_problem(kind, items):
         ch.errors.append(f"{where}: {problem}")
-        return "bullets", [_merge(i) for i in items][: SPECS["bullets"].max_items]
+        return "bullets", _as_bullets(items)
     return kind, items
+
+
+def _has(segs: list[Segment]) -> bool:
+    """Есть ли в поле текст."""
+    return bool(_joined(segs).strip())
+
+
+def _as_bullets(items: list[Item]) -> list[Item]:
+    """Пункты визуального слайда, для которого не хватило данных, — списком."""
+    return [_merge(i) for i in items][: SPECS["bullets"].max_items]
+
+
+def _numbers_problem(kind: str, items: list[Item]) -> str:
+    """Почему цифры пунктов не складываются в диаграмму; пусто — складываются."""
+    units = {unit_key(_joined(i.value)) for i in items}
+    if kind in {"chart", "pie", "line", "insights"} and len(units) > 1:
+        # «1,4 млрд» и «900 млн» на одной оси дали бы столбцы 1,4 и 900.
+        return (
+            "в диаграмме разные единицы измерения — нужна одна единица у всех значений"
+        )
+    if kind in {"chart", "insights"} and _spread(items) > _CHART_MAX_SPREAD:
+        # Столбец в сотни раз ниже соседнего превращается в полоску без подписи.
+        return (
+            "в диаграмме величины разного порядка — маленьких столбцов не будет "
+            "видно; оставь сопоставимые величины или выбери другой вид"
+        )
+    if kind == "pie":
+        return _pie_problem(items)
+    return ""
+
+
+# Сколько цифр и пояснений бывает на слайдах «цифры и пояснения» и
+# «диаграмма с выводами».
+_MIXED_LIMITS = {"blocks": ((1, 3), (1, 4)), "insights": ((2, 6), (1, 3))}
+
+
+def _mixed(
+    kind: SlideKind, items: list[Item], where: str, ch: Checker
+) -> tuple[SlideKind, list[Item]]:
+    """Цифры и пояснения на одном слайде.
+
+    Без пояснений слайд становится карточками цифр или диаграммой, без
+    цифр — списком.
+    """
+    (n_min, n_max), (t_min, t_max) = _MIXED_LIMITS[kind]
+    numbers = [i for i in items if _has(i.value)][:n_max]
+    texts = [i for i in items if not _has(i.value)][:t_max]
+    plain_kind: SlideKind = "kpi" if kind == "blocks" else "chart"
+    if len(numbers) < n_min:
+        return "bullets", _as_bullets(items)
+    if kind == "insights" and (problem := _numbers_problem(kind, numbers)):
+        ch.errors.append(f"{where}: {problem}")
+        return "bullets", _as_bullets(items)
+    if len(texts) < t_min:
+        if SPECS[plain_kind].min_items <= len(numbers):
+            return plain_kind, numbers[: SPECS[plain_kind].max_items]
+        return "bullets", _as_bullets(items)
+    return kind, numbers + texts
 
 
 # Сумма долей круговой диаграммы в процентах: источник округляет доли,
@@ -820,6 +974,15 @@ def _draft_text(value: object, source: Source) -> list[Segment]:
     return [Segment(text=text)] if text else []
 
 
+def _draft_item(item_id: str, kind: str, it: dict[str, Any], source: Source) -> Item:
+    """Пункт черновика; у таблицы text — ячейки через «|»."""
+    value = _draft_text(it.get("value"), source)
+    if kind == "table":
+        cells = [_draft_text(c.strip(), source) for c in _s(it.get("text")).split("|")]
+        return Item(id=item_id, value=value, cells=cells)
+    return Item(id=item_id, value=value, text=_draft_text(it.get("text"), source))
+
+
 def draft_from(data: object, source: Source) -> DraftDeck:
     """Название, слайды и признак «пишется ещё слайд» из недописанного ответа.
 
@@ -839,11 +1002,7 @@ def draft_from(data: object, source: Source) -> DraftDeck:
             return DraftDeck(title=title[:MAX_TITLE], slides=slides, writing=True)
         raw_items = raw.get("items")
         items = [
-            Item(
-                id=f"draft-{n}-{j}",
-                text=_draft_text(it.get("text"), source),
-                value=_draft_text(it.get("value"), source),
-            )
+            _draft_item(f"draft-{n}-{j}", kind, it, source)
             for j, it in enumerate(raw_items if isinstance(raw_items, list) else [])
             if isinstance(it, dict)
         ]
@@ -1088,6 +1247,16 @@ def _segments_to_llm(segs: list[Segment], pii: PiiMap) -> str:
     return "".join(f"{{{s.fact}}}" if s.fact else anonymize(s.text, pii) for s in segs)
 
 
+def _item_to_llm(kind: str, item: Item, pii: PiiMap) -> dict[str, str]:
+    """Пункт в формате ответа LLM; ячейки таблицы — в text через «|»."""
+    text = (
+        f" {CELL_SEP} ".join(_segments_to_llm(c, pii) for c in item.cells)
+        if kind == "table"
+        else _segments_to_llm(item.text, pii)
+    )
+    return {"value": _segments_to_llm(item.value, pii), "text": text}
+
+
 def deck_to_llm(deck: Deck, pii: PiiMap) -> dict[str, Any]:
     """Слайды документа в формате ответа LLM: ссылки на факты, метки вместо ПДн."""
     return {
@@ -1100,13 +1269,7 @@ def deck_to_llm(deck: Deck, pii: PiiMap) -> dict[str, Any]:
                 "kind": s.kind,
                 "title": _segments_to_llm(s.title, pii),
                 "subtitle": _segments_to_llm(s.subtitle, pii),
-                "items": [
-                    {
-                        "value": _segments_to_llm(i.value, pii),
-                        "text": _segments_to_llm(i.text, pii),
-                    }
-                    for i in s.items
-                ],
+                "items": [_item_to_llm(s.kind, i, pii) for i in s.items],
                 "notes": anonymize(s.notes, pii),
             }
             for n, s in enumerate(deck.slides, 1)
@@ -1126,8 +1289,7 @@ def manual_numbers(deck: Deck) -> set[str]:
         for part in (
             s.title,
             s.subtitle,
-            *(i.text for i in s.items),
-            *(i.value for i in s.items),
+            *(part for i in s.items for part in i.parts()),
         ):
             texts.extend(seg.text for seg in part if seg.fact is None)
     out = {norm(m.group()) for t in texts for m in NUMBER_RE.finditer(t)}
@@ -1194,7 +1356,7 @@ def _slide_key(s: Slide) -> tuple[object, ...]:
         s.kind,
         _joined(s.title),
         _joined(s.subtitle),
-        tuple((_joined(i.value), _joined(i.text)) for i in s.items),
+        tuple(tuple(_joined(p) for p in i.parts()) for i in s.items),
     )
 
 

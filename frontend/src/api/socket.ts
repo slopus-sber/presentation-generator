@@ -78,6 +78,10 @@ export class ProjectSocket {
     return this.raw({ t: 'ops', cid, base, ops })
   }
 
+  sendCursor(cursor: object): boolean {
+    return this.raw({ t: 'cursor', ...cursor })
+  }
+
   close() {
     this.stopped = true
     window.clearInterval(this.ping)

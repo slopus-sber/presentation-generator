@@ -850,3 +850,483 @@
   transform: translateY(-17px);
   margin-left: 78px;
 }
+
+/*
+ * Кнопки пунктов при правке (ItemTools): «+» на стыке со следующим пунктом, «×» в углу пункта.
+ * Видны при наведении на пункт и когда курсор в нём. Размер — экранный при любом масштабе холста.
+ */
+.editing [data-item] {
+  position: relative;
+}
+
+.editing [data-item]:hover,
+.editing [data-item]:focus-within {
+  z-index: 3;
+}
+
+.editing .skpi .card {
+  overflow: visible;
+}
+
+.item-tools {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.measuring .item-tools {
+  display: none;
+}
+
+.item-tools button {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  font-family: inherit;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.15s, background-color 0.15s, color 0.15s;
+}
+
+.editing [data-item]:hover > .item-tools button,
+.editing [data-item]:focus-within > .item-tools button {
+  visibility: visible;
+  opacity: 1;
+}
+
+.item-tools .item-add {
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid var(--blue);
+  background: var(--white);
+  color: var(--blue);
+  font-size: 19px;
+  box-shadow: 0 1px 4px rgb(19 55 91 / 25%);
+
+  /* по умолчанию пункты идут в ряд: «+» на правом краю, посередине высоты */
+  top: 50%;
+  right: 0;
+  transform: translate(50%, -50%) scale(var(--unscale, 1));
+}
+
+/* пункты друг под другом: «+» на нижнем краю справа, чтобы не закрывать текст */
+.sbullets .item-add,
+.spie .item-add,
+.sprogress .item-add,
+.sfocus .item-add,
+.schart.horizontal .item-add {
+  inset: auto 0 0 auto;
+  transform-origin: 100% 50%;
+  transform: translate(0, 50%) scale(var(--unscale, 1));
+}
+
+.item-tools .item-add:hover,
+.item-tools .item-add:focus-visible {
+  background: var(--blue);
+  color: var(--white);
+}
+
+.item-tools .item-del {
+  top: 0;
+  right: 0;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  background: rgb(19 55 91 / 55%);
+  color: var(--white);
+  font-size: 15px;
+  transform-origin: 100% 0;
+  transform: translate(25%, -25%) scale(var(--unscale, 1));
+}
+
+.item-tools .item-del:hover,
+.item-tools .item-del:focus-visible {
+  background: var(--orange);
+}
+
+@media (hover: none) {
+  .item-tools button {
+    visibility: visible;
+    opacity: 1;
+  }
+}
+
+/* --- Виды из образцов шаблона (slideVisualsMore.tsx, render_pptx.py) --- */
+
+/* Цитата: синяя заливка макета 17, белый текст, заголовок сверху */
+.slide.k-quote {
+  background: var(--blue) url('/brand/bg-quote.jpg') center / cover no-repeat;
+}
+
+.k-quote .scanvas {
+  color: var(--white);
+}
+
+.k-quote .slogo {
+  left: 868.7px;
+  top: 23.3px;
+  width: 65.8px;
+  height: 43.1px;
+}
+
+.k-quote .stitle-box {
+  top: 28.3px;
+  height: 85px;
+  width: 739.8px;
+  justify-content: center;
+}
+
+.k-quote .stitle {
+  font-size: var(--slide-title);
+}
+
+.k-quote .svisual {
+  top: 141.7px;
+  width: 779.5px;
+  height: 334.5px;
+}
+
+.slide.k-quote .edit:empty::before {
+  color: rgb(255 255 255 / 80%);
+}
+
+.squote {
+  margin: auto 0;
+  padding: 0 7.2px;
+  overflow: hidden;
+}
+
+.squote .qmark {
+  display: block;
+  width: 68px;
+  height: 6.2px;
+  border-radius: 3.1px;
+  background: var(--white);
+  margin-bottom: 19.8px;
+}
+
+.squote blockquote {
+  margin: 0;
+  font-size: calc(var(--slide-head) * var(--fit, 1));
+  line-height: 1.2;
+}
+
+.squote .qtext:not(:empty)::before {
+  content: '«';
+}
+
+.squote .qtext:not(:empty)::after {
+  content: '»';
+}
+
+.squote figcaption {
+  margin-top: 22.7px;
+  font-size: var(--slide-body);
+  font-weight: 700;
+}
+
+/* Таблица: шапка на синей заливке, строки через одну с подложкой, линия под каждой строкой */
+.stable {
+  margin: auto 0;
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--slide-body);
+  line-height: 1.2;
+}
+
+.stable th,
+.stable td {
+  height: var(--slide-row);
+  padding: 4.25px 8.5px;
+  border-bottom: 1px solid var(--sky);
+  text-align: left;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.stable thead th {
+  background: #006ca2;
+  color: var(--white);
+  font-weight: 700;
+}
+
+.stable tbody th {
+  color: #006ca2;
+  font-weight: 700;
+}
+
+.stable thead th + th,
+.stable td.num {
+  text-align: center;
+}
+
+.stable tbody td {
+  color: var(--ink);
+}
+
+.stable tr > :first-child {
+  width: var(--slide-first-col);
+}
+
+.stable td.num {
+  font-weight: 700;
+}
+
+.stable tbody tr:nth-child(odd) {
+  background: var(--white);
+}
+
+.stable tbody tr:nth-child(even) {
+  background: var(--soft);
+}
+
+.stable thead .tcell.edit:empty::before {
+  color: rgb(255 255 255 / 80%);
+}
+
+/* Линейный график: линия по точкам, значения над точками, периоды под осью */
+.sline {
+  position: relative;
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  margin: 4cqi 0 4.6cqi;
+  border-bottom: 0.15cqi solid var(--sky);
+}
+
+.sline .lpath {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.sline polyline {
+  fill: none;
+  stroke: var(--teal);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.sline .pt {
+  position: relative;
+  text-align: center;
+}
+
+.sline .ldot {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--y) * 100%);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid var(--white);
+  background: var(--teal);
+  transform: translate(-50%, 50%);
+}
+
+.sline .lval {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--y) * 100% + 12px);
+  font-size: var(--slide-head);
+  font-weight: 700;
+  color: #006ca2;
+}
+
+.sline .llabel {
+  position: absolute;
+  top: calc(100% + 0.8cqi);
+  left: 0;
+  right: 0;
+  font-size: var(--slide-body);
+}
+
+/* Пункты с галочками и шевронами: маркер слева, суть и пояснение справа */
+.smarked {
+  list-style: none;
+  margin: auto 0;
+  padding: 0;
+  display: grid;
+  grid-auto-rows: minmax(0, min(90.7px, calc(342.6px / var(--n, 1))));
+  align-content: center;
+}
+
+.smarked .mrow {
+  display: grid;
+  grid-template-columns: 36.9px 1fr;
+  column-gap: 19.8px;
+  align-items: start;
+}
+
+.smarked .mk {
+  position: relative;
+  width: 36.9px;
+  height: 36.9px;
+}
+
+.smarked.check .mk {
+  border: 3px solid var(--teal);
+  border-radius: 6px;
+}
+
+.smarked.check .mk::after {
+  content: '';
+  position: absolute;
+  left: 9px;
+  top: 3px;
+  width: 9px;
+  height: 18px;
+  border: solid var(--blue);
+  border-width: 0 4px 4px 0;
+  transform: rotate(40deg);
+}
+
+.smarked.chevron .mk {
+  background: #005a89;
+  clip-path: polygon(17% 12%, 50% 12%, 83% 50%, 50% 88%, 17% 88%, 50% 50%);
+}
+
+.smarked.chevron .mk.alt {
+  background: #006ca2;
+}
+
+.smarked .mhead {
+  font-size: var(--slide-head);
+  font-weight: 700;
+  color: #006ca2;
+  line-height: 1.2;
+}
+
+.smarked .mtext {
+  font-size: var(--slide-body);
+  line-height: 1.2;
+}
+
+/* Цифры и пояснения: блоки с цифрами слева, пояснения одним блоком справа */
+.sblocks {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 38% 1fr;
+  gap: 22.7px;
+}
+
+.sblocks.solo {
+  grid-template-columns: 1fr;
+}
+
+.sblocks .nums {
+  display: grid;
+  grid-auto-rows: 1fr;
+  gap: 22.7px;
+}
+
+.sblocks .nblock,
+.sblocks .notes {
+  border: 1.5px solid var(--blue);
+  border-radius: 12.8px;
+  background: var(--white);
+}
+
+.sblocks .nblock {
+  padding: 17px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.sblocks .bval {
+  font-size: var(--slide-head);
+  font-weight: 700;
+  color: #006ca2;
+  line-height: 1.2;
+}
+
+.sblocks .bcap {
+  font-size: var(--slide-body);
+}
+
+.sblocks .notes {
+  margin: 0;
+  padding: 22.7px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  font-size: var(--slide-point);
+  line-height: 1.2;
+  counter-reset: note;
+}
+
+.sblocks .notes.numbered li {
+  display: flex;
+  gap: 0.3em;
+}
+
+.sblocks .notes.numbered li::before {
+  counter-increment: note;
+  content: counter(note) '.';
+}
+
+/* Диаграмма с выводами: столбцы слева, выводы с галочками справа */
+.sinsights {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 58% 1fr;
+  gap: 28.3px;
+}
+
+.sinsights .schart {
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+}
+
+.sinsights .smarked {
+  grid-auto-rows: minmax(0, 90.7px);
+}
+
+.add-note {
+  align-self: flex-start;
+  padding: 6px 12px;
+  border: 1.5px dashed var(--blue);
+  border-radius: 8px;
+  background: var(--white);
+  color: var(--blue);
+  font: inherit;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.measuring .add-note {
+  display: none;
+}
+
+/* Строка таблицы: кнопки «+» и «×» в последней ячейке, видны при наведении на строку */
+.editing .stable tr[data-item]:hover .item-tools button,
+.editing .stable tr[data-item]:focus-within .item-tools button {
+  visibility: visible;
+  opacity: 1;
+}
+
+.stable tbody .item-tools .item-add {
+  inset: auto 0 0 auto;
+  transform-origin: 100% 50%;
+  transform: translate(0, 50%) scale(var(--unscale, 1));
+}
+
+.smarked .mrow .item-tools .item-add,
+.sblocks .notes .item-tools .item-add,
+.sblocks .nblock .item-tools .item-add {
+  inset: auto 0 0 auto;
+  transform-origin: 100% 50%;
+  transform: translate(0, 50%) scale(var(--unscale, 1));
+}

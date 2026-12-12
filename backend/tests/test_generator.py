@@ -239,6 +239,30 @@ def test_render_all_kinds(tmp_path: Path) -> None:
             item("Решение", "провести семинары для учителей математики и физики"),
             item("", "колонка без подзаголовка"),
         ],
+        "table": [
+            Item(value=segs("Предмет"), cells=[segs("2024"), segs("2025")]),
+            Item(
+                value=segs("Математика профильная"), cells=[segs("62,3"), segs("64,8")]
+            ),
+            Item(value=segs("Физика"), cells=[segs("56,4"), []]),
+        ],
+        "line": [
+            item("17 090", "2023"),
+            item("17 510", "2024"),
+            item("19 410", "2025"),
+        ],
+        "checklist": [
+            item("Открыли школы", "в восьми городах"),
+            item("", "без заголовка"),
+        ],
+        "chevrons": [item("Расширить сеть", "ещё четыре города"), item("Обновить", "")],
+        "blocks": [item("1 240", "педагогов"), item("", "пояснение к цифре")],
+        "insights": [
+            item("64,8", "2024"),
+            item("68,3", "2025"),
+            item("", "рост два года подряд"),
+        ],
+        "quote": [item("Министр образования", "Качество — рядом с домом")],
     }
     slides = [Slide(kind="title", title=segs("Титул"))]
     slides += [Slide(kind=k, title=segs(k), items=v) for k, v in kinds.items()]

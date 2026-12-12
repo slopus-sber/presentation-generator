@@ -1,6 +1,11 @@
-import { useCallback, useState, type DragEvent, type KeyboardEvent } from 'react'
+import { useCallback, useMemo, useState, type DragEvent, type KeyboardEvent } from 'react'
 import type { Slide } from '../api/types'
 import { SlideView } from '../components/SlideView'
+import { avatarStyle } from '../lib/userColor'
+import { useRemoteCursors } from './cursorHooks'
+import type { CursorHub, RemoteCursor } from './cursorHub'
+
+const NOBODY: RemoteCursor[] = []
 
 type Props = {
   slides: Slide[]
@@ -10,6 +15,8 @@ type Props = {
   onMove?: ((id: string, to: number) => void) | undefined
   // Миниатюра, изменённая ассистентом.
   flash: string | null
+  // Где сейчас другие участники.
+  cursors: CursorHub
 }
 
 type ItemProps = {
@@ -21,6 +28,7 @@ type ItemProps = {
   drag: string | null
   dropTarget: boolean
   draggable: boolean
+  viewers: RemoteCursor[]
   onSelect: (i: number) => void
   onDragStart: (id: string) => void
   onDragOver: (i: number) => void
@@ -47,7 +55,24 @@ function useArrowKeys(count: number, index: number, onSelect: (i: number) => voi
   )
 }
 
-function ThumbItem({ slide, index, count, on, flash, drag, dropTarget, draggable, onSelect, onDragStart, onDragOver, onDrop, onDragEnd }: ItemProps) {
+// Кто из участников открыл этот слайд: по кружку на человека.
+function Viewers({ viewers }: { viewers: RemoteCursor[] }) {
+  const people = [...new Map(viewers.map((v) => [v.principal, v])).values()]
+  if (people.length === 0) {
+    return null
+  }
+  return (
+    <span className="thumb-viewers" title={`Здесь: ${people.map((v) => v.name).join(', ')}`}>
+      {people.map((v) => (
+        <span key={v.principal} className="avatar" style={avatarStyle(v.principal)} aria-hidden="true">
+          {v.name.slice(0, 1).toUpperCase()}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+function ThumbItem({ slide, index, count, on, flash, drag, dropTarget, draggable, viewers, onSelect, onDragStart, onDragOver, onDrop, onDragEnd }: ItemProps) {
   const keyDown = useArrowKeys(count, index, onSelect)
   const dragOver = useCallback(
     (e: DragEvent) => {
@@ -81,6 +106,7 @@ function ThumbItem({ slide, index, count, on, flash, drag, dropTarget, draggable
         aria-current={on}
         aria-label={`Слайд ${index + 1}`}
         draggable={draggable}
+        title={draggable ? 'Перетащите, чтобы поменять порядок слайдов' : undefined}
         onKeyDown={keyDown}
         onDragStart={start}
         onDragOver={dragOver}
@@ -90,6 +116,7 @@ function ThumbItem({ slide, index, count, on, flash, drag, dropTarget, draggable
       >
         <SlideView slide={slide} n={index + 1} />
       </button>
+      <Viewers viewers={viewers} />
     </li>
   )
 }
@@ -105,7 +132,15 @@ function dropIndex(slides: Slide[], id: string | null, target: number): number |
 }
 
 // Миниатюры слайдов: выбор, перетаскивание, стрелки клавиатуры.
-export function Thumbs({ slides, current, onSelect, onMove, flash }: Props) {
+export function Thumbs({ slides, current, onSelect, onMove, flash, cursors }: Props) {
+  const remote = useRemoteCursors(cursors)
+  const bySlide = useMemo(() => {
+    const m = new Map<string | null, RemoteCursor[]>()
+    for (const c of remote) {
+      m.set(c.slide, [...(m.get(c.slide) ?? []), c])
+    }
+    return m
+  }, [remote])
   const [drag, setDrag] = useState<string | null>(null)
   const [over, setOver] = useState<number | null>(null)
   const end = useCallback(() => {
@@ -135,6 +170,7 @@ export function Thumbs({ slides, current, onSelect, onMove, flash }: Props) {
           drag={drag}
           dropTarget={over === i && drag !== null}
           draggable={onMove !== undefined}
+          viewers={bySlide.get(s.id) ?? NOBODY}
           onSelect={onSelect}
           onDragStart={setDrag}
           onDragOver={setOver}

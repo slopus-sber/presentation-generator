@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react'
-import type { Item, Segment, Slide } from '../api/types'
+import type { Item, Slide } from '../api/types'
 import { chartHorizontal, parseNumber, plain } from '../lib/ops'
 import { comparisonStyle } from '../lib/slideTypography'
-import { field, plainLen, type Actions, type KindProps } from './slideParts'
+import { ItemTools } from './ItemTools'
+import { Table } from './SlideTable'
+import { Blocks, Checklist, Chevrons, Insights, Line, Quote } from './slideVisualsMore'
+import { field, itemFields, plainLen, type KindProps } from './slideParts'
 
 // Виды слайдов, которые рисуются в области содержимого: диаграмма, доли, было → стало, шкала, этапы,
 // блоки, главная цифра и текст в колонках.
@@ -25,23 +28,6 @@ function share(it: Item, top: number) {
 /** CSS-переменные раскладки (число колонок, высота столбца). */
 const cssVars = (vars: Record<string, number>) => vars as React.CSSProperties
 
-/** Поля пункта визуального вида: значение (цифра, дата, заголовок блока) и текст (подпись, описание). */
-function itemFields(editing: boolean, actions: Actions) {
-  const value = (it: Item, i: number, label: string, placeholder: string, className: string) =>
-    field(editing, it.value, (v) => { actions.setItem(i, { value: v }) }, `${label} ${i + 1}`, placeholder, className, { tag: 'b' })
-  const caption = (it: Item, i: number, label: string, placeholder: string, className: string, enter = false) =>
-    field(editing, it.text, (v) => { actions.setItem(i, { text: v }) }, `${label} ${i + 1}`, placeholder, className, {
-      // Пункт целиком удаляем, только если пусто и значение: иначе Backspace в пустой подписи стёр бы и цифру.
-      onBackspaceEmpty: () => {
-        if (!plainLen(it.value)) {
-          actions.removeItem(i)
-        }
-      },
-      ...(enter ? { onEnter: (segs: Segment[]) => { actions.addItemAfter(i, segs) } } : {}),
-    })
-  return { value, caption }
-}
-
 function Chart({ slide, editing, actions }: KindProps) {
   const { value, caption } = itemFields(editing, actions)
   const numbers = slide.items.map((it) => parseNumber(plain(it.value)) ?? 0)
@@ -55,6 +41,7 @@ function Chart({ slide, editing, actions }: KindProps) {
             <div className="bar" style={cssVars({ '--v': top > 0 ? Math.max(0.02, (numbers[i] ?? 0) / top) : 0 })} />
           </div>
           {caption(it, i, 'Подпись столбца', 'подпись', 'clabel')}
+          {editing && <ItemTools slide={slide} i={i} actions={actions} />}
         </div>
       ))}
     </div>
@@ -93,6 +80,7 @@ function Pie({ slide, editing, actions }: KindProps) {
             <span className={`mark c${i % PIE_COLORS.length}`} aria-hidden="true" />
             {value(it, i, 'Доля', '0 %', 'pval')}
             {caption(it, i, 'Название части', 'часть целого', 'plabel', true)}
+            {editing && <ItemTools slide={slide} i={i} actions={actions} />}
           </li>
         ))}
       </ul>
@@ -112,6 +100,7 @@ function Progress({ slide, editing, actions }: KindProps) {
             <div className="bar" style={cssVars({ '--share': Math.max(4, share(it, top) * 100) })} />
           </div>
           {value(it, i, 'Доля', '0 %', 'pval')}
+          {editing && <ItemTools slide={slide} i={i} actions={actions} />}
         </div>
       ))}
     </div>
@@ -142,6 +131,7 @@ function Timeline({ slide, editing, actions }: KindProps) {
           {value(it, i, 'Дата', 'Дата', 'tdate')}
           <span className="dot" aria-hidden="true" />
           {caption(it, i, 'Событие', 'событие', 'ttext', true)}
+          {editing && <ItemTools slide={slide} i={i} actions={actions} />}
         </li>
       ))}
     </ol>
@@ -157,6 +147,7 @@ function Process({ slide, editing, actions }: KindProps) {
           <span className="num">{String(i + 1).padStart(2, '0')}</span>
           {value(it, i, 'Название этапа', 'Этап', 'phead')}
           {caption(it, i, 'Описание этапа', 'описание', 'ptext', true)}
+          {editing && <ItemTools slide={slide} i={i} actions={actions} />}
         </li>
       ))}
     </ol>
@@ -180,6 +171,7 @@ function Cards({ slide, editing, actions }: KindProps) {
           <span className={`badge${i % 2 ? ' alt' : ''}`}>{i + 1}</span>
           {(editing || plainLen(it.value) > 0) && value(it, i, 'Заголовок блока', 'Заголовок', 'bhead')}
           {caption(it, i, 'Описание блока', 'описание', 'btext', true)}
+          {editing && <ItemTools slide={slide} i={i} actions={actions} />}
         </li>
       ))}
     </ol>
@@ -202,6 +194,7 @@ function Focus({ slide, editing, actions }: KindProps) {
         {points.map((it, j) => (
           <li key={it.id} data-item={it.id} className={`point${j % 2 ? ' alt' : ''}`}>
             {caption(it, j + 1, 'Пояснение', 'пояснение', 'ftext', true)}
+            {editing && <ItemTools slide={slide} i={j + 1} actions={actions} />}
           </li>
         ))}
       </ul>
@@ -218,6 +211,7 @@ function Columns({ slide, editing, actions }: KindProps) {
           <span className={`mark${i % 2 ? ' alt' : ''}`} aria-hidden="true" />
           {(editing || plainLen(it.value) > 0) && value(it, i, 'Подзаголовок колонки', 'Подзаголовок', 'chead')}
           {caption(it, i, 'Текст колонки', 'текст', 'ctext')}
+          {editing && <ItemTools slide={slide} i={i} actions={actions} />}
         </div>
       ))}
     </div>
@@ -235,6 +229,13 @@ const VISUALS: Partial<Record<Slide['kind'], (p: KindProps) => ReactNode>> = {
   cards: Cards,
   focus: Focus,
   columns: Columns,
+  table: Table,
+  line: Line,
+  checklist: Checklist,
+  chevrons: Chevrons,
+  blocks: Blocks,
+  insights: Insights,
+  quote: Quote,
 }
 
 

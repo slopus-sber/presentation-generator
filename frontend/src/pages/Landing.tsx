@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { api, errorText } from '../api/http'
 import { Composer, type ComposerValue } from '../components/Composer'
 import { Header } from '../components/Header'
@@ -75,7 +75,9 @@ export function Landing() {
 
         <About />
       </main>
-      <footer className="foot">Министерство образования Свердловской области · Генератор презентаций</footer>
+      <footer className="foot">
+        Министерство образования Свердловской области · Генератор презентаций · <Link to="/help">Как пользоваться</Link>
+      </footer>
     </div>
   )
 }
