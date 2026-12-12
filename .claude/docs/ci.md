@@ -17,7 +17,7 @@
 - Контекст называется `gitverse.*` (`gitverse.sha`, `gitverse.workspace`), а не `github.*`.
 - На облачном раннере (`runs-on: ubuntu-latest`) нет docker.sock, поэтому `docker build` не работает. Образы собирает kaniko (`gcr.io/kaniko-project/executor`), доступ к реестру — через `$DOCKER_CONFIG/config.json`, который пишет workflow.
 - Лимит облачного раннера — 30 минут на job, кэша между запусками нет.
-- Сеть до `ghcr.io` и Docker Hub из облака GitVerse медленная: сборка бэкенда на базе `ghcr.io/astral-sh/uv` висела 8+ минут на распаковке. Поэтому базовые образы берём только с Docker Hub через зеркало (`--registry-mirror=dh-mirror.gitverse.ru`), а uv ставим из PyPI. Слои kaniko кэширует в пакете `presentation-generator-cache` (`--cache-repo`), поэтому зависимости копируются в Dockerfile раньше кода.
+- Сеть до `ghcr.io` и Docker Hub из облака GitVerse медленная: сборка бэкенда на базе `ghcr.io/astral-sh/uv` висела 8+ минут на распаковке. Поэтому базовые образы берём только с Docker Hub через зеркало (`--registry-mirror=dh-mirror.gitverse.ru`), а uv ставим из PyPI. Кэш слоёв kaniko (`--cache-repo`) не используем: QRATOR перед реестром GitVerse отвечает `413 Request Entity Too Large` на крупные слои (kaniko грузит слой одним PATCH), а после этого push образа падал с `403`.
 - Встроенного токена для реестра нет. Имена секретов не могут начинаться с `GITHUB_`, `GITEA_`, `GITLAB_`, `GITVERSE_`.
 
 ## Настройка (один раз)
