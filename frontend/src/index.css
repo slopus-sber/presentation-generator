@@ -3132,6 +3132,43 @@ button.avatar:focus-visible {
   right: 6px;
 }
 
+/* Что выделится по щелчку или рамкой: пунктир поверх слайда */
+.tg-hover {
+  position: absolute;
+  border: 2px dashed var(--blue);
+  border-radius: 4px;
+  background: rgb(0 131 199 / 6%);
+}
+
+.tg-hover.off {
+  border-color: var(--muted);
+  background: rgb(56 57 74 / 6%);
+}
+
+.tg-hover-tag {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: -2px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--blue);
+  color: var(--white);
+  font: 600 11px/1.4 Geologica, system-ui, sans-serif;
+  white-space: nowrap;
+  box-shadow: var(--sh-1);
+}
+
+.tg-hover.off .tg-hover-tag {
+  background: var(--muted);
+}
+
+.tg-hover.whole .tg-hover-tag {
+  top: 6px;
+  bottom: auto;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
 .tg-band {
   position: absolute;
   border: 1.5px solid var(--blue);
