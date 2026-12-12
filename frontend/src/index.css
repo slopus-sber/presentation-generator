@@ -1897,7 +1897,7 @@ textarea {
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px clamp(16px, 3vw, 40px);
+  padding: 16px clamp(12px, 1.6vw, 24px) 24px;
 }
 
 .canvas > :is(.edit-hint, .notes-field) {
@@ -1905,18 +1905,22 @@ textarea {
   width: 100%;
 }
 
-/* Оставляем место под заметки и подсказки, слайд вписываем по обеим осям. */
+/* Размер слайда зависит только от окна: слайд занимает почти всю высоту холста,
+   заметки и подсказки идут под ним — до них холст прокручивается.
+   --below — шапка, панель инструментов, отступы холста и заголовок заметок. */
 .stage-frame {
+  --below: calc(var(--header-height) + 150px);
+
   container-type: size;
-  width: min(100%, 1100px);
+  flex: none;
+  width: min(100%, 1400px, max(480px, (100dvh - var(--below)) * 16 / 9));
   aspect-ratio: 16 / 9;
-  min-height: 120px;
   margin: 0 auto;
 }
 
 .stage-slide {
   position: relative;
-  max-width: min(1100px, max(560px, (100vh - 330px) * 16 / 9));
+  max-width: min(1100px, max(480px, (100dvh - var(--header-height) - 150px) * 16 / 9));
   margin: 0 auto;
 }
 
@@ -2053,7 +2057,7 @@ textarea {
 }
 
 .edit-hint {
-  max-width: min(1100px, max(560px, (100vh - 330px) * 16 / 9));
+  max-width: min(1400px, max(480px, (100dvh - var(--header-height) - 150px) * 16 / 9));
   margin: 12px auto 0;
   display: flex;
   align-items: flex-start;
@@ -2090,7 +2094,7 @@ textarea {
 }
 
 .notes-field {
-  max-width: min(1100px, max(560px, (100vh - 330px) * 16 / 9));
+  max-width: min(1400px, max(480px, (100dvh - var(--header-height) - 150px) * 16 / 9));
   margin: 18px auto 0;
   display: grid;
   gap: 8px;
@@ -2107,9 +2111,11 @@ textarea {
 .notes-field textarea {
   font-weight: 400;
   color: var(--ink);
+
+  /* Поле растёт под текст, длинные заметки прокручиваются вместе с холстом */
   field-sizing: content;
   min-height: 4.5lh;
-  max-height: min(14lh, 25vh);
+  resize: none;
   background: var(--soft);
   border-color: transparent;
 }
