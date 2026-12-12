@@ -32,13 +32,27 @@ jobs:
 
       - name: Подготовить доступ kaniko к реестру
         shell: bash
+        env:
+          # Логин по умолчанию — автор push; секрет REGISTRY_USER его переопределяет.
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER || gitverse.actor }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+          DOCKER_DIR: ${{ gitverse.workspace }}/.docker
         run: |
-          mkdir -p "${{ gitverse.workspace }}/.docker"
-          AUTH=$(printf '%s:%s' "${{ secrets.REGISTRY_USER }}" "${{ secrets.REGISTRY_TOKEN }}" | base64 -w0)
-          cat > "${{ gitverse.workspace }}/.docker/config.json" <<EOF
-          {"auths": {"${{ env.REGISTRY }}": {"auth": "${AUTH}"}}}
-          EOF
-          chmod 600 "${{ gitverse.workspace }}/.docker/config.json"
+          set -euo pipefail
+          # Пробелы и переводы строк, случайно попавшие в секреты, ломают auth.
+          user=$(printf '%s' "$REGISTRY_USER" | tr -d '[:space:]')
+          token=$(printf '%s' "$REGISTRY_TOKEN" | tr -d '[:space:]')
+          if [ -z "$user" ]; then
+            echo "::error::Пустой логин реестра: задайте секрет REGISTRY_USER"; exit 1
+          fi
+          if [ -z "$token" ]; then
+            echo "::error::Пустой токен реестра: задайте секрет REGISTRY_TOKEN"; exit 1
+          fi
+          mkdir -p "$DOCKER_DIR"
+          auth=$(printf '%s:%s' "$user" "$token" | base64 | tr -d '\n')
+          printf '{"auths":{"%s":{"auth":"%s"}}}\n' "$REGISTRY" "$auth" > "$DOCKER_DIR/config.json"
+          chmod 600 "$DOCKER_DIR/config.json"
+          echo "Доступ к $REGISTRY настроен для пользователя $user"
 
       - name: Собрать и опубликовать образ
         uses: docker://gcr.io/kaniko-project/executor:v1.24.0
