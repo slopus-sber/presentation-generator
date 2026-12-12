@@ -1,0 +1,208 @@
+"""Вход через VK ID и Яндекс ID по коду авторизации с PKCE."""
+
+import base64
+import hashlib
+import json
+import os
+import re
+import secrets
+from typing import Annotated, Literal
+from urllib.parse import urlencode
+
+import httpx
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import RedirectResponse
+from sqlalchemy.dialects.postgresql import insert
+
+from . import auth, bus
+from .db import Session, User
+
+router = APIRouter(prefix="/api/auth")
+Provider = Literal["vk", "yandex"]
+ISSUERS = {"vk": "https://id.vk.com", "yandex": "https://oauth.yandex.ru"}
+TTL = 600
+
+
+def client_id(provider: str) -> str:
+    """Читает публичный ID приложения из окружения."""
+    return os.getenv(f"{provider.upper()}_CLIENT_ID", "").strip()
+
+
+@router.get("/providers")
+def providers() -> list[str]:
+    """Возвращает только настроенные способы входа."""
+    return [p for p in ISSUERS if client_id(p)]
+
+
+def redirect_uri(provider: Provider) -> str:
+    """Использует настроенный адрес сайта независимо от заголовка Host."""
+    base = os.getenv("OAUTH_BASE_URL", "http://localhost:8080").rstrip("/")
+    return f"{base}/api/auth/{provider}/callback"
+
+
+def failure(reason: str, target: str = "/projects") -> RedirectResponse:
+    """Возвращает на форму без кода и ответа провайдера."""
+    query = urlencode({"oauth_error": reason, "next": target})
+    return RedirectResponse(
+        f"/login?{query}", 303, headers={"Cache-Control": "no-store"}
+    )
+
+
+def key(provider: Provider, state: str, nonce: str) -> str:
+    """Привязывает одноразовый запрос к браузеру и провайдеру."""
+    return (
+        f"oauth:{provider}:" + hashlib.sha256(f"{state}.{nonce}".encode()).hexdigest()
+    )
+
+
+@router.get("/{provider}/start")
+async def start(
+    provider: Provider,
+    request: Request,
+    destination: Annotated[str, Query(alias="next")] = "/projects",
+) -> RedirectResponse:
+    """Начинает вход и сохраняет секрет PKCE на десять минут."""
+    target = (
+        destination
+        if re.fullmatch(r"/(?:projects|p/[0-9a-fA-F-]{36})?", destination)
+        else "/projects"
+    )
+    if not client_id(provider):
+        return failure("disabled", target)
+    state, nonce, verifier = (
+        secrets.token_urlsafe(32),
+        secrets.token_urlsafe(32),
+        secrets.token_urlsafe(64),
+    )
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
+        .decode()
+        .rstrip("=")
+    )
+    session = str(auth.principal_from_cookie(request.cookies.get(auth.COOKIE)))
+    data = json.dumps([verifier, target, session])
+    await bus.r.set(key(provider, state, nonce), data, ex=TTL)
+    uri = redirect_uri(provider)
+    params = urlencode(
+        {
+            "client_id": client_id(provider),
+            "response_type": "code",
+            "redirect_uri": uri,
+            "scope": "vkid.personal_info" if provider == "vk" else "login:info",
+            "state": state,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+        }
+    )
+    response = RedirectResponse(
+        f"{ISSUERS[provider]}/authorize?{params}",
+        303,
+        headers={"Cache-Control": "no-store"},
+    )
+    response.set_cookie(
+        "oauth_nonce",
+        nonce,
+        max_age=TTL,
+        httponly=True,
+        secure=uri.startswith("https://"),
+        samesite="lax",
+        path=f"/api/auth/{provider}/callback",
+    )
+    return response
+
+
+async def identity(
+    provider: Provider, code: str, verifier: str, state: str, device_id: str
+) -> tuple[str, str]:
+    """Обменивает код на токен и получает ID и имя из профиля."""
+    app_id = client_id(provider)
+    data = {
+        "client_id": app_id,
+        "grant_type": "authorization_code",
+        "code": code,
+        "code_verifier": verifier,
+        "redirect_uri": redirect_uri(provider),
+    }
+    if provider == "vk":
+        if not device_id:
+            raise ValueError
+        data.update(device_id=device_id, state=state)
+    endpoint = "/oauth2/auth" if provider == "vk" else "/token"
+    async with httpx.AsyncClient(timeout=10) as client:
+        result = await client.post(ISSUERS[provider] + endpoint, data=data)
+        token = result.raise_for_status().json()["access_token"]
+        if not isinstance(token, str) or not token:
+            raise ValueError
+        if provider == "vk":
+            result = await client.post(
+                "https://id.vk.com/oauth2/user_info",
+                data={"client_id": app_id, "access_token": token},
+            )
+            profile = result.raise_for_status().json()["user"]
+            uid = profile["user_id"]
+            first = profile.get("first_name") or ""
+            last = profile.get("last_name") or ""
+            name = f"{first} {last}".strip() or "Пользователь ВК"
+        else:
+            result = await client.get(
+                "https://login.yandex.ru/info?format=json",
+                headers={"Authorization": f"OAuth {token}"},
+            )
+            profile = result.raise_for_status().json()
+            uid = profile["id"]
+            name = (
+                profile.get("real_name")
+                or profile.get("display_name")
+                or profile.get("login")
+                or "Пользователь Яндекса"
+            )
+    if not re.fullmatch(r"[0-9]{1,64}", str(uid)):
+        raise ValueError
+    return f"{provider}:{uid}", str(name)[:200]
+
+
+@router.get("/{provider}/callback")
+async def callback(provider: Provider, request: Request) -> RedirectResponse:
+    """Проверяет ответ провайдера и переносит проекты гостя в аккаунт."""
+    params = request.query_params
+    nonce = request.cookies.get("oauth_nonce")
+    state = params.get("state")
+    if not nonce or not state or not client_id(provider):
+        return failure("expired")
+    raw = await bus.r.getdel(key(provider, state, nonce))
+    if not raw:
+        return failure("expired")
+    verifier, target, session = json.loads(raw)
+    if session != str(auth.principal_from_cookie(request.cookies.get(auth.COOKIE))):
+        return failure("expired", target)
+    if params.get("error") or not params.get("code"):
+        return failure(
+            "cancelled" if params.get("error") == "access_denied" else "failed", target
+        )
+    try:
+        social_id, name = await identity(
+            provider, params["code"], verifier, state, params.get("device_id", "")
+        )
+    except (httpx.HTTPError, KeyError, TypeError, ValueError):
+        return failure("failed", target)
+
+    response = RedirectResponse(
+        target,
+        303,
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+    )
+    response.delete_cookie("oauth_nonce", path=f"/api/auth/{provider}/callback")
+    async with Session() as db:
+        guest = await auth.current_principal(request, response, db, create=False)
+        stmt = insert(User).values(social_id=social_id, name=name)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=[User.social_id], set_={"name": name}
+        )
+        user = (await db.execute(stmt.returning(User))).scalar_one()
+        owner = await auth.principal_of(db, user)
+        moved = await auth.claim(db, guest, owner)
+        await db.commit()
+        auth.set_cookie(response, owner.id)
+    if target == "/projects" and moved:
+        response.headers["location"] = f"/projects?moved={moved}"
+    return response

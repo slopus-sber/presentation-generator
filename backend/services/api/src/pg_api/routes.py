@@ -130,7 +130,7 @@ async def register(body: RegisterIn, request: Request, response: Response, db: D
 @router.post("/auth/login")
 async def login(body: LoginIn, request: Request, response: Response, db: Db) -> dict[str, Any]:
     user = (await db.execute(select(User).where(User.email == _check_email(body.email)))).scalar_one_or_none()
-    if user is None or not auth.check_password(user.password_hash, body.password):
+    if user is None or not user.password_hash or not auth.check_password(user.password_hash, body.password):
         raise HTTPException(401, "Неверная почта или пароль")
     guest = await auth.current_principal(request, response, db, create=False)
     owner = await auth.principal_of(db, user)

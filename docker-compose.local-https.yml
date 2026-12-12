@@ -1,0 +1,38 @@
+# Дополнительный локальный адрес для проверки OAuth. Только на loopback.
+services:
+  api:
+    environment:
+      OAUTH_BASE_URL: https://slides.localhost
+  certificate:
+    image: presentation-generator-api
+    user: "0:0"
+    network_mode: none
+    volumes:
+      - localcert:/cert
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        if ! openssl x509 -in /cert/site.crt -checkend 86400 -noout 2>/dev/null; then
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 \
+            -subj /CN=slides.localhost -addext subjectAltName=DNS:slides.localhost \
+            -addext basicConstraints=critical,CA:FALSE \
+            -keyout /cert/site.key -out /cert/site.crt
+        fi
+        chown 101:101 /cert/site.key
+        chmod 600 /cert/site.key
+  https:
+    image: presentation-generator-frontend
+    depends_on:
+      certificate:
+        condition: service_completed_successfully
+      frontend:
+        condition: service_started
+    ports:
+      - "127.0.0.1:443:8443"
+    volumes:
+      - localcert:/cert:ro
+      - ./frontend/local-https.conf:/etc/nginx/conf.d/default.conf:ro
+
+volumes:
+  localcert:

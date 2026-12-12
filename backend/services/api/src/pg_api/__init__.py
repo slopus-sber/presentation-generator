@@ -14,7 +14,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
 
-from . import results, routes, ws
+from . import oauth, results, routes, ws
 
 log = logging.getLogger("api")
 
@@ -35,10 +35,13 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="presentation-generator api", version="1.0.0", lifespan=lifespan)
 app.include_router(routes.router)
+app.include_router(oauth.router)
 app.include_router(ws.router)
 
 
 def main() -> None:
+    # Не записываем одноразовый код и state в журнал запросов.
+    logging.getLogger("uvicorn.access").addFilter(lambda record: "/callback?" not in record.getMessage())
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     migrate()
     uvicorn.run(app, host=os.environ.get("API_HOST", "127.0.0.1"), port=int(os.environ.get("API_PORT", "8000")))

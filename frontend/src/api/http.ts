@@ -45,6 +45,7 @@ const json = (data: unknown): RequestInit => ({
 
 export const api = {
   me: () => call<{ user: User | null }>('/me'),
+  providers: () => call<string[]>('/auth/providers'),
   register: (email: string, password: string, name: string) =>
     call<{ user: User; moved: number }>('/auth/register', json({ email, password, name })),
   login: (email: string, password: string) => call<{ user: User; moved: number }>('/auth/login', json({ email, password })),

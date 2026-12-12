@@ -628,6 +628,47 @@ textarea {
   gap: 16px;
   margin-top: 6vh;
 }
+
+.social-login {
+  display: grid;
+  gap: 10px;
+}
+
+.social-login .btn {
+  color: white;
+  white-space: normal;
+}
+
+.social-vk {
+  background: #07f;
+}
+
+.social-yandex {
+  background: #212121;
+}
+
+.social-login a:hover {
+  filter: brightness(0.9);
+}
+
+.social-login .btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.email-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.email-divider::before,
+.email-divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+
 .form {
   display: grid;
   gap: 16px;

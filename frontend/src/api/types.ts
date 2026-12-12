@@ -70,7 +70,7 @@ export type Project = ProjectBrief & Sharing & {
   active_run: RunInfo | null
 }
 
-export type User = { id: string; email: string; name: string }
+export type User = { id: string; email: string | null; name: string }
 
 // События WebSocket канала проекта
 export type ServerEvent =
