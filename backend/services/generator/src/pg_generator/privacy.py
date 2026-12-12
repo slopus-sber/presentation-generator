@@ -35,7 +35,7 @@ def _person_key(value: str) -> str:
         initials = "".join(inits)
     else:  # Фамилия Имя Отчество
         surname, initials = words[0], "".join(w[0] for w in words[1:3])
-    stem = re.sub(rf"(?:ой|ая|ую|ым|ом|ов|ова|ову|овой|ев|ева|ин|ина|ину|ой|а|у|е|ы)$", "", surname.lower())
+    stem = re.sub(rf"(?:ой|ая|ую|ым|ом|ов|ова|ову|овой|ев|ева|ин|ина|ину|а|у|е|ы)$", "", surname.lower())
     return f"{stem[:6]}:{initials}"
 
 

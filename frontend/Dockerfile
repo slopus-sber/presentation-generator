@@ -8,7 +8,7 @@ WORKDIR /app
 # .npmrc задаёт реестр npm — копируем вместе с манифестами
 COPY package.json package-lock.json .npmrc ./
 RUN --mount=type=cache,target=/root/.npm \
-    npm ci
+    npm ci --ignore-scripts
 
 COPY . .
 RUN npm run build

@@ -11,7 +11,7 @@ ENV UV_COMPILE_BYTECODE=1 \
 WORKDIR /app
 COPY . .
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --no-editable --package pg-generator
+    uv sync --locked --no-dev --no-editable --no-build --package pg-generator
 
 # --- runtime: только интерпретатор и готовое окружение ---
 FROM python:3.12-slim-bookworm AS runtime

@@ -9,7 +9,12 @@ import { ProjectPage } from './pages/ProjectPage'
 import { Projects } from './pages/Projects'
 import { SharedLink } from './pages/SharedLink'
 
-createRoot(document.getElementById('root')!).render(
+const root = document.getElementById('root')
+if (!root) {
+  throw new Error('В index.html нет элемента #root')
+}
+
+createRoot(root).render(
   <StrictMode>
     <SessionProvider>
       <BrowserRouter>
