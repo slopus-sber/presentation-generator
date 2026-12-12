@@ -1,5 +1,6 @@
 """Регрессии по найденным багам: цифры, ПДн, правка через чат, операции, файлы."""
 
+import time
 from pathlib import Path
 
 import pytest
@@ -179,3 +180,13 @@ def test_broken_docx_gives_clear_error(tmp_path: Path) -> None:
     bad.write_bytes(b"not a zip")
     with pytest.raises(ValueError, match="повреждён"):
         ingest.read_file(bad, "b.docx")
+
+
+def test_slide_marks_dropped_and_long_spaces_fast() -> None:
+    marks = ["СЛАЙД", "Слайд 3", "(слайд № 12).", "слайд№4:"]
+    assert ingest._join_lines([*marks, "Итоги года"]) == ["Итоги года"]
+    # Строка «слайд» с длинным хвостом пробелов разбиралась секунды.
+    line = "слайд" + " " * 1000 + "x"
+    start = time.perf_counter()
+    assert ingest._join_lines([line]) == [line]
+    assert time.perf_counter() - start < 1
