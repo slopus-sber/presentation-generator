@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { Slide } from '../api/types'
 import { plain } from '../lib/ops'
 import { deck, item, seg, slide } from '../test/factories'
-import { LEAD, editFrame, planCost, planEdit } from './editReveal'
+import { LEAD, editFrame, matchItems, planCost, planEdit } from './editReveal'
 import { CARET } from './liveReveal'
 
 const titled = (id: string, title: string, items = [item('a', '', 'пункт')]): Slide => slide(id, 'bullets', items, title)
@@ -91,5 +91,43 @@ describe('editFrame', () => {
     const plan = planEdit(b, a)
     const frame = editFrame(plan, LEAD + 2)
     expect(frame?.slide.items[0]?.cells?.map(c => plain(c))).toEqual(['10', `3${CARET}`])
+  })
+})
+
+// Сервер мог прислать слайды с новыми id пунктов: показ не должен считать их изменёнными.
+const bullets = (id: string, ids: string[], texts: string[]) => titled(id, `Слайд ${id}`, texts.map((t, i) => item(ids[i] ?? t, '', t)))
+
+describe('правка с новыми id пунктов', () => {
+  const before = deck([bullets('a', ['1', '2', '3'], ['x', 'y', 'z']), bullets('b', ['4', '5'], ['p', 'q'])])
+
+  it('новые id без изменений текста — показывать нечего', () => {
+    const after = deck([bullets('a', ['m1', 'm2', 'm3'], ['x', 'y', 'z']), bullets('b', ['m4', 'm5'], ['p', 'q'])])
+    expect(planEdit(before, after)).toEqual([])
+  })
+
+  it('показывается только изменённый пункт на изменённом слайде', () => {
+    const after = deck([bullets('a', ['n1', 'n2', 'n3'], ['x', 'Y!', 'z']), bullets('b', ['n4', 'n5'], ['p', 'q'])])
+    const steps = planEdit(before, after)
+    expect(steps.map(s => s.slideId)).toEqual(['a'])
+    expect(steps[0]?.fields.map(f => [f.old, plain(f.next)])).toEqual([['y', 'Y!']])
+    expect(steps[0]?.added.size).toBe(0)
+  })
+
+  it('удалённый пункт не сдвигает остальные', () => {
+    const after = deck([bullets('a', ['k2', 'k3'], ['y', 'z']), before.slides[1] ?? titled('b', '')])
+    expect(planEdit(before, after)).toEqual([])
+  })
+
+  it('добавленный пункт — новый, остальные нет', () => {
+    const after = deck([bullets('a', ['1', '2', '3', 'w'], ['x', 'y', 'z', 'w']), before.slides[1] ?? titled('b', '')])
+    const [step] = planEdit(before, after)
+    expect([...(step?.added ?? [])]).toEqual(['w'])
+    expect(step?.fields.map(f => plain(f.next))).toEqual(['w'])
+  })
+
+  it('matchItems: сначала id, потом текст, потом место', () => {
+    const was = [item('1', '', 'x'), item('2', '', 'y'), item('3', '', 'z')]
+    const now = [item('n', '', 'x'), item('m', '', 'новый'), item('3', '', 'изменён')]
+    expect(matchItems(was, now)).toEqual(new Map([['3', '3'], ['n', '1'], ['m', '2']]))
   })
 })
