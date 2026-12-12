@@ -1,5 +1,10 @@
 import type { AccessMode, ChatMessage, ExportFormat, Project, ProjectBrief, Role, Sharing, User, YandexStatus } from './types'
 
+const SOMETHING_WRONG = 'Что-то пошло не так. Обновите страницу и попробуйте ещё раз.'
+
+// Текст ошибки для пользователя: ApiError уже содержит понятное сообщение.
+export const errorText = (e: unknown, fallback = SOMETHING_WRONG): string => (e instanceof Error ? e.message : fallback)
+
 export class ApiError extends Error {
   status: number
   constructor(status: number, message: string) {
@@ -15,17 +20,16 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new ApiError(0, 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.')
   }
-  if (resp.status === 204) {
-    return undefined as T
-  }
-  let body: unknown = null
-  try {
-    body = await resp.json()
-  } catch {
-    /* пустой ответ */
+  let body: unknown
+  if (resp.status !== 204) {
+    try {
+      body = await resp.json()
+    } catch {
+      // пустой ответ
+    }
   }
   if (!resp.ok) {
-    const detail = (body as { detail?: unknown } | null)?.detail
+    const detail = typeof body === 'object' && body !== null && 'detail' in body ? body.detail : undefined
     const text =
       // Стандартные английские ответы FastAPI пользователю не показываем
       typeof detail === 'string' && !/^[\u0020-\u007E]*$/u.test(detail)
@@ -33,7 +37,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
         : resp.status === 404
           ? 'Не найдено: возможно, её удалили или ссылка устарела'
         : typeof detail === 'string'
-          ? 'Что-то пошло не так. Обновите страницу и попробуйте ещё раз.'
+          ? SOMETHING_WRONG
         : resp.status === 413
           ? 'Файлы слишком большие. Прикрепите файлы поменьше или вставьте текст доклада в поле.'
           : Array.isArray(detail)
@@ -42,9 +46,10 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
               ? 'Сервис временно недоступен. Попробуйте через минуту.'
               : resp.status === 401 || resp.status === 403
                 ? 'Нет доступа. Войдите в аккаунт или попросите автора открыть доступ.'
-                : 'Что-то пошло не так. Обновите страницу и попробуйте ещё раз.'
+                : SOMETHING_WRONG
     throw new ApiError(resp.status, text)
   }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- граница доверия API: форму ответа задаёт сервер, T описан в api ниже
   return body as T
 }
 

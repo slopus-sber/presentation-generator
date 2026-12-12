@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, type ClipboardEvent, type FocusEvent, type KeyboardEvent, type RefObject } from 'react'
 import type { Segment } from '../api/types'
 import { plain } from '../lib/ops'
 
@@ -7,22 +7,38 @@ import { plain } from '../lib/ops'
 // React не управляет содержимым contentEditable, иначе курсор прыгает при каждом вводе.
 
 function readText(el: HTMLElement): string {
-  return (el.textContent ?? '').replaceAll(/\s+/g, ' ').trim()
+  return (el.textContent ?? '').replaceAll(/\s+/gu, ' ').trim()
 }
 
 /** Сегменты после правки: без изменений — исходные, иначе — один текстовый сегмент. */
 function nextSegments(el: HTMLElement, segs: Segment[]): Segment[] | null {
   const value = readText(el)
-  if (value === plain(segs).replaceAll(/\s+/g, ' ').trim()) {
+  if (value === plain(segs).replaceAll(/\s+/gu, ' ').trim()) {
     return null
   }
-  return value ? [{ text: value }] : []
+  return value === '' ? [] : [{ text: value }]
+}
+
+// Вставка из буфера — только текст одной строкой, на место выделения.
+function pastePlain(e: ClipboardEvent) {
+  e.preventDefault()
+  const sel = window.getSelection()
+  if (!sel || sel.rangeCount === 0) {
+    return
+  }
+  const range = sel.getRangeAt(0)
+  range.deleteContents()
+  range.insertNode(document.createTextNode(e.clipboardData.getData('text/plain').replaceAll(/\s+/gu, ' ')))
+  range.collapse(false)
+  sel.removeAllRanges()
+  sel.addRange(range)
 }
 
 type Props = {
   segs: Segment[]
   onCommit: (segs: Segment[]) => void
-  onEnter?: (segs: Segment[]) => void // Enter: сохранить текст и создать следующий пункт одной правкой
+  // Enter: сохранить текст и создать следующий пункт одной правкой.
+  onEnter?: (segs: Segment[]) => void
   onBackspaceEmpty?: () => void
   placeholder: string
   className?: string
@@ -30,23 +46,13 @@ type Props = {
   tag?: 'div' | 'h3' | 'p' | 'b' | 'span'
 }
 
-export function EditableText({ segs, onCommit, onEnter, onBackspaceEmpty, placeholder, className, label, tag = 'div' }: Props) {
-  const ref = useRef<HTMLElement | null>(null)
-  const skipBlur = useRef(false)
+// Поле убрали из DOM посреди ввода (переход на другой слайд): blur не придёт, сохраняем текст здесь.
+// Layout-эффект: его очистка идёт до удаления узла, пока фокус ещё в поле.
+function useCommitOnUnmount(ref: RefObject<HTMLElement | null>, segs: Segment[], onCommit: (segs: Segment[]) => void) {
   const latest = useRef({ segs, onCommit })
   useLayoutEffect(() => {
     latest.current = { segs, onCommit }
   }, [segs, onCommit])
-
-  useEffect(() => {
-    const el = ref.current
-    if (el && document.activeElement !== el) {
-      el.textContent = plain(segs)
-    }
-  }, [segs])
-
-  // Поле убрали из DOM посреди ввода (переход на другой слайд): blur не придёт, сохраняем текст здесь.
-  // Layout-эффект: его очистка идёт до удаления узла, пока фокус ещё в поле.
   useLayoutEffect(() => {
     const el = ref.current
     return () => {
@@ -58,58 +64,82 @@ export function EditableText({ segs, onCommit, onEnter, onBackspaceEmpty, placeh
         latest.current.onCommit(next)
       }
     }
+  }, [ref])
+}
+
+function useKeys(segs: Segment[], skipBlurRef: RefObject<boolean>, onEnter: Props['onEnter'], onBackspaceEmpty: Props['onBackspaceEmpty']) {
+  return useCallback(
+    (e: KeyboardEvent<HTMLElement>) => {
+      // Подтверждение слова в IME — не новый пункт.
+      if (e.nativeEvent.isComposing) {
+        return
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault()
+        if (onEnter) {
+          skipBlurRef.current = true
+          onEnter(nextSegments(e.currentTarget, segs) ?? segs)
+        }
+        e.currentTarget.blur()
+      } else if (e.key === 'Escape') {
+        e.currentTarget.textContent = plain(segs)
+        e.currentTarget.blur()
+      } else if (e.key === 'Backspace' && (e.currentTarget.textContent ?? '') === '' && onBackspaceEmpty) {
+        e.preventDefault()
+        onBackspaceEmpty()
+      }
+    },
+    [segs, skipBlurRef, onEnter, onBackspaceEmpty],
+  )
+}
+
+export function EditableText({ segs, onCommit, onEnter, onBackspaceEmpty, placeholder, className, label, tag = 'div' }: Props) {
+  const ref = useRef<HTMLElement | null>(null)
+  const skipBlurRef = useRef(false)
+  useCommitOnUnmount(ref, segs, onCommit)
+
+  useEffect(() => {
+    const el = ref.current
+    if (el && document.activeElement !== el) {
+      el.textContent = plain(segs)
+    }
+  }, [segs])
+
+  const setRef = useCallback((el: HTMLElement | null) => {
+    ref.current = el
   }, [])
+  const blur = useCallback(
+    (e: FocusEvent<HTMLElement>) => {
+      if (skipBlurRef.current) {
+        skipBlurRef.current = false
+        return
+      }
+      const next = nextSegments(e.currentTarget, segs)
+      if (next) {
+        onCommit(next)
+      } else {
+        e.currentTarget.textContent = plain(segs)
+      }
+    },
+    [segs, onCommit],
+  )
+  const keyDown = useKeys(segs, skipBlurRef, onEnter, onBackspaceEmpty)
 
   const Tag = tag
   return (
     <Tag
-      ref={(el: HTMLElement | null) => {
-        ref.current = el
-      }}
+      ref={setRef}
       className={`edit ${className ?? ''}`}
       contentEditable
       suppressContentEditableWarning
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- поле contentEditable внутри заголовка слайда, input/textarea здесь не подходят
       role="textbox"
       aria-label={label}
       data-placeholder={placeholder}
       spellCheck
-      onBlur={(e) => {
-        if (skipBlur.current) {
-          skipBlur.current = false
-          return
-        }
-        const next = nextSegments(e.currentTarget, segs)
-        if (next) {
-          onCommit(next)
-        }
-        else {
-          e.currentTarget.textContent = plain(segs)
-        }
-      }}
-      onKeyDown={(e) => {
-        // подтверждение слова в IME — не новый пункт
-        if (e.nativeEvent.isComposing) {
-          return
-        }
-        if (e.key === 'Enter') {
-          e.preventDefault()
-          if (onEnter) {
-            skipBlur.current = true
-            onEnter(nextSegments(e.currentTarget, segs) ?? segs)
-          }
-          ;(e.currentTarget as HTMLElement).blur()
-        } else if (e.key === 'Escape') {
-          e.currentTarget.textContent = plain(segs)
-          ;(e.currentTarget as HTMLElement).blur()
-        } else if (e.key === 'Backspace' && !e.currentTarget.textContent && onBackspaceEmpty) {
-          e.preventDefault()
-          onBackspaceEmpty()
-        }
-      }}
-      onPaste={(e) => {
-        e.preventDefault()
-        document.execCommand('insertText', false, e.clipboardData.getData('text/plain').replaceAll(/\s+/g, ' '))
-      }}
+      onBlur={blur}
+      onKeyDown={keyDown}
+      onPaste={pastePlain}
     />
   )
 }

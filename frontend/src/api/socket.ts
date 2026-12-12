@@ -1,5 +1,9 @@
 import type { Op, ServerEvent } from './types'
 
+// Сообщения сервера — граница доверия: пропускаем только объекты с полем t.
+const isServerEvent = (v: unknown): v is ServerEvent =>
+  typeof v === 'object' && v !== null && 't' in v && typeof v.t === 'string'
+
 export type SocketStatus = 'connecting' | 'open' | 'closed' | 'denied'
 
 // WebSocket канала проекта с переподключением. После переподключения вызывается onReconnect,
@@ -29,21 +33,25 @@ export class ProjectSocket {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws'
     const ws = new WebSocket(`${proto}://${location.host}/api/ws/projects/${this.projectId}`)
     this.ws = ws
-    ws.onopen = () => {
+    ws.addEventListener('open', () => {
       this.retry = 0
       this.onStatus('open')
       if (this.opened) {this.onReconnect()}
       this.opened = true
       this.ping = window.setInterval(() => this.raw({ t: 'ping' }), 25_000)
-    }
-    ws.onmessage = (m) => {
+    })
+    ws.addEventListener('message', (m: MessageEvent<string>) => {
+      let data: unknown = null
       try {
-        this.onEvent(JSON.parse(m.data))
+        data = JSON.parse(m.data)
       } catch {
-        /* битое сообщение пропускаем */
+        // битое сообщение пропускаем
       }
-    }
-    ws.onclose = (e) => {
+      if (isServerEvent(data)) {
+        this.onEvent(data)
+      }
+    })
+    ws.addEventListener('close', (e) => {
       window.clearInterval(this.ping)
       // 4403/4404 — доступа нет (владелец закрыл ссылку): переподключаться бессмысленно
       if (e.code === 4403 || e.code === 4404) {
@@ -54,8 +62,10 @@ export class ProjectSocket {
       this.onStatus('closed')
       if (this.stopped) {return}
       const delay = Math.min(10_000, 500 * 2 ** this.retry++)
-      window.setTimeout(() =>{  this.connect(); }, delay)
-    }
+      window.setTimeout(() => {
+        this.connect()
+      }, delay)
+    })
   }
 
   private raw(data: unknown): boolean {
