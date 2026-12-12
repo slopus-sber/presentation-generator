@@ -116,7 +116,17 @@ export function exportFallback(slide: Slide): string | null {
     const bad = items.find((i) => parseNumber(plain(i.value).trim()) === null)
     if (bad) return `В PPTX этот слайд выйдет списком: значение «${plain(bad.value).trim() || 'пусто'}» — не число. Начните значение с цифры.`
   }
+  if (slide.kind === 'chart' && new Set(items.map((i) => unitKey(plain(i.value)))).size > 1)
+    return 'В PPTX этот слайд выйдет списком: у столбцов разные единицы измерения. Приведите значения к одной единице.'
+  if (slide.kind === 'focus' && !plain(items[0].value).trim()) return 'В PPTX этот слайд выйдет списком: впишите главную цифру.'
   return null
+}
+
+/** Единица после числа для сравнения, как pg_core.numbers.unit_key: «98,7 %» → «%», «1,4 млрд» → «млрд». */
+export function unitKey(raw: string): string {
+  const m = raw.trim().match(/^(?:\d{1,3}(?:[\u0020\u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?/)
+  const unit = (m ? raw.trim().slice(m[0].length) : '').trim().toLowerCase().replace(/\.+$/, '')
+  return unit.startsWith('процент') ? '%' : unit
 }
 
 /** Столбцы диаграммы лежат горизонтально, если их много или подписи длинные (как в экспорте). */

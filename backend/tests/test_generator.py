@@ -1,6 +1,6 @@
 """Генератор: обезличивание, реестр фактов, проверка ответа модели."""
 
-from pg_core.models import Deck, Segment, Slide
+from pg_core.models import Deck, Item, Segment, Slide
 from pg_generator import facts, ingest, privacy
 from pg_generator.composer import Checker, _slides_from, deck_to_llm, manual_numbers
 from pg_generator.pipeline import _merge_fixed, find_speaker
@@ -197,3 +197,29 @@ def test_find_speaker_from_report():
         "Петрова Анна Сергеевна, заместитель министра"
     )
     assert find_speaker(["Доклад без строки докладчика"]) == ""
+
+
+def test_chart_labels_follow_data_in_source_format():
+    from pg_generator.render_pptx import number_format
+
+    assert number_format(["96", "31"]) == "0"
+    assert number_format(["98,7 %", "6,3 %"]) == '0.0" %"'
+    assert number_format(["21 430", "162"]) == '[>=1000]#" "##0;0'
+    assert number_format(["72,6", "64"]) == "General"  # «64» не превращается в «64,0»
+
+
+def test_mixed_units_and_empty_focus_fall_back():
+    from pg_generator.render_pptx import _visual_ok
+
+    def it(v, t=""):
+        return Item(value=[Segment(text=v)], text=[Segment(text=t)])
+
+    assert not _visual_ok(Slide(kind="chart", title=[], items=[it("1,4 млрд", "a"), it("900 млн", "b")]))
+    assert _visual_ok(Slide(kind="chart", title=[], items=[it("98,7 %", "a"), it("6 процентов", "b")]))
+    assert not _visual_ok(Slide(kind="focus", title=[], items=[it("", "подпись"), it("", "пояснение")]))
+    # генератор тоже не строит такую диаграмму, а просит модель исправить
+    ch = Checker({}, privacy.PiiMap(), "topic")
+    data = {"title": "Т", "slides": [{"id": "", "kind": "chart", "title": "Бюджет", "subtitle": "", "notes": "",
+                                       "items": [{"value": "1,4 млрд", "text": "a"}, {"value": "900 млн", "text": "b"}]}]}
+    _, slides = _slides_from(data, ch, set())
+    assert slides[0].kind == "bullets" and any("единицы" in e for e in ch.errors)

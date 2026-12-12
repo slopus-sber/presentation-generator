@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 
 from pg_core.models import Deck, Item, Segment, Slide
-from pg_core.numbers import parse_value
+from pg_core.numbers import parse_value, split_value, unit_key
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
@@ -101,10 +101,21 @@ def _add_slide_number(slide) -> None:
             return
 
 
-def _fill_title(slide, text: str) -> None:
+TITLE_SIZE = 44  # кегль заголовка в мастере шаблона (titleStyle)
+
+
+def _fill_title(slide, text: str, fit: bool = False) -> None:
+    """Заголовок в плейсхолдер макета. fit — уменьшить кегль, если текст не влезает в рамку
+    (иначе длинный заголовок наезжает на содержимое: PowerPoint не пересчитывает автоподбор при открытии)."""
     ph = _ph(slide, 0)
-    if ph is not None:
-        ph.text_frame.text = text
+    if ph is None:
+        return
+    ph.text_frame.text = text
+    if fit and text:
+        size = fit_size(text, ph.width - Cm(0.5), ph.height - Cm(0.26), TITLE_SIZE, min_size=24, line=1.0)
+        if size < TITLE_SIZE:
+            for r in ph.text_frame.paragraphs[0].runs:
+                r.font.size = Pt(size)
 
 
 def _fill_body(slide, idx: int, lines: list[str], size: int | None = None) -> None:
@@ -119,6 +130,10 @@ def _fill_body(slide, idx: int, lines: list[str], size: int | None = None) -> No
     for line in lines[1:]:
         tf.add_paragraph().text = line
     if size:
+        # Подбираем кегль, при котором все пункты помещаются в область (отступ маркера ~1 см, интервал между пунктами).
+        w, h = ph.width - Cm(1.3), ph.height - Cm(0.3)
+        while size > 14 and sum(text_lines(t, w, size) for t in lines) * size * 1.2 + len(lines) * size * 0.5 > Emu(h).pt:
+            size -= 1
         for p in tf.paragraphs:
             for r in p.runs:
                 r.font.size = Pt(size)
@@ -252,15 +267,18 @@ def _kpi_cards(slide, s: Slide) -> None:
     n = len(s.items)
     gap = Cm(0.8)
     card_w = int((width - gap * (n - 1)) / n)
-    card_h = Cm(7.5)
-    y = top + int((height - card_h) / 2) - Cm(1)
     inner = card_w - Cm(1.0)
     values = [_text(i.value) for i in s.items]
     texts = [_text(i.text) for i in s.items]
     # Цифра и подпись делят высоту карточки; кегль общий для всех карточек, чтобы ряд выглядел ровно.
     long_value = any(len(v) > 8 for v in values)
     v_size = common_size(values, inner, Cm(2.6), (32 if n <= 3 else 26) if long_value else (44 if n <= 3 else 34), 20)
-    t_size = common_size(texts, inner, card_h - Cm(1.2) - Pt(v_size * 1.2 + 6), 18 if n <= 3 else 16, 14)
+    room = height - Cm(0.5) - Cm(1.2) - Pt(v_size * 1.2 + 6)  # под подпись, если карточка займёт всю высоту
+    t_size = common_size(texts, inner, room, 18 if n <= 3 else 16, 14)
+    # Карточка 7,5 см, а с длинной подписью — выше, но в пределах области содержимого.
+    need = Cm(1.4) + Pt(v_size * 1.2 + 6) + max((text_height(t, inner, t_size) for t in texts), default=0)
+    card_h = max(Cm(7.5), min(height - Cm(0.5), need))
+    y = top + max(0, int((height - card_h) / 2) - Cm(1))
     for i, item in enumerate(s.items):
         x = left + i * (card_w + gap)
         card = _block(slide, x, y, card_w, card_h, fill=CARD)
@@ -277,6 +295,27 @@ def _kpi_cards(slide, s: Slide) -> None:
         _run(p2, texts[i], t_size)
 
 
+def number_format(raws: list[str]) -> str:
+    """Числовой формат подписей диаграммы по записи чисел в источнике.
+
+    Подписи привязаны к данным: поменяли число во встроенной таблице — подпись обновилась сама.
+    Пробел между тысячами и единица — литералы, поэтому не зависят от языка PowerPoint;
+    дробная часть отделяется разделителем из языковых настроек (в русских — запятой, как в источнике).
+    """
+    parts = [p for r in raws if (p := split_value(r))]
+    units = {p[2] for p in parts}
+    unit = units.pop() if len(units) == 1 else ""
+    tail = f'" {unit}"' if unit else ""
+    decimals = {p[1] for p in parts}
+    if len(decimals) > 1:  # «72,6» и «64» рядом: «Общий» не допишет «64,0»
+        return f"General{tail}"
+    d = decimals.pop() if decimals else 0
+    frac = "." + "0" * d if d else ""
+    small = f"0{frac}{tail}"
+    grouped = any(re.match(r"\d{1,3}[ \u00a0\u202f]\d{3}", p[0]) for p in parts)
+    return f'[>=1000]#" "##0{frac}{tail};{small}' if grouped else small
+
+
 def _chart(slide, s: Slide) -> None:
     """Нативная диаграмма: данные лежат во встроенной таблице и правятся в PowerPoint."""
     left, top, width, height = _take_area(slide)
@@ -285,7 +324,7 @@ def _chart(slide, s: Slide) -> None:
     labels = [_text(i.text) or _text(i.value) for i, _ in items]
     values = [v for _, v in items]
     horizontal = len(items) > 5 or max((len(lb) for lb in labels), default=0) > 16
-    data = CategoryChartData()
+    data = CategoryChartData(number_format=number_format([_text(i.value) for i, _ in items]))
     data.categories = labels
     data.add_series(_text(s.title) or "Значение", values)
     kind = XL_CHART_TYPE.BAR_CLUSTERED if horizontal else XL_CHART_TYPE.COLUMN_CLUSTERED
@@ -307,23 +346,16 @@ def _chart(slide, s: Slide) -> None:
     fill.gradient_stops[1].color.rgb = TEAL
     series.format.line.fill.background()
 
-    # Подписи значений — ровно так, как число записано в источнике («1,4 млрд», «72,6»), текстом:
-    # числовой формат зависит от языка PowerPoint и показал бы «72.6». Поменяли данные — поправьте и подпись.
+    # Подписи значений берутся из данных в формате источника («1,4 млрд», «72,6», «21 430»).
     plot.has_data_labels = True
-    size = Pt(20 if len(items) <= 5 else 16)
     labels_fmt = plot.data_labels
+    labels_fmt.number_format = data.number_format
+    labels_fmt.number_format_is_linked = False
+    labels_fmt.show_value = True
     labels_fmt.position = XL_LABEL_POSITION.OUTSIDE_END
-    labels_fmt.font.size = size
+    labels_fmt.font.size = Pt(20 if len(items) <= 5 else 16)
     labels_fmt.font.bold = True
     labels_fmt.font.color.rgb = DEEP
-    for idx, (item, _) in enumerate(items):
-        tf = series.points[idx].data_label.text_frame
-        tf.text = _text(item.value)
-        for r in tf.paragraphs[0].runs:
-            r.font.size = size
-            r.font.bold = True
-            r.font.color.rgb = DEEP
-        series.points[idx].data_label.position = XL_LABEL_POSITION.OUTSIDE_END
 
     value_axis = chart.value_axis
     value_axis.visible = False
@@ -541,8 +573,12 @@ def _visual_ok(s: Slide) -> bool:
     items = [i for i in s.items if _text(i.value) or _text(i.text)]
     if len(items) < MIN_ITEMS[s.kind]:
         return False
-    if s.kind in ("chart", "progress"):
-        return all(_number(i.value) is not None for i in items)
+    if s.kind in ("chart", "progress") and any(_number(i.value) is None for i in items):
+        return False
+    if s.kind == "chart" and len({unit_key(_text(i.value)) for i in items}) > 1:
+        return False  # разные единицы на одной оси
+    if s.kind == "focus" and not _text(items[0].value):
+        return False  # главной цифры нет — показывать нечего
     return True
 
 
@@ -556,7 +592,7 @@ def _as_lines(s: Slide) -> list[str]:
 
 def _add(prs, s: Slide, number: bool) -> None:
     slide = prs.slides.add_slide(prs.slide_layouts[LAYOUT.get(s.kind, CONTENT_LAYOUT)])
-    _fill_title(slide, _text(s.title))
+    _fill_title(slide, _text(s.title), fit=LAYOUT.get(s.kind, CONTENT_LAYOUT) == CONTENT_LAYOUT)
     if s.kind in ("title", "closing", "section"):
         _fill_body(slide, 1, [_text(s.subtitle)] if _text(s.subtitle) else [])
     elif s.kind in VISUALS:

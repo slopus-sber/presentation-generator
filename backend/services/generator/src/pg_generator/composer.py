@@ -10,7 +10,7 @@ import re
 from typing import Any
 
 from pg_core.models import Deck, DeckMode, Fact, Item, Segment, Slide
-from pg_core.numbers import DIGIT_RE, NUMBER_RE, parse_value
+from pg_core.numbers import DIGIT_RE, NUMBER_RE, parse_value, unit_key
 
 from .facts import FACT_TOKEN_RE
 from .llm import LLMProvider
@@ -273,6 +273,11 @@ def _slides_from(data: dict[str, Any], ch: Checker, keep_ids: set[str]) -> tuple
             items = [_merge(i) for i in items]
             kind = "bullets"
         if kind == "focus" and not _plain(items[0].value):
+            items = [_merge(i) for i in items]
+            kind = "bullets"
+        if kind == "chart" and len({unit_key(_plain(i.value)) for i in items}) > 1:
+            # «1,4 млрд» и «900 млн» на одной оси дали бы столбцы 1,4 и 900.
+            ch.errors.append(f"{where}: в диаграмме разные единицы измерения — нужна одна единица у всех столбцов")
             items = [_merge(i) for i in items]
             kind = "bullets"
         notes = ch.segments(raw.get("notes", ""), f"{where}, заметки")

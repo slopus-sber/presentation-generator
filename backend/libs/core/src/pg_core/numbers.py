@@ -32,3 +32,22 @@ def parse_value(raw: str) -> float | None:
 
 def find_numbers(text: str) -> list[re.Match[str]]:
     return list(NUMBER_RE.finditer(text))
+
+
+_HEAD = re.compile(rf"^((?:\d{{1,3}}(?:{_SPACE}\d{{3}})+|\d+)(?:[.,](\d+))?)")
+
+
+def split_value(raw: str) -> tuple[str, int, str] | None:
+    """Число в начале строки: (запись числа, знаков после запятой, единица). «98,7 %» → («98,7», 1, «%»)."""
+    raw = raw.strip()
+    m = _HEAD.match(raw)
+    if not m:
+        return None
+    return m.group(1), len(m.group(2) or ""), raw[m.end() :].strip()
+
+
+def unit_key(raw: str) -> str:
+    """Единица для сравнения: «%» и «процентов», «млн» и «млн.» считаются одной."""
+    parts = split_value(raw)
+    unit = (parts[2] if parts else "").lower().rstrip(".")
+    return "%" if unit.startswith("процент") else unit
