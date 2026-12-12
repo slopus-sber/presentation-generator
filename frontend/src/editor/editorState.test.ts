@@ -165,8 +165,8 @@ describe('remote', () => {
   })
 
   it('замена всех слайдов накладывает неподтверждённые правки заново', () => {
-    const pushed = apply([{ type: 'local', ops: [titleOp('Моё')], cid: 'c1', label: 'l', history: 'push' }], loaded())
-    const s = reducer(pushed, { type: 'remote', ops: [{ type: 'replace_slides', slides: [slide('z')] }], revision: 4, author: 'user' })
+    const mine = apply([{ type: 'local', ops: [titleOp('Моё')], cid: 'c1', label: 'l', history: 'push' }], loaded())
+    const s = reducer(mine, { type: 'remote', ops: [{ type: 'replace_slides', slides: [slide('z')] }], revision: 4, author: 'user' })
     expect(s.deck?.slides.map(x => x.id)).toEqual(['z'])
     expect(s.deck?.title).toBe('Моё')
   })
