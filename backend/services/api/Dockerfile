@@ -28,15 +28,14 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # --- runtime: только интерпретатор и готовое окружение ---
 FROM python:3.12-slim-bookworm AS runtime
 
-RUN useradd --create-home --uid 1000 app && mkdir /data && chown app:app /data
+RUN useradd --create-home --uid 1000 app
 WORKDIR /app
 COPY --from=build --chown=app:app /app/.venv /app/.venv
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     API_HOST=0.0.0.0 \
-    API_PORT=8000 \
-    DATA_DIR=/data
+    API_PORT=8000
 
 USER app
 EXPOSE 8000

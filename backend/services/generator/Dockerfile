@@ -35,14 +35,13 @@ RUN apt-get update \
 COPY services/generator/fonts/*.ttf /usr/local/share/fonts/geologica/
 RUN fc-cache -f
 
-RUN useradd --create-home --uid 1000 app && mkdir /data && chown app:app /data
+RUN useradd --create-home --uid 1000 app
 WORKDIR /app
 COPY --from=build --chown=app:app /app/.venv /app/.venv
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     TEMPLATE_PATH=/template/template.pptx \
-    DATA_DIR=/data \
     SOFFICE_PATH=/usr/bin/soffice
 
 USER app

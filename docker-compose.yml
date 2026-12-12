@@ -41,6 +41,8 @@ services:
       context: ./backend
       dockerfile: services/api/Dockerfile
     image: presentation-generator-api
+    # RustFS без healthcheck: если он ещё не поднялся, ensure_bucket падает — перезапускаемся
+    restart: unless-stopped
     env_file:
       - path: .env
         required: false
@@ -58,6 +60,8 @@ services:
       context: ./backend
       dockerfile: services/generator/Dockerfile
     image: presentation-generator-generator
+    # RustFS без healthcheck: если он ещё не поднялся, ensure_bucket падает — перезапускаемся
+    restart: unless-stopped
     env_file:
       - path: .env
         required: false
@@ -73,6 +77,7 @@ services:
   frontend:
     build: ./frontend
     image: presentation-generator-frontend
+    restart: unless-stopped
     ports:
       - "${FRONTEND_PORT:-8080}:8080"
     depends_on:
