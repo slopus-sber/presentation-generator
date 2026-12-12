@@ -8,9 +8,14 @@ type Props = { slides: Slide[]; index: number; onSelect: (index: number) => void
 function usePresentationScreen() {
   const dialog = useRef<HTMLDialogElement>(null)
   const screen = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
   const [playing, setPlaying] = useState(false)
   const close = useCallback(() => { dialog.current?.close() }, [])
-  const stop = useCallback(() => { setPlaying(false) }, [])
+  // Диалог закрылся — фокус возвращается на кнопку «Показ», а не теряется.
+  const stop = useCallback(() => {
+    setPlaying(false)
+    trigger.current?.focus()
+  }, [])
   const start = useCallback(() => {
     dialog.current?.showModal()
     setPlaying(true)
@@ -20,17 +25,21 @@ function usePresentationScreen() {
 
   useEffect(() => {
     const surface = screen.current
+    const button = trigger.current
     const fullscreenChanged = () => {
       if (!document.fullscreenElement) { close() }
     }
     if (playing) { document.addEventListener('fullscreenchange', fullscreenChanged) }
     return () => {
       document.removeEventListener('fullscreenchange', fullscreenChanged)
-      if (playing && surface && document.fullscreenElement === surface) { void document.exitFullscreen() }
+      if (playing && surface && document.fullscreenElement === surface) {
+        // В полноэкранном режиме фокус на кнопку не встаёт — ставим после выхода из него.
+        void document.exitFullscreen().finally(() => { button?.focus() })
+      }
     }
   }, [playing, close])
 
-  return { dialog, screen, playing, start, stop, close }
+  return { dialog, screen, trigger, playing, start, stop, close }
 }
 
 function useNavigation({ slides, index, onSelect }: Props, close: () => void) {
@@ -115,10 +124,10 @@ function Player({ close, ...props }: Props & { close: () => void }) {
 }
 
 export function Slideshow(props: Props) {
-  const { dialog, screen, playing, start, stop, close } = usePresentationScreen()
+  const { dialog, screen, trigger, playing, start, stop, close } = usePresentationScreen()
   return (
     <>
-      <button type="button" className="btn ghost small" onClick={start} title="Показ с текущего слайда">
+      <button ref={trigger} type="button" className="btn ghost small" onClick={start} title="Показ с текущего слайда">
         <span className="ico play" aria-hidden="true" /> Показ
       </button>
       <dialog className="slideshow" ref={dialog} onClose={stop} aria-label="Показ слайдов">

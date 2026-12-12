@@ -66,8 +66,9 @@ a {
   white-space: nowrap;
 }
 
+/* Рамка фокуса — контраст с белым фоном не ниже 3:1 (WCAG 1.4.11), у --sky лишь 2,2:1 */
 :focus-visible {
-  outline: 3px solid var(--sky);
+  outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
 
@@ -1712,7 +1713,7 @@ textarea {
 }
 
 .chat-field:has(textarea:focus-visible) {
-  outline: 3px solid var(--sky);
+  outline: 3px solid var(--blue);
   outline-offset: 2px;
 }
 

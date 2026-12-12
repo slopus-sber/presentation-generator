@@ -271,7 +271,7 @@ def test_render_all_kinds(tmp_path: Path) -> None:
             if sh.has_text_frame:
                 for p in sh.text_frame.paragraphs:
                     for r in p.runs:
-                        assert r.font.size is None or Emu(r.font.size).pt >= 14, (
+                        assert r.font.size is None or Emu(r.font.size).pt >= 18, (
                             sh.name,
                             r.text,
                         )

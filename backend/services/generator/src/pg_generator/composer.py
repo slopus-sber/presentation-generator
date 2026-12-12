@@ -45,7 +45,7 @@ SPECS: dict[str, KindSpec] = {
     "kpi": KindSpec(2, 4, "number", 60),
     "chart": KindSpec(2, 8, "number", 40),
     "pie": KindSpec(2, 6, "number", 40),
-    "progress": KindSpec(2, 5, "number", 70),
+    "progress": KindSpec(2, 5, "number", 50),
     "compare": KindSpec(2, 2, "number", 50),
     "timeline": KindSpec(3, 5, "required", 60),
     "process": KindSpec(3, 4, "label", 70),

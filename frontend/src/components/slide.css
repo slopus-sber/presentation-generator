@@ -35,8 +35,9 @@
   color: var(--ink);
 }
 
+/* Как в экспорте: белый на голубом фоне фразы даёт контраст 2,2:1 */
 .dark .scanvas {
-  color: var(--white);
+  color: var(--ink);
 }
 
 /* Логотип: знак справа сверху на контентных макетах (5), полный — на титуле и разделе (9, 10),
@@ -230,7 +231,7 @@
 .skpi .kval {
   font-size: 44px;
   font-weight: 700;
-  color: var(--blue);
+  color: #006ca2;
   line-height: 1.08;
   overflow-wrap: anywhere;
 }
@@ -519,7 +520,7 @@
 }
 
 .scompare .side.after {
-  background: var(--blue);
+  background: #006ca2;
   color: var(--white);
 }
 
@@ -632,20 +633,15 @@
   gap: 0.8cqi;
 }
 
-.sprocess .s0 {
-  background: #006ca2;
-}
-
-.sprocess .s1 {
-  background: var(--blue);
-}
-
+/* Под белым текстом — только заливки с контрастом от 4,5:1, как в экспорте */
+.sprocess .s0,
 .sprocess .s2 {
-  background: var(--sea);
+  background: var(--blue-dark);
 }
 
+.sprocess .s1,
 .sprocess .s3 {
-  background: var(--teal);
+  background: #006ca2;
 }
 
 .sprocess .s4 {
@@ -731,7 +727,7 @@
   width: 3.8cqi;
   height: 3.8cqi;
   border-radius: 50%;
-  background: var(--blue);
+  background: var(--blue-dark);
   color: var(--white);
   display: grid;
   place-items: center;
@@ -740,7 +736,7 @@
 }
 
 .scards .badge.alt {
-  background: var(--teal);
+  background: #006ca2;
 }
 
 .scards .bhead {
@@ -768,7 +764,7 @@
 
 .sfocus .main {
   border-radius: 1.4cqi;
-  background: var(--blue);
+  background: #006ca2;
   color: var(--white);
   padding: 3cqi;
   display: flex;
