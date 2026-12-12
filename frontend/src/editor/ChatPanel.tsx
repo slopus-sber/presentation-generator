@@ -150,7 +150,7 @@ function hintText(busy: boolean, hasDeck: boolean, { state }: Voice) {
     return 'Распознаём речь — текст появится в поле'
   }
   if (!busy) {
-    return 'Enter — отправить, Shift+Enter — новая строка'
+    return null
   }
   return hasDeck ? 'Ассистент работает — можно продолжать править вручную' : 'Ассистент готовит презентацию'
 }
@@ -163,7 +163,8 @@ function ChatHint({ busy, hasDeck, voice }: { busy: boolean; hasDeck: boolean; v
       </p>
     )
   }
-  return <p className="chat-hint">{hintText(busy, hasDeck, voice)}</p>
+  const hint = hintText(busy, hasDeck, voice)
+  return hint === null ? null : <p className="chat-hint">{hint}</p>
 }
 
 // Голосовой ввод в чате: текст дописывается в поле, Enter во время записи не отправляет.

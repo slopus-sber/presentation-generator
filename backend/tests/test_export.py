@@ -1,9 +1,12 @@
 import asyncio
+import io
 
 import pytest
-from pg_core.models import Deck, ExportJob, JobResult, Segment, Slide
+from docx import Document
+from pg_core.models import Deck, ExportJob, Item, JobResult, Segment, Slide
 from pg_core.storage import EXPORT_MIME
-from pg_generator import convert, pipeline, render_pptx
+from pg_generator import convert, pipeline, render_docx, render_pptx
+from pptx import Presentation
 
 TEMPLATE = render_pptx.TEMPLATE
 
@@ -34,7 +37,53 @@ def test_export_contract_defaults_to_pptx() -> None:
         JobResult(kind="export", run_id="r", project_id="p", ok=True).export_format
         is None
     )
-    assert set(EXPORT_MIME) == {"pptx", "pdf"}
+    assert set(EXPORT_MIME) == {"pptx", "pdf", "docx"}
+
+
+def test_speech_matches_powerpoint_notes() -> None:
+    deck = _deck()
+    deck.slides.append(
+        Slide(kind="closing", title=[Segment(text="Спасибо за внимание!")])
+    )
+    doc = Document(io.BytesIO(render_docx.render(deck)))
+    ppt = Presentation(io.BytesIO(render_pptx.render(deck, TEMPLATE)))
+    assert doc.paragraphs[2].text.startswith("Добрый день!")
+    assert doc.paragraphs[4].text.startswith("Спасибо за внимание!")
+    for i, slide in enumerate(deck.slides):
+        speech = doc.paragraphs[2 * i + 2].text
+        assert speech == slide.speaker_notes()
+        assert speech == ppt.slides[i].notes_slide.notes_text_frame.text
+
+
+def test_export_speech() -> None:
+    deck = _deck()
+    deck.slides[0].notes = "Добрый день!\nПодведём итоги."
+    deck.slides.append(
+        Slide(
+            kind="bullets",
+            title=[Segment(text="Результаты")],
+            items=[Item(value=[Segment(text="Рост")], text=[Segment(text="10 %")])],
+        )
+    )
+    deck.slides.append(Slide(kind="statement", title=[], notes="Спасибо!"))
+    storage = _Storage()
+    deps = pipeline.Deps(llm=None, storage=storage, template=TEMPLATE)  # type: ignore[arg-type]
+    job = ExportJob(run_id="r", project_id="p", deck=deck, revision=1, format="docx")
+    key = asyncio.run(pipeline.export(job, deps, _noop))
+    assert key == "projects/p/exports/r.v2.docx"
+    data, mime = storage.saved[key]
+    assert mime.endswith("wordprocessingml.document")
+    doc = Document(io.BytesIO(data))
+    assert [p.text for p in doc.paragraphs] == [
+        "Итоги года",
+        "Слайд 1. Итоги года",
+        "Добрый день!",
+        "Подведём итоги.",
+        "Слайд 2. Результаты",
+        "Рассмотрим тему «Результаты». Рост — 10 %.",
+        "Слайд 3",
+        "Спасибо!",
+    ]
 
 
 def test_export_pdf_converts_rendered_pptx(monkeypatch: pytest.MonkeyPatch) -> None:

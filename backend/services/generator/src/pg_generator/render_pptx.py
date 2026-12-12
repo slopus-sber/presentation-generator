@@ -42,6 +42,7 @@ from pptx.shapes.autoshape import Shape
 from pptx.shapes.base import BaseShape
 from pptx.shapes.placeholder import SlidePlaceholder
 from pptx.slide import Slide as SlideType
+from pptx.slide import SlideLayout
 from pptx.text.text import TextFrame, _Paragraph
 from pptx.util import Cm, Emu, Pt
 
@@ -210,12 +211,12 @@ def _remove(shape: BaseShape) -> None:
         parent.remove(element)
 
 
-def _add_slide_number(slide: SlideType) -> None:
+def _add_slide_number(slide: SlideType, layout: SlideLayout) -> None:
     """Копирует плейсхолдер номера слайда из макета.
 
     python-pptx не переносит его сам, а в нём поле slidenum.
     """
-    for ph in slide.slide_layout.shapes:
+    for ph in layout.shapes:
         if (
             ph.is_placeholder
             and ph.placeholder_format.type == PP_PLACEHOLDER.SLIDE_NUMBER
@@ -1751,6 +1752,10 @@ def _transition(slide: SlideType, kind: str) -> None:
     """Переход к слайду при показе."""
     transition = OxmlElement("p:transition")
     transition.set("spd", "fast")
+    # Длительность в миллисекундах, как в slideshow.css.
+    duration = {"fade": 420, "cover": 550, "wipe": 650}[kind]
+    p14 = "http://schemas.microsoft.com/office/powerpoint/2010/main"
+    transition.set(f"{{{p14}}}dur", str(duration))
     effect = OxmlElement(f"p:{kind}")
     if kind in {"cover", "wipe"}:
         effect.set("dir", "d" if kind == "wipe" else "l")
@@ -1796,10 +1801,12 @@ def _add(prs: PresentationType, s: Slide, *, number: bool) -> None:
         lines = [_text(i.text) for i in s.items if _text(i.text)]
         _fill_body(slide, BODY_IDX, lines, size=_bullets_size(lines))
     _hyphenate_long_words(slide)
-    if s.notes:
-        slide.notes_slide.notes_text_frame.text = _clean(s.notes)
+    if notes := s.speaker_notes():
+        slide.notes_slide.notes_text_frame.text = _clean(notes)
     if number:
-        _add_slide_number(slide)
+        # На макете крупной фразы номер сдвинут на иллюстрацию.
+        number_layout = CONTENT_LAYOUT if s.kind == "statement" else layout
+        _add_slide_number(slide, prs.slide_layouts[number_layout])
 
 
 # Язык текста презентации. python-pptx пишет текст без языка, и PowerPoint

@@ -5,9 +5,10 @@ import { useDismiss } from '../lib/useDismiss'
 const FORMATS: { format: ExportFormat; label: string; hint: string }[] = [
   { format: 'pptx', label: 'PowerPoint', hint: 'Можно редактировать' },
   { format: 'pdf', label: 'PDF', hint: 'Для печати и рассылки' },
+  { format: 'docx', label: 'Речь докладчика (DOCX)', hint: 'Текст выступления по слайдам' },
 ]
 
-const BUSY: Record<ExportTarget, string> = { pptx: 'Готовим файл…', pdf: 'Готовим PDF…', disk: 'Сохраняем на Диск…' }
+const BUSY: Record<ExportTarget, string> = { pptx: 'Готовим файл…', pdf: 'Готовим PDF…', docx: 'Готовим речь…', disk: 'Сохраняем на Диск…' }
 
 type Props = {
   exporting: ExportTarget | null
@@ -33,21 +34,21 @@ function MenuItem<T>({ value, label, hint, onPick }: { value: T; label: string; 
   )
 }
 
-function DiskItems({ disk, onPick }: { disk: YandexStatus; onPick: (action: 'save' | 'disconnect') => void }) {
+function DiskItems({ disk, onPick }: { disk: YandexStatus | null; onPick: (action: 'save' | 'disconnect') => void }) {
   const disconnect = useCallback(() => {
     onPick('disconnect')
   }, [onPick])
-  const account = disk.login === '' ? '' : ` · ${disk.login}`
+  const account = disk !== null && disk.login !== '' ? ` · ${disk.login}` : ''
   return (
     <>
       <hr className="menu-sep" />
       <MenuItem
         value="save"
         label="На Яндекс Диск"
-        hint={disk.connected ? `Сохранить презентацию на ваш Диск${account}` : 'Войти через Яндекс и сохранить презентацию'}
+        hint={disk?.connected === true ? `Сохранить презентацию на ваш Диск${account}` : 'Войти через Яндекс и сохранить презентацию'}
         onPick={onPick}
       />
-      {disk.connected && (
+      {disk?.connected === true && (
         <button type="button" role="menuitem" className="menu-minor" onClick={disconnect}>
           Отключить Яндекс Диск
         </button>
@@ -95,7 +96,7 @@ export function ExportMenu({ exporting, disabled, disk, onExport, onDisk, onDisk
           {FORMATS.map((f) => (
             <MenuItem key={f.format} value={f.format} label={f.label} hint={f.hint} onPick={pickFormat} />
           ))}
-          {disk?.available === true && <DiskItems disk={disk} onPick={pickDisk} />}
+          <DiskItems disk={disk} onPick={pickDisk} />
         </div>
       )}
     </div>

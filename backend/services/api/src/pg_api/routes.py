@@ -30,7 +30,7 @@ from pg_core.models import (
     GenerateJob,
     SourceFile,
 )
-from pg_core.storage import EXPORT_MIME, Storage
+from pg_core.storage import EXPORT_MIME, Storage, export_suffix
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -698,7 +698,7 @@ class ExportRequest(BaseModel):
 async def request_export(
     project_id: str, db: Db, principal: Me, body: ExportRequest | None = None
 ) -> dict[str, Any]:
-    """Готовый файл (PPTX или PDF) для текущей ревизии или запуск сборки.
+    """Готовый файл (PPTX, PDF или DOCX) для текущей ревизии или запуск сборки.
 
     О готовности сообщит WebSocket (событие export).
     """
@@ -717,6 +717,7 @@ async def request_export(
                 Export.project_id == project.id,
                 Export.revision == deck_row.revision,
                 Export.format == fmt,
+                Export.s3_key.endswith(export_suffix(fmt)),
             )
             .limit(1)
         )
@@ -752,7 +753,7 @@ async def request_export(
     "/exports/{export_id}/file", responses={404: {"description": "Файл не найден"}}
 )
 async def download_export(export_id: str, db: Db, principal: Me) -> StreamingResponse:
-    """Скачивание собранного файла (PPTX или PDF)."""
+    """Скачивание собранного файла (PPTX, PDF или DOCX)."""
     try:
         export = await db.get(Export, uuid.UUID(export_id))
     except ValueError:

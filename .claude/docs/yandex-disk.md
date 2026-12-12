@@ -4,7 +4,7 @@
 
 ## Сценарий
 
-1. Меню «Скачать» → «На Яндекс Диск» (пункт виден, только если на сервере заданы `YANDEX_CLIENT_ID` и `YANDEX_CLIENT_SECRET`).
+1. Меню «Скачать» → «На Яндекс Диск» (пункт виден всегда, для выгрузки нужны `YANDEX_CLIENT_ID` и `YANDEX_CLIENT_SECRET` на сервере).
 2. Диск не подключён → браузер уходит на `GET /api/integrations/yandex/login?next=/p/{id}?then=disk` → `https://oauth.yandex.ru/authorize` (code flow + PKCE S256, `state` и `code_verifier` в Redis `pg:oauth:yandex:{state}` на 10 минут, одноразово).
 3. Яндекс возвращает на `GET /api/integrations/yandex/callback?code&state`. api берёт владельца из одноразового `state` (не из cookie — см. ниже), меняет код на токены (`POST https://oauth.yandex.ru/token`, `client_secret` + `code_verifier`), берёт логин из `GET /v1/disk`, сохраняет в `yandex_disk` и редиректит на `next` с `?yandex=connected|denied|error`. Редактор, увидев `connected` и `then=disk`, сам продолжает сохранение.
 4. `POST /api/projects/{id}/exports` с `{"format": "pptx", "destination": "yandex_disk"}`. Нет подключения → 409. Готовый файл этой ревизии → загрузка сразу; иначе ставится `ExportJob`, run_id запоминается в Redis `pg:disk:pending:{run}`, и `results._exported` после коммита запускает загрузку вместо события `export`.

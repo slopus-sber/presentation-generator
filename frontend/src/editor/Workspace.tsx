@@ -1,5 +1,5 @@
 import type { Slide } from '../api/types'
-import { exportFallback } from '../lib/ops'
+import { exportFallback, plain } from '../lib/ops'
 import type { EditorState } from './editorState'
 import { NotesField } from './NotesField'
 import { Stage, type CursorHub } from './Stage'
@@ -39,7 +39,6 @@ type Props = {
   slide: Slide | null
   index: number
   readOnly: boolean
-  edited: boolean
   flash: string | null
   actions: Actions
   deleted: ReturnType<typeof useDeleteUndo>
@@ -47,19 +46,31 @@ type Props = {
   onSelect: (i: number) => void
 }
 
+// Как Slide.speaker_notes в pg_core. До ручной правки текст следует за заголовком.
+function speakerNotes(slide: Slide) {
+  if (slide.notes.trim() !== '') { return slide.notes }
+  const title = plain(slide.title).trim().replaceAll(/\s+/gu, ' ')
+  if (slide.kind === 'title') {
+    return title === '' ? 'Добрый день! Начнём наше выступление.' : `Добрый день! Тема моего выступления — «${title}».`
+  }
+  if (slide.kind === 'closing' || /^спасибо за внимание[.!]*$/iu.test(title)) {
+    return 'Спасибо за внимание! С удовольствием отвечу на ваши вопросы.'
+  }
+  return ''
+}
+
 // Миниатюры, текущий слайд с правкой на месте и заметки докладчика.
-export function Workspace({ slides, slide, index, readOnly, edited, flash, actions, deleted, cursors, onSelect }: Props) {
+export function Workspace({ slides, slide, index, readOnly, flash, actions, deleted, cursors, onSelect }: Props) {
   // Почему слайд в PPTX выйдет обычным списком.
   const fallback = slide ? exportFallback(slide) : null
   return (
     <>
       <Thumbs slides={slides} current={index} cursors={cursors} onSelect={onSelect} flash={flash} onMove={readOnly ? undefined : actions.onThumbMove} />
       <main className="canvas">
-        {slide && <Stage cursors={cursors} slide={slide} n={index + 1} edit={readOnly ? undefined : actions.edit} />}
+        {slide && <Stage count={slides.length} onSelect={onSelect} cursors={cursors} slide={slide} n={index + 1} edit={readOnly ? undefined : actions.edit} />}
         {fallback !== null && <p className="edit-hint warn">{fallback}</p>}
         {readOnly && <p className="edit-hint">У вас доступ только на просмотр. Скачать презентацию можно кнопкой «Скачать» сверху.</p>}
-        {!readOnly && !edited && <p className="edit-hint">Нажмите на текст, чтобы изменить его. Наведите на пункт: «+» добавит новый рядом, «×» удалит.</p>}
-        {slide && <NotesField key={slide.id} notes={slide.notes} readOnly={readOnly} onCommit={actions.onNotes} />}
+        {slide && <NotesField key={slide.id} notes={speakerNotes(slide)} readOnly={readOnly} onCommit={actions.onNotes} />}
       </main>
       {deleted.deletedN !== null && <UndoToast n={deleted.deletedN} onRestore={deleted.restore} onClose={deleted.hide} />}
     </>

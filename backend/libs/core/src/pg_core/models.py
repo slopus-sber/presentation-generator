@@ -55,7 +55,7 @@ SlideKind = Literal[
 ]
 DeckMode = Literal["grounded", "topic"]
 RunKind = Literal["generate", "edit", "export"]
-ExportFormat = Literal["pptx", "pdf"]
+ExportFormat = Literal["pptx", "pdf", "docx"]
 RunStatus = Literal["queued", "running", "done", "error"]
 
 # Этапы генерации в порядке выполнения; индекс этапа уходит в событие прогресса.
@@ -133,6 +133,20 @@ class Slide(BaseModel):
     subtitle: list[Segment] = Field(default_factory=list)
     items: list[Item] = Field(default_factory=list)
     notes: str = ""
+
+    def speaker_notes(self) -> str:
+        """Текст для заметок и речи, включая старые слайды без заметок."""
+        if self.notes.strip():
+            return self.notes
+        title = " ".join("".join(part.text for part in self.title).split())
+        if self.kind == "title":
+            if title:
+                return f"Добрый день! Тема моего выступления — «{title}»."
+            return "Добрый день! Начнём наше выступление."
+        thanks = title.casefold().rstrip(".!") == "спасибо за внимание"
+        if self.kind == "closing" or thanks:
+            return "Спасибо за внимание! С удовольствием отвечу на ваши вопросы."
+        return ""
 
 
 class Deck(BaseModel):
