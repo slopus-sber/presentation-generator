@@ -20,27 +20,33 @@ export function targetWhat(slide: Slide, t: Target): string {
   if (t.part === 'slide') {
     return 'весь слайд'
   }
-  const i = slide.items.findIndex((it) => it.id === t.item_id)
-  if (slide.kind === 'table') {
-    return i === 0 ? 'шапка таблицы' : `строка ${String(i)}`
+  const index = slide.items.findIndex(it => it.id === t.item_id)
+  if (slide.kind !== 'table') {
+    return `пункт ${String(index + 1)}`
   }
-  return `пункт ${String(i + 1)}`
+  if (index === 0) {
+    return 'шапка таблицы'
+  }
+  return `строка ${String(index)}`
 }
 
-/** «Слайд 3 · заголовок»; null — элемента уже нет в документе. */
-export function targetLabel(slides: Slide[], t: Target): string | null {
-  const n = slides.findIndex((s) => s.id === t.slide_id)
+/** «Слайд 3 · заголовок»; undefined — элемента уже нет в документе. */
+export function targetLabel(slides: Slide[], t: Target): string | undefined {
+  const n = slides.findIndex(s => s.id === t.slide_id)
   const slide = slides[n]
-  if (!slide || (t.part === 'item' && !slide.items.some((it) => it.id === t.item_id))) {
-    return null
+  if (!slide || (t.part === 'item' && !slide.items.some(it => it.id === t.item_id))) {
+    return undefined
   }
   return `Слайд ${String(n + 1)} · ${targetWhat(slide, t)}`
 }
 
 /** Убирает выделение удалённых слайдов и пунктов. Тот же массив, если убирать нечего. */
 export function pruneTargets(slides: Slide[], targets: Target[]): Target[] {
-  const kept = targets.filter((t) => targetLabel(slides, t) !== null)
-  return kept.length === targets.length ? targets : kept
+  const kept = targets.filter(t => targetLabel(slides, t) !== undefined)
+  if (kept.length === targets.length) {
+    return targets
+  }
+  return kept
 }
 
 /**
@@ -51,21 +57,21 @@ export function toggleTargets(current: Target[], picked: Target[]): Target[] {
   if (picked.length === 0) {
     return current
   }
-  const keys = new Set(current.map((t) => targetKey(t)))
-  if (picked.every((t) => keys.has(targetKey(t)))) {
-    const drop = new Set(picked.map((t) => targetKey(t)))
-    return current.filter((t) => !drop.has(targetKey(t)))
+  const keys = new Set(current.map(t => targetKey(t)))
+  if (picked.every(t => keys.has(targetKey(t)))) {
+    const drop = new Set(picked.map(t => targetKey(t)))
+    return current.filter(t => !drop.has(targetKey(t)))
   }
-  const slides = new Set(picked.map((t) => t.slide_id))
-  const whole = new Set(picked.filter((t) => t.part === 'slide').map((t) => t.slide_id))
-  const next = current.filter((t) => {
+  const slides = new Set(picked.map(t => t.slide_id))
+  const whole = new Set(picked.filter(t => t.part === 'slide').map(t => t.slide_id))
+  const next = current.filter(t => {
     if (!slides.has(t.slide_id)) {
       return true
     }
     // Новый выбор всего слайда снимает его части, выбор части — весь слайд.
-    return whole.has(t.slide_id) ? false : t.part !== 'slide'
+    return !whole.has(t.slide_id) && t.part !== 'slide'
   })
-  const seen = new Set(next.map((t) => targetKey(t)))
+  const seen = new Set(next.map(t => targetKey(t)))
   for (const t of picked) {
     if (!seen.has(targetKey(t))) {
       seen.add(targetKey(t))
@@ -75,15 +81,15 @@ export function toggleTargets(current: Target[], picked: Target[]): Target[] {
   return next.slice(0, MAX_TARGETS)
 }
 
-export type Candidate = { target: Target; els: HTMLElement[] }
+export interface Candidate { target: Target; els: HTMLElement[] }
 
 /** Пункт по data-item: у ячеек шапки таблицы к id пункта добавлен номер столбца. */
-function itemIdOf(slide: Slide, raw: string): string | null {
-  const exact = slide.items.find((it) => it.id === raw)
+function itemIdOf(slide: Slide, raw: string): string | undefined {
+  const exact = slide.items.find(it => it.id === raw)
   if (exact) {
     return exact.id
   }
-  return slide.items.find((it) => raw.startsWith(`${it.id}-`))?.id ?? null
+  return slide.items.find(it => raw.startsWith(`${it.id}-`))?.id
 }
 
 /** Элементы слайда, которые можно выделить: заголовок, подзаголовок и пункты. */
@@ -98,10 +104,10 @@ export function candidates(root: HTMLElement, slide: Slide): Candidate[] {
     out.push({ target: { slide_id: slide.id, part: 'subtitle' }, els: [sub] })
   }
   const items = new Map<string, HTMLElement[]>()
-  for (const el of root.querySelectorAll<HTMLElement>('[data-item]')) {
-    const id = itemIdOf(slide, el.dataset['item'] ?? '')
-    if (id !== null) {
-      items.set(id, [...(items.get(id) ?? []), el])
+  for (const element of root.querySelectorAll<HTMLElement>('[data-item]')) {
+    const id = itemIdOf(slide, element.dataset['item'] ?? '')
+    if (id !== undefined) {
+      items.set(id, [...(items.get(id) ?? []), element])
     }
   }
   for (const [id, els] of items) {
@@ -110,19 +116,24 @@ export function candidates(root: HTMLElement, slide: Slide): Candidate[] {
   return out
 }
 
-export type Rect = { left: number; top: number; right: number; bottom: number }
+export interface Rect { left: number; top: number; right: number; bottom: number }
 
 function rectsOf(c: Candidate): DOMRect[] {
-  return c.els.map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0)
+  return c.els.map(element => element.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0)
+}
+
+/** Точка внутри рамки, включая края. */
+function contains(r: DOMRect, x: number, y: number): boolean {
+  return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
 }
 
 /** Самый маленький элемент под точкой: у вложенных пунктов выбирается внутренний. */
-export function pickAt(cands: Candidate[], x: number, y: number): Target | null {
-  let best: Target | null = null
+export function pickAt(cands: Candidate[], x: number, y: number): Target | undefined {
+  let best: Target | undefined
   let area = Infinity
   for (const c of cands) {
     for (const r of rectsOf(c)) {
-      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && r.width * r.height < area) {
+      if (contains(r, x, y) && r.width * r.height < area) {
         area = r.width * r.height
         best = c.target
       }
@@ -134,20 +145,20 @@ export function pickAt(cands: Candidate[], x: number, y: number): Target | null 
 /** Элементы, которые задевает рамка. */
 export function pickInRect(cands: Candidate[], box: Rect): Target[] {
   return cands
-    .filter((c) => rectsOf(c).some((r) => r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top))
-    .map((c) => c.target)
+    .filter(c => rectsOf(c).some(r => r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top))
+    .map(c => c.target)
 }
 
 /** Рамка элемента на экране: объединение рамок всех его частей. */
-export function boundsOf(c: Candidate): Rect | null {
+export function boundsOf(c: Candidate): Rect | undefined {
   const rs = rectsOf(c)
   if (rs.length === 0) {
-    return null
+    return undefined
   }
   return {
-    left: Math.min(...rs.map((r) => r.left)),
-    top: Math.min(...rs.map((r) => r.top)),
-    right: Math.max(...rs.map((r) => r.right)),
-    bottom: Math.max(...rs.map((r) => r.bottom)),
+    left: Math.min(...rs.map(r => r.left)),
+    top: Math.min(...rs.map(r => r.top)),
+    right: Math.max(...rs.map(r => r.right)),
+    bottom: Math.max(...rs.map(r => r.bottom)),
   }
 }
