@@ -1,8 +1,11 @@
 """Ключи и каналы Redis, общие для api и generator."""
 
-JOBS_KEY = "pg:jobs"  # задания JobEnvelope (RPUSH → BLPOP), читает generator
-RESULTS_KEY = "pg:results"  # итоги JobResult (RPUSH → BLPOP), читает api и пишет в PostgreSQL
-RUN_TTL = 24 * 3600  # последнее событие прогресса хранится сутки
+# Задания JobEnvelope (RPUSH → BLPOP), читает generator.
+JOBS_KEY = "pg:jobs"
+# Итоги JobResult (RPUSH → BLPOP), читает api и пишет в PostgreSQL.
+RESULTS_KEY = "pg:results"
+# Последнее событие прогресса хранится сутки.
+RUN_TTL = 24 * 3600
 
 
 def project_channel(project_id: str) -> str:
@@ -11,5 +14,8 @@ def project_channel(project_id: str) -> str:
 
 
 def run_key(run_id: str) -> str:
-    """Последнее событие прогресса запуска — чтобы показать его после перезагрузки страницы."""
+    """Последнее событие прогресса запуска.
+
+    Нужно, чтобы показать его после перезагрузки страницы.
+    """
     return f"pg:run:{run_id}"

@@ -1,6 +1,7 @@
 """Контекст проекта для повторных обращений к LLM (правки через чат).
 
-Хранится в S3 рядом с исходниками: обезличенный текст с метками фактов, реестр фактов и карта ПДн.
+Хранится в S3 рядом с исходниками: обезличенный текст с метками фактов,
+реестр фактов и карта ПДн.
 Карта ПДн шифруется ключом PII_KEY и расшифровывается только внутри generator.
 """
 
@@ -37,30 +38,49 @@ def _fernet() -> Fernet:
 
 
 class ProjectContext(BaseModel):
+    """Сохранённый контекст проекта для правок через чат."""
+
     mode: DeckMode
-    request: str  # обезличенная задача пользователя
-    text: str  # обезличенный источник с метками «78,4⟦F-12⟧» (пусто в режиме «по теме»)
+    # Обезличенная задача пользователя.
+    request: str
+    # Обезличенный источник с метками «78,4⟦F-12⟧» (пусто в режиме «по теме»).
+    text: str
     facts: dict[str, Fact]
     pii_encrypted: str
 
     @property
     def pii(self) -> PiiMap:
-        return PiiMap.from_dict(json.loads(_fernet().decrypt(self.pii_encrypted.encode())))
+        """Расшифрованная карта ПДн."""
+        return PiiMap.from_dict(
+            json.loads(_fernet().decrypt(self.pii_encrypted.encode()))
+        )
 
     @staticmethod
     def encrypt(pii: PiiMap) -> str:
-        return _fernet().encrypt(json.dumps(pii.to_dict(), ensure_ascii=False).encode()).decode()
+        """Зашифрованная карта ПДн для хранения."""
+        return (
+            _fernet()
+            .encrypt(json.dumps(pii.to_dict(), ensure_ascii=False).encode())
+            .decode()
+        )
 
 
 def context_key(project_id: str) -> str:
+    """Ключ контекста проекта в хранилище."""
     return f"projects/{project_id}/context.json"
 
 
 async def save(storage: Storage, project_id: str, ctx: ProjectContext) -> None:
-    await storage.put(context_key(project_id), ctx.model_dump_json().encode(), "application/json")
+    """Сохраняет контекст проекта."""
+    await storage.put(
+        context_key(project_id), ctx.model_dump_json().encode(), "application/json"
+    )
 
 
 async def load(storage: Storage, project_id: str) -> ProjectContext | None:
+    """Контекст проекта; у старых проектов его может не быть."""
     if not await storage.exists(context_key(project_id)):
         return None
-    return ProjectContext.model_validate_json(await storage.get(context_key(project_id)))
+    return ProjectContext.model_validate_json(
+        await storage.get(context_key(project_id))
+    )
