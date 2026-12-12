@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import type { ChatMessage, RunInfo } from '../api/types'
+import { VoiceButton } from '../components/VoiceButton'
+import { joinText, useVoice, voiceSupported, type Voice } from '../lib/useVoice'
 
 const SUGGESTIONS = ['Сократи текст на слайдах', 'Добавь слайд с выводами', 'Сделай тон официальнее', 'Раздели самый длинный слайд на два']
 
@@ -89,7 +91,9 @@ function Suggestions({ userEdits, onPick }: { userEdits: boolean; onPick: (t: st
   )
 }
 
-function ChatForm({ text, busy, hasDeck, onText, onSubmit }: { text: string; busy: boolean; hasDeck: boolean; onText: (t: string) => void; onSubmit: () => void }) {
+type FormProps = { text: string; busy: boolean; hasDeck: boolean; voice: Voice; onText: (t: string) => void; onSubmit: () => void }
+
+function ChatForm({ text, busy, hasDeck, voice, onText, onSubmit }: FormProps) {
   const submit = useCallback(
     (e: { preventDefault: () => void }) => {
       e.preventDefault()
@@ -127,6 +131,7 @@ function ChatForm({ text, busy, hasDeck, onText, onSubmit }: { text: string; bus
           rows={2}
           maxLength={4000}
         />
+        {voiceSupported() && <VoiceButton state={voice.state} disabled={false} onToggle={voice.toggle} />}
         <button type="submit" className="btn primary send-ico" disabled={busy || text.trim() === ''} aria-label="Отправить">
           <span className="ico send" aria-hidden="true" />
         </button>
@@ -136,6 +141,48 @@ function ChatForm({ text, busy, hasDeck, onText, onSubmit }: { text: string; bus
 }
 
 const runText = (run: RunInfo) => (run.message === '' ? (run.kind === 'edit' ? 'Выполняю просьбу…' : 'Начинаю работу…') : run.message)
+
+function hintText(busy: boolean, hasDeck: boolean, { state }: Voice) {
+  if (state === 'recording') {
+    return 'Идёт запись — нажмите ■, чтобы закончить'
+  }
+  if (state === 'sending') {
+    return 'Распознаём речь — текст появится в поле'
+  }
+  if (!busy) {
+    return null
+  }
+  return hasDeck ? 'Ассистент работает — можно продолжать править вручную' : 'Ассистент готовит презентацию'
+}
+
+function ChatHint({ busy, hasDeck, voice }: { busy: boolean; hasDeck: boolean; voice: Voice }) {
+  if (voice.error !== null && voice.state === 'idle') {
+    return (
+      <p className="chat-hint err" role="alert">
+        {voice.error}
+      </p>
+    )
+  }
+  const hint = hintText(busy, hasDeck, voice)
+  return hint === null ? null : <p className="chat-hint">{hint}</p>
+}
+
+// Голосовой ввод в чате: текст дописывается в поле, Enter во время записи не отправляет.
+function useChatVoice(setText: (update: (current: string) => string) => void, submit: () => void) {
+  const dictate = useCallback(
+    (t: string) => {
+      setText((current) => joinText(current, t))
+    },
+    [setText],
+  )
+  const voice = useVoice(dictate)
+  const submitText = useCallback(() => {
+    if (voice.state === 'idle') {
+      submit()
+    }
+  }, [voice.state, submit])
+  return { voice, submitText }
+}
 
 // Отправка сообщения: поле очищается, только если сервер принял просьбу и отправлен набранный текст.
 function useSend(onSend: Props['onSend'], blocked: boolean) {
@@ -172,6 +219,7 @@ export function ChatPanel({ messages, run, hasDeck, canUndoAi, onUndoAi, onShowA
   const userEdits = messages.filter((m) => m.role === 'user').length > 1
   const list = useRef<HTMLOListElement>(null)
   const busy = run !== null || sending
+  const { voice, submitText } = useChatVoice(setText, submit)
 
   useEffect(() => {
     const el = list.current
@@ -206,11 +254,9 @@ export function ChatPanel({ messages, run, hasDeck, canUndoAi, onUndoAi, onShowA
       {readOnly ? (
         <p className="chat-hint">Просить ассистента о правках могут владелец и те, у кого доступ на редактирование.</p>
       ) : (
-        <ChatForm text={text} busy={busy} hasDeck={hasDeck} onText={setText} onSubmit={submit} />
+        <ChatForm text={text} busy={busy} hasDeck={hasDeck} voice={voice} onText={setText} onSubmit={submitText} />
       )}
-      {!readOnly && busy && (
-        <p className="chat-hint">{hasDeck ? 'Ассистент работает — можно продолжать править вручную' : 'Ассистент готовит презентацию'}</p>
-      )}
+      {!readOnly && <ChatHint busy={busy} hasDeck={hasDeck} voice={voice} />}
     </aside>
   )
 }

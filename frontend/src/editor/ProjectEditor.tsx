@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ChatPanel } from './ChatPanel'
 import { EditorTop } from './EditorTop'
 import { NoDeck } from './GenerationProgress'
 import { LiveGeneration } from './LiveGeneration'
-import { Notice, Toast } from './Notices'
-import { useAiFlash, useChatOpen, useLeaveWarning, useLiveGeneration, useToast, useUndoKeys, useYandexDisk } from './pageHooks'
+import { Notice } from './Notices'
+import { useAiFlash, useChatOpen, useDeleteUndo, useLeaveWarning, useLiveGeneration, useUndoKeys, useYandexDisk } from './pageHooks'
 import type { useEditor } from './useEditor'
 import { useSlideActions } from './useSlideActions'
 import { EditorToolbar, Workspace } from './Workspace'
@@ -37,29 +37,29 @@ function useWorkspace(editor: Editor) {
   const [current, setCurrent] = useState(0)
   const index = Math.min(current, Math.max(0, slides.length - 1))
   const slide = slides[index] ?? null
-  const [toast, setToast] = useToast()
-  // Глубина стека отмены сразу после смены вида: «Отменить» в тосте отменяет только её.
-  const toastStepRef = useRef(0)
-  const undoDepth = state.undo.length
-  const actions = useSlideActions({ slide, slides, index, commit, setCurrent, setToast, undoDepth, toastStepRef })
+  const raw = useSlideActions({ slide, slides, index, commit, setCurrent })
+  const deleted = useDeleteUndo(state.undo.at(-1)?.label, undo, setCurrent)
+  const { remember } = deleted
+  const actions = useMemo(
+    () => ({
+      ...raw,
+      onDelete: () => {
+        remember(index)
+        raw.onDelete()
+      },
+    }),
+    [raw, remember, index],
+  )
   const readOnly = state.project?.role === 'viewer' || state.revoked
   useUndoKeys(undo, redo, readOnly)
   useLeaveWarning(state.pending.length > 0 && !state.revoked)
-  const topLabel = state.undo.at(-1)?.label
-  const undoToast = useCallback(() => {
-    // Отменяем только смену вида, если после неё не было других правок.
-    if (undoDepth === toastStepRef.current && topLabel === 'смена вида слайда') {
-      undo()
-    }
-    setToast(null)
-  }, [undo, setToast, undoDepth, topLabel])
-  return { slides, slide, index, setCurrent, actions, readOnly, toast, undoToast }
+  return { slides, slide, index, setCurrent, actions, readOnly, deleted }
 }
 
 export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
   const { state, commit, undo, redo, exportDeck, exportToDisk, notify, setSharing, dismissNotice } = editor
   const { deck, project, run } = state
-  const { slides, slide, index, setCurrent, actions, readOnly, toast, undoToast } = useWorkspace(editor)
+  const { slides, slide, index, setCurrent, actions, readOnly, deleted } = useWorkspace(editor)
   const { chatOpen, toggleChat, openChat, closeChat, sendText } = useChat(editor, index)
   const { flash, showAi } = useAiFlash(state.aiChange, slides, setCurrent)
   const { disk, disconnect } = useYandexDisk(id, exportToDisk, notify)
@@ -74,7 +74,7 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
 
   return (
     <div className={`page editor${chatOpen ? ' with-chat' : ''}${gen.entered ? ' editor-enter' : ''}`}>
-      <EditorTop state={state} project={project} readOnly={readOnly} slides={slides} index={index} chatOpen={chatOpen} disk={disk} commit={commit} onSelect={setCurrent} onSharing={setSharing} onToggleChat={toggleChat} onExport={exportDeck} onDisk={exportToDisk} onDiskDisconnect={disconnect} />
+      <EditorTop state={state} cursors={editor.cursors} project={project} readOnly={readOnly} slides={slides} index={index} chatOpen={chatOpen} disk={disk} commit={commit} onSelect={setCurrent} onSharing={setSharing} onToggleChat={toggleChat} onExport={exportDeck} onDisk={exportToDisk} onDiskDisconnect={disconnect} />
       {state.revoked && (
         <div className="notice" role="alert">
           <span>
@@ -87,7 +87,7 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
       {showDeck && !readOnly && <EditorToolbar state={state} slide={slide} index={index} count={slides.length} actions={actions} undo={undo} redo={redo} />}
       {state.notice !== null && <Notice notice={state.notice} link={state.noticeLink} onDismiss={dismissNotice} />}
       <div className={`ebody${showDeck ? '' : ' no-deck'}`}>
-        {showDeck && <Workspace slides={slides} slide={slide} index={index} readOnly={readOnly} flash={flash} actions={actions} onSelect={setCurrent} />}
+        {showDeck && <Workspace slides={slides} slide={slide} index={index} readOnly={readOnly} deleted={deleted} cursors={editor.cursors} flash={flash} actions={actions} onSelect={setCurrent} />}
         {gen.show && (
           <main className="live-main">
             <LiveGeneration draft={gen.draft} run={gen.run} planned={gen.planned} stages={gen.stages} finished={gen.finished} onDone={gen.finish} />
@@ -101,7 +101,6 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
         {chatOpen && <ChatPanel messages={state.messages} run={run} hasDeck={deck !== null} canUndoAi={state.undo.at(-1)?.label === 'правка ассистента'} onUndoAi={undo} onShowAi={showAi} readOnly={readOnly} onSend={sendText} onClose={closeChat} />}
       </div>
       {run && showDeck && <output className="ai-strip">Ассистент вносит правки… можно продолжать работать, изменения появятся автоматически</output>}
-      {toast !== null && !run && <Toast text={toast} onUndo={undoToast} />}
     </div>
   )
 }

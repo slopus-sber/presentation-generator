@@ -93,8 +93,7 @@ def _used_facts(slides: list[Slide]) -> set[str]:
         for part in (
             s.title,
             s.subtitle,
-            *(i.text for i in s.items),
-            *(i.value for i in s.items),
+            *(part for i in s.items for part in i.parts()),
         )
         for seg in part
         if seg.fact

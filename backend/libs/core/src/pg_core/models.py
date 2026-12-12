@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 # Версия контракта сообщений очереди. Меняется при несовместимых правках моделей ниже.
-CONTRACT_VERSION = 5
+CONTRACT_VERSION = 6
 
 SlideKind = Literal[
     "title",
@@ -36,6 +36,22 @@ SlideKind = Literal[
     "cards",
     # Одна главная цифра (первый пункт) и пояснения к ней (остальные).
     "focus",
+    # Таблица: первый пункт — шапка, остальные — строки; value — первый
+    # столбец, cells — остальные столбцы.
+    "table",
+    # Линейный график динамики: value — число, text — период.
+    "line",
+    # Пункты с галочками: value — заголовок пункта, text — пояснение.
+    "checklist",
+    # Пункты со стрелками-шевронами: value — заголовок, text — пояснение.
+    "chevrons",
+    # Блоки с цифрами и блок пояснений: пункты с числом в value — цифры,
+    # пункты без числа — пояснения.
+    "blocks",
+    # Диаграмма и выводы рядом: пункты с числом — столбцы, без числа — выводы.
+    "insights",
+    # Цитата на заливке: text — цитата, value — автор или источник.
+    "quote",
 ]
 DeckMode = Literal["grounded", "topic"]
 RunKind = Literal["generate", "edit", "export"]
@@ -99,6 +115,12 @@ class Item(BaseModel):
     id: str = Field(default_factory=new_id)
     text: list[Segment] = Field(default_factory=list)
     value: list[Segment] = Field(default_factory=list)
+    # Ячейки строки таблицы после первого столбца; у других видов пусто.
+    cells: list[list[Segment]] = Field(default_factory=list)
+
+    def parts(self) -> list[list[Segment]]:
+        """Все текстовые поля пункта: значение, подпись и ячейки."""
+        return [self.value, self.text, *self.cells]
 
 
 class Slide(BaseModel):

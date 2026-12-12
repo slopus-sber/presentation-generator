@@ -1,11 +1,12 @@
-import { useSlideWheel } from './useSlideWheel'
 import type { Slide } from '../api/types'
 import { exportFallback, plain } from '../lib/ops'
-import { SlideView } from '../components/SlideView'
 import type { EditorState } from './editorState'
 import { NotesField } from './NotesField'
+import { Stage, type CursorHub } from './Stage'
 import { Thumbs } from './Thumbs'
 import { Toolbar } from './Toolbar'
+import type { useDeleteUndo } from './pageHooks'
+import { UndoToast } from './UndoToast'
 import type { useSlideActions } from './useSlideActions'
 
 type Actions = ReturnType<typeof useSlideActions>
@@ -28,9 +29,7 @@ export function EditorToolbar({ state, slide, index, count, actions, undo, redo 
       onDuplicate={actions.onDuplicate}
       onDelete={actions.onDelete}
       onMove={actions.onMove}
-      onKind={actions.onKind}
       onTransition={actions.onTransition}
-      onAddItem={actions.onAddItem}
     />
   )
 }
@@ -42,6 +41,8 @@ type Props = {
   readOnly: boolean
   flash: string | null
   actions: Actions
+  deleted: ReturnType<typeof useDeleteUndo>
+  cursors: CursorHub
   onSelect: (i: number) => void
 }
 
@@ -59,23 +60,19 @@ function speakerNotes(slide: Slide) {
 }
 
 // Миниатюры, текущий слайд с правкой на месте и заметки докладчика.
-export function Workspace({ slides, slide, index, readOnly, flash, actions, onSelect }: Props) {
-  const stage = useSlideWheel(index, slides.length, onSelect)
+export function Workspace({ slides, slide, index, readOnly, flash, actions, deleted, cursors, onSelect }: Props) {
   // Почему слайд в PPTX выйдет обычным списком.
   const fallback = slide ? exportFallback(slide) : null
   return (
     <>
-      <Thumbs slides={slides} current={index} onSelect={onSelect} flash={flash} onMove={readOnly ? undefined : actions.onThumbMove} />
-      <main ref={stage} className="canvas">
-        {slide && (
-          <div className="stage-slide">
-            <SlideView key={slide.id} slide={slide} n={index + 1} edit={readOnly ? undefined : actions.edit} />
-          </div>
-        )}
+      <Thumbs slides={slides} current={index} cursors={cursors} onSelect={onSelect} flash={flash} onMove={readOnly ? undefined : actions.onThumbMove} />
+      <main className="canvas">
+        {slide && <Stage count={slides.length} onSelect={onSelect} cursors={cursors} slide={slide} n={index + 1} edit={readOnly ? undefined : actions.edit} />}
         {fallback !== null && <p className="edit-hint warn">{fallback}</p>}
         {readOnly && <p className="edit-hint">У вас доступ только на просмотр. Скачать презентацию можно кнопкой «Скачать» сверху.</p>}
         {slide && <NotesField key={slide.id} notes={speakerNotes(slide)} readOnly={readOnly} onCommit={actions.onNotes} />}
       </main>
+      {deleted.deletedN !== null && <UndoToast n={deleted.deletedN} onRestore={deleted.restore} onClose={deleted.hide} />}
     </>
   )
 }

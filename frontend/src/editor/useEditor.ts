@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, type Dispatch, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type Dispatch, type RefObject } from 'react'
 import { ApiError, api, errorText } from '../api/http'
 import { ProjectSocket, type SocketStatus } from '../api/socket'
 import type { Op, ServerEvent, Sharing } from '../api/types'
 import { newId } from '../lib/ops'
+import { CursorHub } from './cursorHub'
 import { initial, reducer, rejectNotice, type Action, type EditorState } from './editorState'
 import { useExports } from './useExports'
 
@@ -18,6 +19,7 @@ type EventContext = {
   // Сколько событий run пришло: send не затрёт более свежее состояние.
   runEventsRef: RefObject<number>
   exports: Exports
+  cursors: CursorHub
 }
 
 function onReject(e: Extract<ServerEvent, { t: 'reject' }>, ctx: EventContext) {
@@ -64,6 +66,15 @@ function onOps(e: Extract<ServerEvent, { t: 'ops' }>, ctx: EventContext) {
   ctx.dispatch({ type: 'remote', ops: e.ops, revision: e.revision, author: e.author })
 }
 
+// Роль или режим ссылки изменились — перечитываем проект с новыми правами.
+function onAccess(e: Extract<ServerEvent, { t: 'access' }>, ctx: EventContext) {
+  if (e.role === null) {
+    ctx.dispatch({ type: 'revoked' })
+  } else {
+    ctx.load()
+  }
+}
+
 // События канала проекта: подтверждения и отказы, чужие правки, чат, запуски, присутствие, права.
 function handleEvent(e: ServerEvent, ctx: EventContext) {
   const { dispatch } = ctx
@@ -88,18 +99,18 @@ function handleEvent(e: ServerEvent, ctx: EventContext) {
       onRun(e, ctx)
       break
     case 'hello':
+      ctx.cursors.setMe(e.conn)
       dispatch({ type: 'me', conn: e.conn, principal: e.principal })
       break
     case 'presence':
+      ctx.cursors.presence(e.users)
       dispatch({ type: 'presence', users: e.users })
       break
+    case 'cursor':
+      ctx.cursors.receive(e)
+      break
     case 'access':
-      // Роль или режим ссылки изменились — перечитываем проект с новыми правами.
-      if (e.role === null) {
-        dispatch({ type: 'revoked' })
-      } else {
-        ctx.load()
-      }
+      onAccess(e, ctx)
       break
     case 'disk':
       ctx.exports.onDisk(e)
@@ -138,7 +149,7 @@ function useLoad(projectId: string, dispatch: Dispatch<Action>, stateRef: RefObj
 }
 
 function useProjectSocket(projectId: string, ctx: EventContext, stateRef: RefObject<EditorState>, socketRef: RefObject<ProjectSocket | null>) {
-  const { dispatch, load, exports } = ctx
+  const { dispatch, load, exports, cursors } = ctx
   const { onReconnect: reconnectExport } = exports
   const ctxRef = useRef(ctx)
   useLayoutEffect(() => {
@@ -158,12 +169,15 @@ function useProjectSocket(projectId: string, ctx: EventContext, stateRef: RefObj
     const onReconnect = () => {
       load()
       reconnectExport()
+      cursors.flush()
     }
-    socketRef.current = new ProjectSocket(projectId, onEvent, onStatus, onReconnect)
+    const socket = new ProjectSocket(projectId, onEvent, onStatus, onReconnect)
+    socketRef.current = socket
+    cursors.connect((c) => socket.sendCursor(c))
     return () => {
       socketRef.current?.close()
     }
-  }, [projectId, load, dispatch, reconnectExport, stateRef, socketRef])
+  }, [projectId, load, dispatch, reconnectExport, cursors, stateRef, socketRef])
 }
 
 // Правки документа: применяем локально и отправляем; отмена и повтор — теми же правками.
@@ -232,7 +246,8 @@ export function useEditor(projectId: string) {
   const runEventsRef = useRef(0)
   const load = useLoad(projectId, dispatch, stateRef, socketRef)
   const exports = useExports(projectId, dispatch)
-  useProjectSocket(projectId, { dispatch, load, myCidsRef, stateRef, runEventsRef, exports }, stateRef, socketRef)
+  const [cursors] = useState(() => new CursorHub())
+  useProjectSocket(projectId, { dispatch, load, myCidsRef, stateRef, runEventsRef, exports, cursors }, stateRef, socketRef)
 
   const { commit, undo, redo } = useHistory(dispatch, stateRef, socketRef, myCidsRef)
   const send = useSend(projectId, dispatch, stateRef, runEventsRef)
@@ -246,5 +261,5 @@ export function useEditor(projectId: string) {
     dispatch({ type: 'notice', notice: null })
   }, [])
 
-  return { state, commit, undo, redo, send, exportDeck: exports.exportDeck, exportToDisk: exports.exportToDisk, notify, setSharing, dismissNotice }
+  return { state, cursors, commit, undo, redo, send, exportDeck: exports.exportDeck, exportToDisk: exports.exportToDisk, notify, setSharing, dismissNotice }
 }

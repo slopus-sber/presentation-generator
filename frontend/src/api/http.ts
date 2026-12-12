@@ -87,6 +87,11 @@ export const api = {
   requestExport: (id: string, format: ExportFormat, destination: 'download' | 'yandex_disk' = 'download') =>
     call<{ ready: boolean; export_id?: string; run_id?: string }>(`/projects/${id}/exports`, json({ format, destination })),
   exportUrl: (exportId: string) => `/api/exports/${exportId}/file`,
+  transcribe: (audio: Blob, name: string) => {
+    const data = new FormData()
+    data.set('audio', audio, name)
+    return call<{ text: string }>('/speech', { method: 'POST', body: data })
+  },
 
   yandexStatus: () => call<YandexStatus>('/integrations/yandex'),
   // Вход через Яндекс ID: полная навигация, после согласия Яндекс вернёт на next с ?yandex=connected|denied|error
