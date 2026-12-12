@@ -4,6 +4,8 @@ import type { Slide, SlideKind } from '../api/types'
 import { AccountNav, Brand } from '../components/Header'
 import { SlideView } from '../components/SlideView'
 import { ChatPanel } from '../editor/ChatPanel'
+import { Presence } from '../editor/Presence'
+import { ShareDialog } from '../editor/ShareDialog'
 import { Thumbs } from '../editor/Thumbs'
 import { Toolbar } from '../editor/Toolbar'
 import { useEditor } from '../editor/useEditor'
@@ -22,8 +24,11 @@ function readChatOpen() {
 
 export function ProjectPage() {
   const { id = '' } = useParams()
-  const { state, commit, undo, redo, send, exportPptx, dismissNotice } = useEditor(id)
+  const { state, commit, undo, redo, send, exportPptx, setSharing, dismissNotice } = useEditor(id)
   const { deck, project, run } = state
+  const role = project?.role ?? 'owner'
+  const readOnly = role === 'viewer' || state.revoked
+  const [shareOpen, setShareOpen] = useState(false)
   const [current, setCurrent] = useState(0)
   const [chatOpen, setChatOpen] = useState(readChatOpen)
   const [flash, setFlash] = useState<string | null>(null)
@@ -71,7 +76,7 @@ export function ProjectPage() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
-      if (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'INPUT') return
+      if (readOnly || t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'INPUT') return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault()
         if (e.shiftKey) redo()
@@ -80,13 +85,14 @@ export function ProjectPage() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [undo, redo])
+  }, [undo, redo, readOnly])
 
   const saveState = useMemo(() => {
+    if (readOnly) return { text: 'Только просмотр', cls: 'ro' }
     if (state.socket === 'closed') return { text: 'Нет связи — правки сохранятся при подключении', cls: 'bad' }
     if (state.pending.length) return { text: 'Сохраняем…', cls: '' }
     return { text: 'Сохранено', cls: 'ok' }
-  }, [state.socket, state.pending.length])
+  }, [state.socket, state.pending.length, readOnly])
 
   const actions = {
     onAdd: (kind: SlideKind) => {
@@ -132,7 +138,9 @@ export function ProjectPage() {
         </header>
         <main className="wrap narrow center-box">
           <h1>Презентация не найдена</h1>
-          <p className="lead">{state.error} Возможно, она создана в другом браузере — войдите в аккаунт, чтобы увидеть все свои презентации.</p>
+          <p className="lead">
+            {state.error}. Если это ваша презентация, возможно, она создана в другом браузере — войдите в аккаунт, чтобы увидеть все свои презентации. Если вам прислали ссылку, попросите автора открыть доступ.
+          </p>
           <Link to="/" className="btn primary">
             Создать новую
           </Link>
@@ -146,7 +154,7 @@ export function ProjectPage() {
       <header className="top etop">
         <Brand />
         <div className="doc-title">
-          {deck ? (
+          {deck && !readOnly ? (
             <input
               key={deck.title}
               className="title-input"
@@ -159,24 +167,38 @@ export function ProjectPage() {
               onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
             />
           ) : (
-            <span className="title-input static">{project?.title ?? 'Загружаем…'}</span>
+            <span className="title-input static">{deck?.title ?? project?.title ?? 'Загружаем…'}</span>
           )}
           {deck && <span className={`save ${saveState.cls}`}>{saveState.text}</span>}
         </div>
         <div className="top-actions">
+          <Presence users={state.presence} me={state.me?.principal ?? null} />
           <Link to="/projects" className="navlink">
             Мои презентации
           </Link>
+          {project && role === 'owner' && (
+            <button type="button" className={`btn ghost small${project.access !== 'private' ? ' on' : ''}`} onClick={() => setShareOpen(true)} aria-haspopup="dialog">
+              <span className="ico i-share" aria-hidden="true" /> Поделиться
+            </button>
+          )}
           <button type="button" className={`btn ghost small${chatOpen ? ' on' : ''}`} onClick={() => setChatOpen(!chatOpen)} aria-pressed={chatOpen}>
             <span className="ico i-chat" aria-hidden="true" /> Чат
           </button>
-          <button type="button" className="btn primary small" onClick={exportPptx} disabled={!deck || state.exporting || state.pending.length > 0}>
+          <button type="button" className="btn primary small" onClick={exportPptx} disabled={!deck || state.revoked || state.exporting || state.pending.length > 0}>
             {state.exporting ? 'Собираем PPTX…' : 'Скачать PPTX'}
           </button>
         </div>
       </header>
 
-      {deck && (
+      {shareOpen && project?.role === 'owner' && <ShareDialog projectId={id} sharing={{ role: project.role, access: project.access ?? 'private', share_token: project.share_token }} onChange={setSharing} onClose={() => setShareOpen(false)} />}
+
+      {state.revoked && (
+        <div className="notice" role="alert">
+          <span>Владелец закрыл доступ к презентации. Правки больше не сохраняются.</span>
+        </div>
+      )}
+
+      {deck && !readOnly && (
         <Toolbar
           slide={slide}
           index={index}
@@ -203,7 +225,7 @@ export function ProjectPage() {
       <div className={`ebody${deck ? '' : ' no-deck'}`}>
         {deck ? (
           <>
-            <Thumbs slides={slides} current={index} onSelect={setCurrent} flash={flash} onMove={(sid, to) => commit([{ type: 'move_slide', id: sid, index: to }], 'перестановка слайда')} />
+            <Thumbs slides={slides} current={index} onSelect={setCurrent} flash={flash} onMove={readOnly ? undefined : (sid, to) => commit([{ type: 'move_slide', id: sid, index: to }], 'перестановка слайда')} />
             <main className="canvas">
               {slide && (
                 <div className="stage-slide">
@@ -211,19 +233,25 @@ export function ProjectPage() {
                     key={slide.id}
                     slide={slide}
                     n={index + 1}
-                    edit={{
-                      onChange: (s) => commit([{ type: 'update_slide', slide: s }], 'правка текста'),
-                    }}
+                    edit={
+                      readOnly
+                        ? undefined
+                        : {
+                            onChange: (s) => commit([{ type: 'update_slide', slide: s }], 'правка текста'),
+                          }
+                    }
                   />
                 </div>
               )}
-              {state.undo.length === 0 && <p className="edit-hint">Нажмите на текст, чтобы изменить его. Enter в пункте — новый пункт.</p>}
+              {readOnly && <p className="edit-hint">У вас доступ только на просмотр. Скачать PPTX можно кнопкой сверху.</p>}
+              {!readOnly && state.undo.length === 0 && <p className="edit-hint">Нажмите на текст, чтобы изменить его. Enter в пункте — новый пункт.</p>}
               {slide && (
                 <label className="notes-field">
                   <span>Заметки докладчика</span>
                   <textarea
                     key={slide.id + slide.notes}
                     defaultValue={slide.notes}
+                    readOnly={readOnly}
                     rows={3}
                     placeholder="Что сказать на этом слайде — видно только вам и в режиме докладчика PowerPoint"
                     onBlur={(e) => {
@@ -251,7 +279,7 @@ export function ProjectPage() {
             )}
           </main>
         )}
-        {chatOpen && <ChatPanel messages={state.messages} run={run} hasDeck={!!deck} canUndoAi={state.undo.at(-1)?.label === 'правка ассистента'} onUndoAi={undo} onShowAi={showAiChange} onSend={(t) => send(t, deck ? index + 1 : undefined)} onClose={() => setChatOpen(false)} />}
+        {chatOpen && <ChatPanel messages={state.messages} run={run} hasDeck={!!deck} canUndoAi={state.undo.at(-1)?.label === 'правка ассистента'} onUndoAi={undo} onShowAi={showAiChange} readOnly={readOnly} onSend={(t) => send(t, deck ? index + 1 : undefined)} onClose={() => setChatOpen(false)} />}
       </div>
       {busyAi && deck && <div className="ai-strip" role="status">Ассистент вносит правки… можно продолжать работать, изменения появятся автоматически</div>}
       {toast && !busyAi && (

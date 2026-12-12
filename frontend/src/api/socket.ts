@@ -1,6 +1,6 @@
 import type { Op, ServerEvent } from './types'
 
-export type SocketStatus = 'connecting' | 'open' | 'closed'
+export type SocketStatus = 'connecting' | 'open' | 'closed' | 'denied'
 
 // WebSocket канала проекта с переподключением. После переподключения вызывается onReconnect,
 // чтобы редактор перечитал документ и дослал неподтверждённые правки.
@@ -43,8 +43,14 @@ export class ProjectSocket {
         /* битое сообщение пропускаем */
       }
     }
-    ws.onclose = () => {
+    ws.onclose = (e) => {
       window.clearInterval(this.ping)
+      // 4403/4404 — доступа нет (владелец закрыл ссылку): переподключаться бессмысленно
+      if (e.code === 4403 || e.code === 4404) {
+        this.stopped = true
+        this.onStatus('denied')
+        return
+      }
       this.onStatus('closed')
       if (this.stopped) return
       const delay = Math.min(10_000, 500 * 2 ** this.retry++)

@@ -1,4 +1,4 @@
-import type { ChatMessage, Project, ProjectBrief, User } from './types'
+import type { AccessMode, ChatMessage, Project, ProjectBrief, Role, Sharing, User } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -61,6 +61,11 @@ export const api = {
     form.files.forEach((f) => data.append('files', f))
     return call<ProjectBrief>('/projects', { method: 'POST', body: data })
   },
+  setAccess: (id: string, access: AccessMode) =>
+    call<Sharing>(`/projects/${id}/access`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ access }) }),
+  resetLink: (id: string) => call<Sharing>(`/projects/${id}/access/reset`, { method: 'POST' }),
+  openShared: (token: string) => call<{ id: string; role: Role }>(`/shared/${encodeURIComponent(token)}`, { method: 'POST' }),
+  shareUrl: (token: string) => `${location.origin}/s/${token}`,
   sendMessage: (id: string, text: string, slide?: number) => call<ChatMessage>(`/projects/${id}/messages`, json({ text, slide })),
   requestExport: (id: string) => call<{ ready: boolean; export_id?: string; run_id?: string }>(`/projects/${id}/exports`, { method: 'POST' }),
   exportUrl: (exportId: string) => `/api/exports/${exportId}/file`,

@@ -6,7 +6,7 @@ type Props = {
   slides: Slide[]
   current: number
   onSelect: (i: number) => void
-  onMove: (id: string, to: number) => void
+  onMove?: (id: string, to: number) => void // нет — перетаскивание выключено (только просмотр)
   flash: string | null // миниатюра, изменённая ассистентом
 }
 
@@ -38,7 +38,7 @@ export function Thumbs({ slides, current, onSelect, onMove, flash }: Props) {
           }}
           onDrop={(e) => {
             e.preventDefault()
-            if (drag) onMove(drag, i)
+            if (drag) onMove?.(drag, i)
             setDrag(null)
             setOver(null)
           }}
@@ -49,7 +49,7 @@ export function Thumbs({ slides, current, onSelect, onMove, flash }: Props) {
             className={`thumb${i === current ? ' on' : ''}${flash === s.id ? ' flash' : ''}`}
             aria-current={i === current}
             aria-label={`Слайд ${i + 1}`}
-            draggable
+            draggable={!!onMove}
             onDragStart={() => setDrag(s.id)}
             onDragEnd={() => {
               setDrag(null)
