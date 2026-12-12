@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Item, Segment, Slide } from '../api/types'
 import { chartHorizontal, parseNumber, plain } from '../lib/ops'
+import { comparisonStyle } from '../lib/slideTypography'
 import { field, plainLen, type Actions, type KindProps } from './slideParts'
 
 // Виды слайдов, которые рисуются в области содержимого: диаграмма, доли, было → стало, шкала, этапы,
@@ -83,7 +84,7 @@ function Compare({ slide, editing, actions }: KindProps) {
   return (
     <div className="scompare">
       {slide.items.slice(0, 2).map((it, i) => (
-        <div key={it.id} className={`side${i === 1 ? ' after' : ''}`} data-item={it.id}>
+        <div key={it.id} style={comparisonStyle(it)} className={`side${i === 1 ? ' after' : ''}`} data-item={it.id}>
           {value(it, i, 'Значение', '0', 'mval')}
           {caption(it, i, 'Подпись', 'подпись', 'mcap')}
         </div>

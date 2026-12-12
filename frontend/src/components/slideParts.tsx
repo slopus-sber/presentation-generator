@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Item, Segment, Slide } from '../api/types'
 import { blankItem, KIND_ITEMS, plain } from '../lib/ops'
+import { slideText } from '../lib/slideTypography'
 import { EditableText } from './EditableText'
 
 // Общие части слайда: поля правки и действия над пунктами. Их используют SlideView и визуальные виды.
@@ -25,7 +26,7 @@ export function field(editing: boolean, segs: Segment[], set: (v: Segment[]) => 
   return editing ? (
     <EditableText segs={segs} onCommit={set} label={label} placeholder={placeholder} className={className} {...extra} />
   ) : (
-    <div className={className}>{plain(segs)}</div>
+    <div className={className}>{slideText(segs)}</div>
   )
 }
 

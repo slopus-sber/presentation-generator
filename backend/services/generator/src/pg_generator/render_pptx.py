@@ -375,7 +375,9 @@ def common_size(
 
 def text_height(text: str, width: int, size: float) -> int:
     """Высота текста в EMU по оценке числа строк."""
-    return int(Pt(text_lines(text, width, size) * size * LINE))
+    # Округление вниз на долю EMU заставляло _textbox повторно уменьшать
+    # кегль только у самой высокой подписи в ряду.
+    return math.ceil(text_lines(text, width, size) * size * LINE * Pt(1))
 
 
 def _no_margins(tf: TextFrame) -> None:

@@ -17,7 +17,7 @@ from pg_core.models import Deck, DeckMode, Fact, Item, Segment, Slide, SlideKind
 from pg_core.numbers import DIGIT_RE, NUMBER_RE, parse_value, split_value, unit_key
 
 from .facts import FACT_TOKEN_RE
-from .llm import LLMProvider
+from .llm import LLMProvider, OutputLimitError
 from .privacy import PiiMap, anonymize
 
 
@@ -198,7 +198,7 @@ _MISSING_CHARS = 200
 # С постоянным пределом 12 тыс. падали доклады на 10 и 12 слайдов; верхняя
 # граница не даёт зациклившейся модели писать бесконечно.
 _TOKENS_BASE = 10000
-_TOKENS_PER_SLIDE = 1500
+_TOKENS_PER_SLIDE = 2000
 _TOKENS_MAX = 36000
 # Название презентации длиннее не сохраняется (так же режет редактор).
 MAX_TITLE = 200
@@ -681,8 +681,18 @@ def _slides_from(
         errors = len(ch.errors) + len(ch.soft)
         if isinstance(raw, dict):
             slide = _slide_from(raw, n, ch, keep_ids, old or {})
-            slides.append(slide)
-            _check_repeats(slide, n, shown, ch)
+            if SPECS[slide.kind].min_items and not slide.items:
+                # После проверки фактов даже непустой ответ может потерять все
+                # пункты. Номер для повтора относится к исходному массиву slides.
+                ch.errors.append(
+                    f"слайд {n}: остался только заголовок. Заполни items "
+                    "содержательными пунктами по теме слайда"
+                )
+                if old and slide.id in old:
+                    slides.append(old[slide.id])
+            else:
+                slides.append(slide)
+                _check_repeats(slide, n, shown, ch)
         else:
             # Слайд не по схеме: пропускаем, при повторе модель увидит ошибку.
             ch.errors.append(f"слайд {n}: ожидался объект слайда, а не текст")
@@ -748,7 +758,20 @@ async def _ask[T](
     Если повтор не помог, проблемные пункты убираются с предупреждением.
     """
     budget = min(_TOKENS_BASE + _TOKENS_PER_SLIDE * slides, _TOKENS_MAX)
-    data = await llm.complete_json(messages, schema, "presentation", budget)
+    try:
+        data = await llm.complete_json(messages, schema, "presentation", budget)
+    except OutputLimitError:
+        # Не отправляем оборванный JSON обратно и не сокращаем источник.
+        # Даже на верхнем пределе запрос меняется, повторяем только один раз.
+        budget = _TOKENS_MAX
+        compact = (
+            "Сохрани запрошенное число слайдов и факты. Излагай кратко, "
+            "без повторов и длинных цитат. В notes пиши одно короткое "
+            "предложение. Верни только готовый JSON."
+        )
+        system, *rest = messages
+        messages = [{**system, "content": system["content"] + "\n" + compact}, *rest]
+        data = await llm.complete_json(messages, schema, "presentation", budget)
     result, ch = build(data)
     if ch.errors or ch.soft:
         fix = (
@@ -764,9 +787,15 @@ async def _ask[T](
             {"role": "assistant", "content": json.dumps(data, ensure_ascii=False)},
             {"role": "user", "content": fix},
         ]
-        retry = await llm.complete_json(messages, schema, "presentation", budget)
-        data = _merge_answers(data, retry, ch.bad)
-        result, ch = build(data)
+        try:
+            retry = await llm.complete_json(messages, schema, "presentation", budget)
+        except OutputLimitError:
+            # Первый ответ уже прошёл проверку с удалением недостоверных пунктов.
+            # Не теряем эти слайды, если оборвалась только корректировка.
+            pass
+        else:
+            data = _merge_answers(data, retry, ch.bad)
+            result, ch = build(data)
     return data, result, [f"Не вошло в слайды: {e}" for e in ch.errors]
 
 

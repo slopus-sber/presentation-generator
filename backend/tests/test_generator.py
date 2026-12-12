@@ -285,6 +285,13 @@ def test_render_all_kinds(tmp_path: Path) -> None:
     )
 
 
+def test_column_heading_keeps_common_size() -> None:
+    width = Cm(8.8)
+    heading = "Целевая аудитория"
+    height = render_pptx.text_height(heading, width, 24)
+    assert fit_size(heading, (width, height), 24) == 24
+
+
 def test_fit_size_shrinks_long_words() -> None:
     assert fit_size("коротко", (Cm(10), Cm(3)), 24) == 24
     assert fit_size("видеонаблюдение", (Cm(4), Cm(3)), 24) < 24

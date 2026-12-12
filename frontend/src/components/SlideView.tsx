@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
-import type { Item, Slide } from '../api/types'
-import { plain } from '../lib/ops'
+import type { Slide } from '../api/types'
+import { slideStyle } from '../lib/slideTypography'
 import { field, itemActions, plainLen, type EditProps, type KindProps } from './slideParts'
 import { SlideVisual } from './slideVisuals'
 import './slide.css'
@@ -13,9 +13,6 @@ import './slide.css'
 
 const CANVAS_WIDTH = 960
 // Пороги кеглей — те же, что в backend/services/generator/src/pg_generator/render_pptx.py
-const FEW_ITEMS = 3
-const LONG_VALUE_CHARS = 8
-const BULLETS_DENSE_CHARS = 400
 const TITLE_SLIDE_LONG_CHARS = 70
 const STATEMENT_LONG_CHARS = 60
 const MIN_FIT = 0.5
@@ -31,15 +28,6 @@ function titleSizeClass(slide: Slide): string {
     return ' size-36'
   }
   return ''
-}
-
-/** Класс кегля пунктов, как у генератора PPTX. */
-function bulletsSizeClass(items: Item[]): string {
-  const lines = items.map((it) => plain(it.text).trim()).filter(Boolean)
-  if (lines.reduce((sum, line) => sum + line.length, 0) > BULLETS_DENSE_CHARS) {
-    return 'size-18'
-  }
-  return lines.length <= FEW_ITEMS ? 'size-24' : 'size-20'
 }
 
 /**
@@ -93,7 +81,7 @@ function useCanvas() {
 
 function Bullets({ slide, editing, actions }: KindProps) {
   return (
-    <div className={`sbody-box ${bulletsSizeClass(slide.items)}`} data-fit="">
+    <div className="sbody-box" data-fit="">
       <ul className="sbullets">
         {slide.items.map((it, i) => (
           <li key={it.id} data-item={it.id}>
@@ -112,9 +100,9 @@ function Kpi({ slide, editing, actions }: KindProps) {
   // Раскладка и кегли — как в _kpi_cards генератора: больше трёх карточек — мельче шрифт
   const n = slide.items.length
   return (
-    <div className={`skpi cols-${Math.max(1, n)}${n > FEW_ITEMS ? ' many' : ''}`}>
+    <div className={`skpi cols-${Math.max(1, n)}`}>
       {slide.items.map((it, i) => (
-        <div key={it.id} className={`card${plainLen(it.value) > LONG_VALUE_CHARS ? ' long' : ''}`} data-item={it.id}>
+        <div key={it.id} className="card" data-item={it.id}>
           {field(editing, it.value, (v) => { actions.setItem(i, { value: v }) }, `Цифра ${i + 1}`, '0', 'kval', { tag: 'b' })}
           {field(editing, it.text, (v) => { actions.setItem(i, { text: v }) }, `Подпись к цифре ${i + 1}`, 'подпись', 'cap', {
             // пустая карточка удаляется Backspace, карточка с цифрой — нет
@@ -141,7 +129,7 @@ export function SlideView({ slide, n, edit }: { slide: Slide; n?: number; edit?:
 
   return (
     <div ref={frame} className={`slide k-${slide.kind}${dark ? ' dark' : ''}${edit ? ' editing' : ''}`}>
-      <div ref={canvas} className="scanvas">
+      <div ref={canvas} className="scanvas" style={slideStyle(slide)}>
         <img className="slogo" src={logo} alt="" />
         <div className={`stitle-box${titleSizeClass(slide)}`} data-fit="">
           {field(editing, slide.title, (v) => { edit?.onChange({ ...slide, title: v }) }, 'Заголовок слайда', 'Заголовок', 'stitle', { tag: 'h3' })}
