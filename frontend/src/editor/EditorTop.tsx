@@ -27,7 +27,7 @@ function TitleField({ deck, commit }: { deck: Deck; commit: (ops: Op[], label: s
     },
     [deck, commit],
   )
-  return <input key={deck.title} className="title-input" defaultValue={deck.title} maxLength={MAX_TITLE} aria-label="Название презентации" onBlur={blur} onKeyDown={blurOnEnter} />
+  return <input key={deck.title} className="title-input" defaultValue={deck.title} maxLength={MAX_TITLE} aria-label="Название презентации" title="Нажмите, чтобы переименовать" onBlur={blur} onKeyDown={blurOnEnter} />
 }
 
 function saveState(state: EditorState, readOnly: boolean) {
@@ -95,7 +95,7 @@ export function EditorTop({ state, project, readOnly, slides, index, chatOpen, d
         {slides.length > 0 && !state.revoked && <Slideshow slides={slides} index={index} onSelect={onSelect} />}
         {project?.role === 'owner' && <ShareButton project={project} onSharing={onSharing} />}
         <button id="chat-toggle" type="button" className={`btn ghost small${chatOpen ? ' on' : ''}`} onClick={onToggleChat} aria-pressed={chatOpen}>
-          <span className="ico i-chat" aria-hidden="true" /> Чат
+          <span className="ico i-chat" aria-hidden="true" /> Ассистент
         </button>
         <ExportMenu exporting={state.exporting} disabled={!deck || state.revoked || state.pending.length > 0} disk={disk} onExport={onExport} onDisk={onDisk} onDiskDisconnect={onDiskDisconnect} />
       </div>

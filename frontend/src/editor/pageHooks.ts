@@ -207,3 +207,44 @@ export function useLiveGeneration(state: EditorState) {
   const planned = Math.max(1, (asked === 0 ? DEFAULT_PLANNED : asked) - SERVICE_SLIDES)
   return { show: generating || (live && deck !== null), draft, run: genRun, planned, stages: genRun?.stages ?? DEFAULT_STAGES, finished: deck !== null, finish, entered }
 }
+
+const SHOW_MS = 8000
+const DELETE_LABEL = 'удаление слайда'
+
+type Deleted = { n: number; at: number }
+
+/**
+ * Удаление слайда — без вопроса «Вы уверены?», но с кнопкой «Вернуть» на несколько секунд.
+ * Подсказка исчезает сама, после любой следующей правки или когда удаление уже отменено.
+ */
+export function useDeleteUndo(lastLabel: string | undefined, undo: () => void, setCurrent: (i: number) => void) {
+  const [deleted, setDeleted] = useState<Deleted | null>(null)
+  const remember = useCallback((index: number) => {
+    setDeleted({ n: index + 1, at: Date.now() })
+  }, [])
+  const at = deleted?.at
+  useEffect(() => {
+    let t: number | undefined
+    if (at !== undefined) {
+      t = window.setTimeout(() => {
+        setDeleted(null)
+      }, SHOW_MS)
+    }
+    return () => {
+      window.clearTimeout(t)
+    }
+  }, [at])
+  const restore = useCallback(() => {
+    if (deleted === null) {
+      return
+    }
+    undo()
+    setCurrent(deleted.n - 1)
+    setDeleted(null)
+  }, [deleted, undo, setCurrent])
+  const hide = useCallback(() => {
+    setDeleted(null)
+  }, [])
+  const visible = deleted !== null && lastLabel === DELETE_LABEL
+  return { deletedN: visible ? deleted.n : null, remember, restore, hide }
+}

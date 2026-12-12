@@ -81,6 +81,7 @@ function ThumbItem({ slide, index, count, on, flash, drag, dropTarget, draggable
         aria-current={on}
         aria-label={`Слайд ${index + 1}`}
         draggable={draggable}
+        title={draggable ? 'Перетащите, чтобы поменять порядок слайдов' : undefined}
         onKeyDown={keyDown}
         onDragStart={start}
         onDragOver={dragOver}

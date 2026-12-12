@@ -5,6 +5,8 @@ import type { EditorState } from './editorState'
 import { NotesField } from './NotesField'
 import { Thumbs } from './Thumbs'
 import { Toolbar } from './Toolbar'
+import type { useDeleteUndo } from './pageHooks'
+import { UndoToast } from './UndoToast'
 import type { useSlideActions } from './useSlideActions'
 
 type Actions = ReturnType<typeof useSlideActions>
@@ -40,11 +42,12 @@ type Props = {
   edited: boolean
   flash: string | null
   actions: Actions
+  deleted: ReturnType<typeof useDeleteUndo>
   onSelect: (i: number) => void
 }
 
 // Миниатюры, текущий слайд с правкой на месте и заметки докладчика.
-export function Workspace({ slides, slide, index, readOnly, edited, flash, actions, onSelect }: Props) {
+export function Workspace({ slides, slide, index, readOnly, edited, flash, actions, deleted, onSelect }: Props) {
   // Почему слайд в PPTX выйдет обычным списком.
   const fallback = slide ? exportFallback(slide) : null
   return (
@@ -61,6 +64,7 @@ export function Workspace({ slides, slide, index, readOnly, edited, flash, actio
         {!readOnly && !edited && <p className="edit-hint">Нажмите на текст, чтобы изменить его. Наведите на пункт: «+» добавит новый рядом, «×» удалит.</p>}
         {slide && <NotesField key={slide.id} notes={slide.notes} readOnly={readOnly} onCommit={actions.onNotes} />}
       </main>
+      {deleted.deletedN !== null && <UndoToast n={deleted.deletedN} onRestore={deleted.restore} onClose={deleted.hide} />}
     </>
   )
 }

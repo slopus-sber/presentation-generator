@@ -4,7 +4,7 @@ import { EditorTop } from './EditorTop'
 import { NoDeck } from './GenerationProgress'
 import { LiveGeneration } from './LiveGeneration'
 import { Notice } from './Notices'
-import { useAiFlash, useChatOpen, useLeaveWarning, useLiveGeneration, useUndoKeys, useYandexDisk } from './pageHooks'
+import { useAiFlash, useChatOpen, useDeleteUndo, useLeaveWarning, useLiveGeneration, useUndoKeys, useYandexDisk } from './pageHooks'
 import type { useEditor } from './useEditor'
 import { useSlideActions } from './useSlideActions'
 import { EditorToolbar, Workspace } from './Workspace'
@@ -37,17 +37,29 @@ function useWorkspace(editor: Editor) {
   const [current, setCurrent] = useState(0)
   const index = Math.min(current, Math.max(0, slides.length - 1))
   const slide = slides[index] ?? null
-  const actions = useSlideActions({ slide, slides, index, commit, setCurrent })
+  const raw = useSlideActions({ slide, slides, index, commit, setCurrent })
+  const deleted = useDeleteUndo(state.undo.at(-1)?.label, undo, setCurrent)
+  const { remember } = deleted
+  const actions = useMemo(
+    () => ({
+      ...raw,
+      onDelete: () => {
+        remember(index)
+        raw.onDelete()
+      },
+    }),
+    [raw, remember, index],
+  )
   const readOnly = state.project?.role === 'viewer' || state.revoked
   useUndoKeys(undo, redo, readOnly)
   useLeaveWarning(state.pending.length > 0 && !state.revoked)
-  return { slides, slide, index, setCurrent, actions, readOnly }
+  return { slides, slide, index, setCurrent, actions, readOnly, deleted }
 }
 
 export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
   const { state, commit, undo, redo, exportDeck, exportToDisk, notify, setSharing, dismissNotice } = editor
   const { deck, project, run } = state
-  const { slides, slide, index, setCurrent, actions, readOnly } = useWorkspace(editor)
+  const { slides, slide, index, setCurrent, actions, readOnly, deleted } = useWorkspace(editor)
   const { chatOpen, toggleChat, openChat, closeChat, sendText } = useChat(editor, index)
   const { flash, showAi } = useAiFlash(state.aiChange, slides, setCurrent)
   const { disk, disconnect } = useYandexDisk(id, exportToDisk, notify)
@@ -75,7 +87,7 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
       {showDeck && !readOnly && <EditorToolbar state={state} slide={slide} index={index} count={slides.length} actions={actions} undo={undo} redo={redo} />}
       {state.notice !== null && <Notice notice={state.notice} link={state.noticeLink} onDismiss={dismissNotice} />}
       <div className={`ebody${showDeck ? '' : ' no-deck'}`}>
-        {showDeck && <Workspace slides={slides} slide={slide} index={index} readOnly={readOnly} edited={state.undo.length > 0} flash={flash} actions={actions} onSelect={setCurrent} />}
+        {showDeck && <Workspace slides={slides} slide={slide} index={index} readOnly={readOnly} deleted={deleted} edited={state.undo.length > 0} flash={flash} actions={actions} onSelect={setCurrent} />}
         {gen.show && (
           <main className="live-main">
             <LiveGeneration draft={gen.draft} run={gen.run} planned={gen.planned} stages={gen.stages} finished={gen.finished} onDone={gen.finish} />

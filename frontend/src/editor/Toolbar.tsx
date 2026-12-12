@@ -65,9 +65,9 @@ function AddMenu({ onAdd, disabled }: { onAdd: (k: SlideKind) => void; disabled:
   )
   return (
     <div className="menu-wrap" ref={ref}>
-      <button type="button" className="tool primary" aria-haspopup="menu" aria-expanded={open} onClick={toggle} disabled={disabled}>
+      <button type="button" className="tool primary" aria-haspopup="menu" aria-expanded={open} onClick={toggle} disabled={disabled} title="Новый слайд появится после открытого">
         <span className="ico plus" aria-hidden="true" />
-        {'Слайд'}
+        {'Добавить слайд'}
       </button>
       {open && (
         <div className="menu kinds" role="menu">
@@ -93,7 +93,7 @@ function TransitionSelect({ slide, disabled, onTransition }: Pick<Props, 'slide'
     }
   }, [onTransition])
   return (
-    <label className="tool select">
+    <label className="tool select" title="Как слайд появляется при показе и в PowerPoint">
       {'Переход'}
       <select aria-label="Переход к слайду" value={slide?.transition ?? 'none'} disabled={disabled || slide === null} onChange={change}>
         {TRANSITIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -115,7 +115,7 @@ function KindBadge({ slide }: { slide: Slide | null }) {
   )
 }
 
-function SlideActions(p: Pick<Props, 'slide' | 'index' | 'count' | 'disabled' | 'onAdd' | 'onDuplicate' | 'onDelete' | 'onMove'>) {
+function SlideActions(p: Pick<Props, 'slide' | 'index' | 'count' | 'disabled' | 'onDuplicate' | 'onDelete' | 'onMove'>) {
   const { onMove } = p
   const up = useCallback(() => {
     onMove(-1)
@@ -125,7 +125,9 @@ function SlideActions(p: Pick<Props, 'slide' | 'index' | 'count' | 'disabled' | 
   }, [onMove])
   return (
     <div className="tgroup">
-      <AddMenu onAdd={p.onAdd} disabled={p.disabled} />
+      <span className="slide-pos">
+        Слайд {p.index + 1} из {p.count}
+      </span>
       <button type="button" className="tool" onClick={p.onDuplicate} disabled={p.disabled || p.slide === null} title="Дублировать слайд">
         <span className="ico copy" aria-hidden="true" />
         <span className="tlabel">Дублировать</span>
@@ -161,6 +163,9 @@ export function Toolbar(p: Props) {
           <span className="ico redo" aria-hidden="true" />
           <span className="tlabel">Повторить</span>
         </button>
+      </div>
+      <div className="tgroup">
+        <AddMenu onAdd={p.onAdd} disabled={p.disabled} />
       </div>
       <SlideActions {...p} />
       <div className="tgroup">
