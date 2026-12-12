@@ -21,9 +21,20 @@ class LLMProvider(Protocol):
     """Провайдер LLM: ответ строго по JSON-схеме."""
 
     async def complete_json(
-        self, messages: list[dict[str, str]], schema: dict[str, Any], name: str
+        self,
+        messages: list[dict[str, str]],
+        schema: dict[str, Any],
+        name: str,
+        max_tokens: int = ...,
     ) -> dict[str, Any]:
-        """Ответ модели на диалог messages в виде объекта по схеме schema."""
+        """Ответ модели на диалог messages в виде объекта по схеме schema.
+
+        max_tokens — предел длины ответа вместе с рассуждением модели.
+        """
+        ...
+
+    async def blocked(self, text: str) -> bool:
+        """Отказывается ли модель обрабатывать текст (фильтр тем у провайдера)."""
         ...
 
 
@@ -34,8 +45,12 @@ _RETRY_LIMIT = 3
 # Пауза перед повтором растёт: 2, 4 секунды — перегруженный провайдер успевает
 # освободиться, а общий срок задания (GENERATOR_JOB_TIMEOUT) не съедается.
 _BACKOFF_SECONDS = 2.0
-# Таймаут одного запроса: модель отвечает 1-3 минуты, дольше — повторяем.
-DEFAULT_TIMEOUT = 300.0
+# Предел ответа по умолчанию. GigaChat-4 рассуждает перед ответом, и
+# рассуждение входит в этот предел: на 10 слайдов уходит от 6 до 11 тыс. токенов.
+DEFAULT_MAX_TOKENS = 12000
+# Таймаут одного запроса: модель пишет около 100 токенов в секунду, длинный
+# ответ с рассуждением (до 36 тыс. токенов) идёт до 6 минут.
+DEFAULT_TIMEOUT = 600.0
 
 
 async def _pause(attempt: int) -> None:
@@ -63,6 +78,25 @@ def make_provider(name: str, **settings: str) -> LLMProvider:
 
 class LLMError(RuntimeError):
     """Ошибка LLM, текст которой можно показать пользователю."""
+
+
+class ContentFilterError(LLMError):
+    """Провайдер отказался обрабатывать запрос из-за фильтра тем.
+
+    Повтор того же запроса даёт тот же отказ, поэтому не повторяем.
+    """
+
+    def __init__(self) -> None:
+        """Сообщение для пользователя."""
+        super().__init__(
+            "Нейросеть отказалась обрабатывать запрос: в тексте есть темы, "
+            "которые она не обсуждает. Уберите из просьбы или доклада "
+            "политические и военные темы и попробуйте ещё раз."
+        )
+
+
+# finish_reason, с которым провайдер (GigaChat) отказывает по теме запроса.
+CONTENT_FILTER = "content_filter"
 
 
 def _unfence(content: str) -> str:
@@ -105,8 +139,45 @@ class OpenAICompatProvider:
         self.model = model
         self.timeout = timeout
 
+    async def blocked(self, text: str) -> bool:
+        """Короткий запрос с текстом: ответ в один токен, важен только отказ.
+
+        Фильтр провайдера проверяет вход до генерации и отвечает за секунду,
+        поэтому пробы дешевле полного запроса.
+        """
+        body = {
+            "model": self.model,
+            "messages": [{"role": "user", "content": f"Ответь «да».\n\n{text}"}],
+            "max_completion_tokens": 1,
+        }
+        async with httpx.AsyncClient(timeout=self.timeout) as client:
+            for attempt in range(_RETRY_LIMIT):
+                try:
+                    resp = await client.post(
+                        f"{self.base_url}/chat/completions",
+                        headers={"Authorization": f"Bearer {self.api_key}"},
+                        json=body,
+                    )
+                except httpx.TransportError as e:
+                    log.warning("Проба LLM не удалась (попытка %s): %s", attempt + 1, e)
+                    await _pause(attempt)
+                    continue
+                if resp.status_code != HTTPStatus.OK:
+                    log.warning("Проба LLM: ответ %s", resp.status_code)
+                    await _pause(attempt)
+                    continue
+                choice = resp.json()["choices"][0]
+                return bool(choice.get("finish_reason") == CONTENT_FILTER)
+        # Проба не удалась — не мешаем генерации: отказ, если он есть,
+        # придёт в основном запросе.
+        return False
+
     async def complete_json(
-        self, messages: list[dict[str, str]], schema: dict[str, Any], name: str
+        self,
+        messages: list[dict[str, str]],
+        schema: dict[str, Any],
+        name: str,
+        max_tokens: int = DEFAULT_MAX_TOKENS,
     ) -> dict[str, Any]:
         """Запрос с повторами при сбоях сети, перегрузке и ответе не по схеме."""
         body = {
@@ -116,7 +187,7 @@ class OpenAICompatProvider:
             # Предел длины ответа. max_tokens провайдер (Cloud.ru) вместе с
             # json_schema не соблюдает, и зациклившаяся модель писала до 40 тыс.
             # токенов за несколько минут; max_completion_tokens соблюдается.
-            "max_completion_tokens": 12000,
+            "max_completion_tokens": max_tokens,
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {"name": name, "strict": True, "schema": schema},
@@ -169,6 +240,8 @@ class OpenAICompatProvider:
                     choice.get("finish_reason"),
                 )
                 content = choice["message"].get("content") or ""
+                if choice.get("finish_reason") == CONTENT_FILTER:
+                    raise ContentFilterError
                 if choice.get("finish_reason") == "length":
                     # Тот же запрос снова упрётся в лимит токенов — не повторяем.
                     msg = (

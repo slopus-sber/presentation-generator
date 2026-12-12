@@ -118,13 +118,76 @@ def _table_rows(table: Table) -> list[str]:
     return rows
 
 
-def _read_pdf(path: Path) -> list[str]:
-    """Текст страниц PDF по абзацам (сканы без текстового слоя дают пусто)."""
+# Номер страницы отдельной строкой в начале или конце страницы: «3», «- 3 -».
+_PAGE_NUMBER_RE = re.compile(r"^[-\u2013\u2014 ]*\d{1,3}[-\u2013\u2014 ]*$")
+# Пометка докладчика «Слайд», «СЛАЙД 3», «(Слайд)» отдельной строкой.
+_SLIDE_MARK_RE = re.compile(r"^\(?\s*слайд\s*№?\s*\d*\s*\)?[.:]?$", re.IGNORECASE)
+_TERMINAL = ".!?:;"
+# Строка короче этой доли обычной ширины строки — конец абзаца, заголовок
+# или ячейка таблицы, а не перенос внутри фразы.
+_WRAP_SHARE = 0.7
+_LINE_WIDTH_PERCENTILE = 0.8
+
+
+def _pdf_lines(path: Path) -> list[str]:
+    """Строки текста всех страниц без номеров страниц; пустая строка — разрыв."""
     pdf = pdfium.PdfDocument(str(path))
-    parts: list[str] = []
+    lines: list[str] = []
     for page in pdf:
         text = page.get_textpage().get_text_range()
-        parts.extend(_split_text(text.replace("\r", "")))
+        # pdfium отдаёт дефис на переносе строки символом U+FFFE.
+        text = text.replace("\r", "").replace("￾", "-").replace("­", "")
+        page_lines = [ln.strip() for ln in text.split("\n")]
+        while page_lines and not page_lines[-1]:
+            page_lines.pop()
+        while page_lines and not page_lines[0]:
+            page_lines.pop(0)
+        for edge in (0, -1):
+            if page_lines and _PAGE_NUMBER_RE.match(page_lines[edge]):
+                page_lines.pop(edge)
+        lines.extend(page_lines)
+    return lines
+
+
+def _join_lines(lines: list[str]) -> list[str]:
+    """Абзацы из строк вёрстки PDF.
+
+    PDF хранит текст строками: фраза рвётся посреди предложения, и без
+    склейки контекст числа обрывается на краю строки. Строка продолжает
+    абзац, если следующая начинается со строчной или если строка почти во
+    всю ширину и не кончается точкой. Короткие строки (заголовки, ячейки
+    таблиц) остаются отдельными.
+    """
+    widths = sorted(len(ln) for ln in lines if ln)
+    if not widths:
+        return []
+    typical = widths[int(len(widths) * _LINE_WIDTH_PERCENTILE) - 1 or 0]
+    out: list[str] = []
+    cur = prev = ""
+    for line in lines:
+        if not line or _SLIDE_MARK_RE.match(line):
+            if cur:
+                out.append(cur)
+            cur = prev = ""
+            continue
+        wrapped = len(prev) >= typical * _WRAP_SHARE and prev[-1] not in _TERMINAL
+        if cur and (line[0].islower() or wrapped):
+            cur = f"{cur} {line}"
+        else:
+            if cur:
+                out.append(cur)
+            cur = line
+        prev = line
+    if cur:
+        out.append(cur)
+    return out
+
+
+def _read_pdf(path: Path) -> list[str]:
+    """Текст PDF по абзацам (сканы без текстового слоя дают пусто)."""
+    parts: list[str] = []
+    for p in _join_lines(_pdf_lines(path)):
+        parts.extend(_split_long(p))
     return parts
 
 

@@ -14,7 +14,7 @@ from importlib import resources
 from typing import Any
 
 from pg_core.models import Deck, DeckMode, Fact, Item, Segment, Slide, SlideKind
-from pg_core.numbers import DIGIT_RE, NUMBER_RE, parse_value, unit_key
+from pg_core.numbers import DIGIT_RE, NUMBER_RE, parse_value, split_value, unit_key
 
 from .facts import FACT_TOKEN_RE
 from .llm import LLMProvider
@@ -27,28 +27,28 @@ class KindSpec:
 
     value: "none" — пусто, "number" — число (в «по документу» — ссылка на факт),
     "required" — непустое, "label" — по желанию, "focus" — число у первого
-    пункта, пусто у остальных. numbers_in_text — можно ли ссылаться на факты
-    в подписи (года на оси диаграммы).
+    пункта, пусто у остальных. text_chars — сколько символов в подписи
+    пункта ещё помещается на слайд (в промпте предел строже, с запасом).
     """
 
     min_items: int
     max_items: int
     value: str
-    numbers_in_text: bool = False
+    text_chars: int = 0
 
 
 # Брендбук: не больше 5 пунктов на слайде.
 SPECS: dict[str, KindSpec] = {
-    "bullets": KindSpec(1, 5, "none"),
-    "kpi": KindSpec(2, 4, "number"),
-    "chart": KindSpec(2, 8, "number", numbers_in_text=True),
-    "progress": KindSpec(2, 5, "number"),
-    "compare": KindSpec(2, 2, "number", numbers_in_text=True),
-    "timeline": KindSpec(3, 5, "required"),
-    "process": KindSpec(3, 4, "label"),
-    "cards": KindSpec(3, 5, "label"),
-    "focus": KindSpec(2, 5, "focus"),
-    "columns": KindSpec(2, 3, "label"),
+    "bullets": KindSpec(1, 5, "none", 150),
+    "kpi": KindSpec(2, 4, "number", 90),
+    "chart": KindSpec(2, 8, "number", 45),
+    "progress": KindSpec(2, 5, "number", 100),
+    "compare": KindSpec(2, 2, "number", 80),
+    "timeline": KindSpec(3, 5, "required", 90),
+    "process": KindSpec(3, 4, "label", 100),
+    "cards": KindSpec(3, 5, "label", 120),
+    "focus": KindSpec(2, 5, "focus", 130),
+    "columns": KindSpec(2, 3, "label", 280),
     "section": KindSpec(0, 0, "none"),
     "statement": KindSpec(0, 0, "none"),
 }
@@ -117,6 +117,11 @@ def _schema(*, with_reply: bool) -> dict[str, Any]:
     if with_reply:
         props = {"reply": {"type": "string"}, **props}
         required = ["reply", *required]
+    else:
+        # Чего из просьбы пользователя нет в источнике: без этого поля модель
+        # молча пропускала тему, и пользователь не понимал, почему её нет.
+        props["missing"] = {"type": "string"}
+        required = [*required, "missing"]
     return {
         "type": "object",
         "additionalProperties": False,
@@ -185,8 +190,103 @@ def _stems(text: str) -> set[str]:
 
 
 _DASH = Segment(text=" — ")
+# Сколько символов списка недостающих тем показать пользователю.
+_MISSING_CHARS = 200
+# Предел длины ответа: модель рассуждает перед ответом (сверяет каждый пункт
+# с правилами), и рассуждение растёт с числом слайдов и сильно колеблется:
+# на одном докладе в 10 слайдов — от 13 до более чем 20 тыс. токенов.
+# С постоянным пределом 12 тыс. падали доклады на 10 и 12 слайдов; верхняя
+# граница не даёт зациклившейся модели писать бесконечно.
+_TOKENS_BASE = 10000
+_TOKENS_PER_SLIDE = 1500
+_TOKENS_MAX = 36000
 # Название презентации длиннее не сохраняется (так же режет редактор).
 MAX_TITLE = 200
+
+
+_UNIT_AFTER_REF_RE = re.compile(
+    r"\{(?P<fid>F-\d+)\}[\s\u00a0]*"
+    r"(?P<unit>%|процент\w*|млн\.?|млрд\.?|тыс\.?|тысяч\w*|миллион\w*|миллиард\w*)"
+    r"(?!\w)"
+)
+_WORD_CASE_RE = re.compile(r"[А-ЯЁA-Z]{2,}(?![а-яёa-z])|[А-ЯЁA-Zа-яёa-z][а-яёa-z]*")
+# Конец предложения перед словом: после него заглавная буква ничего не значит.
+_SENTENCE_END = ".!?…\n"
+_ABBR_MIN = 2
+# Прописное слово такой длины — не аббревиатура, а текст, набранный капсом.
+_CAPS_WORD = 6
+
+
+class CaseFixer:
+    """Написание слов как в источнике.
+
+    GigaChat часто пишет всё со строчной: «егэ», «рособрнадзора»,
+    «нацпроект «педагоги и наставники»». Слово из ответа, которое в
+    источнике встречается только с заглавной (не в начале предложения) или
+    только прописными, получает написание источника.
+    """
+
+    def __init__(self, source: str) -> None:
+        """Словарь написаний по тексту источника."""
+        lower: set[str] = set()
+        cased: dict[str, str] = {}
+        quoted: dict[str, str] = {}
+        for m in _WORD_CASE_RE.finditer(source):
+            word = m.group()
+            key = word.lower()
+            if word == key:
+                lower.add(key)
+                continue
+            before = source[: m.start()].rstrip(" \u00a0")
+            prev = before[-1:] or "\n"
+            mid_sentence = prev not in _SENTENCE_END and not prev.isdigit()
+            if word.isupper() and (
+                len(word) >= _CAPS_WORD or _caps_run(source, m.start(), m.end())
+            ):
+                # Заголовок или слоган капсом («ДЕТСКИЙ САД — ПРЕДПРИЯТИЕ»):
+                # это не аббревиатуры.
+                continue
+            if prev == "«":
+                quoted.setdefault(key, word)
+            elif (len(word) >= _ABBR_MIN and word.isupper()) or (
+                mid_sentence and prev != ")"
+            ):
+                cased.setdefault(key, word)
+        self.cased = {k: v for k, v in cased.items() if k not in lower}
+        self.quoted = quoted
+
+    def fix(self, text: str) -> str:
+        """Текст, где слова со строчной получили написание источника."""
+
+        def repl(m: re.Match[str]) -> str:
+            word = m.group()
+            if word != word.lower():
+                return word
+            if text[: m.start()].endswith("«") and word in self.quoted:
+                return self.quoted[word]
+            return self.cased.get(word, word)
+
+        return _WORD_CASE_RE.sub(repl, text)
+
+
+def _caps_run(source: str, start: int, end: int) -> bool:
+    """Соседнее слово набрано прописными и длинное — это текст капсом.
+
+    Аббревиатуры короче (ЕГЭ, СПО, МАДОУ), а «ДЕТСКИЙ САД — ПРЕДПРИЯТИЕ»
+    в заголовке или слогане — обычные слова.
+    """
+    before = re.findall(r"[А-ЯЁа-яё]+", source[max(0, start - 30) : start])
+    after = re.findall(r"[А-ЯЁа-яё]+", source[end : end + 30])
+    near = before[-1:] + after[:1]
+    return any(w.isupper() and len(w) >= _CAPS_WORD for w in near)
+
+
+def _cap(segs: list[Segment]) -> list[Segment]:
+    """Строка с заглавной буквы: модель забывает правило «пункт с заглавной»."""
+    if segs and segs[0].fact is None and segs[0].text[:1].islower():
+        first = segs[0]
+        segs[0] = Segment(text=first.text[:1].upper() + first.text[1:])
+    return segs
 
 
 @dataclass(frozen=True)
@@ -221,9 +321,15 @@ class Checker:
         self.glued = {glued_key(w) for w in glued_words(source)}
         self.glued |= self.allowed
         self.errors: list[str] = []
+        # Замечания без потери содержания (слишком длинный текст): по ним
+        # модель переделывает слайд, но пункт остаётся, даже если не исправит.
+        self.soft: list[str] = []
+        # Номера слайдов с ошибками; 0 — название презентации.
+        self.bad: set[int] = set()
         self._by_raw: dict[str, list[str]] = {}
         for f in facts.values():
-            self._by_raw.setdefault(norm(f.raw), []).append(f.id)
+            self._by_raw.setdefault(canon(f.raw), []).append(f.id)
+        self.case = CaseFixer(source)
 
     def _dedupe(self, text: str) -> str:
         """Убирает число, которое модель написала рядом со ссылкой на него же.
@@ -234,8 +340,16 @@ class Checker:
         def keep_ref(m: re.Match[str]) -> str:
             fid = m.group("fid")
             fact = self.facts.get(fid)
-            if fact is not None and norm(m.group("num")) == norm(fact.raw):
+            if fact is not None and canon(m.group("num")) == canon(fact.raw):
                 return f"{{{fid}}}"
+            return m.group()
+
+        def drop_unit(m: re.Match[str]) -> str:
+            # «{F-3} тыс.» при факте «250 тыс.» дало бы «250 тыс. тыс.».
+            fact = self.facts.get(m.group("fid"))
+            unit = unit_key(f"1 {m.group('unit')}")
+            if fact is not None and unit and unit_key(fact.raw) == unit:
+                return f"{{{m.group('fid')}}}"
             return m.group()
 
         number = NUMBER_RE.pattern
@@ -243,6 +357,7 @@ class Checker:
         after = rf"\{{(?P<fid>F-\d+)\}}[\s\u00a0]*(?P<num>{number})"
         text = re.sub(before, keep_ref, text)
         text = re.sub(after, keep_ref, text)
+        text = _UNIT_AFTER_REF_RE.sub(drop_unit, text)
         return re.sub(r"\{(F-\d+)\}(?:[\s\u00a0]*\{\1\})+", r"{\1}", text)
 
     def _autofix(self, text: str) -> str:
@@ -252,8 +367,8 @@ class Checker:
 
         def repl(m: re.Match[str]) -> str:
             raw = norm(m.group())
-            ids = self._by_raw.get(raw)
-            if not ids or len({self.facts[i].raw for i in ids}) != 1:
+            ids = self._by_raw.get(canon(m.group()))
+            if not ids:
                 return m.group()
             if raw.isdigit() and len(raw) < _AUTOFIX_MIN_DIGITS:
                 ids = [i for i in ids if words & _stems(self.facts[i].context)]
@@ -334,13 +449,27 @@ class Checker:
             if self.mode == "grounded":
                 ok = self._check_numbers(PII_RE.sub("", s.text), where) and ok
             ok = self._check_labels(s.text, where) and ok
-            s.text = self.pii.restore(s.text)
+            s.text = self.pii.restore(self.case.fix(s.text))
         return segs if ok else None
 
 
 def norm(raw: str) -> str:
     """Число без пробелов (в том числе неразрывных) в нижнем регистре."""
     return re.sub(r"[\s\u00a0\u202f]", "", raw).lower()
+
+
+_DATE_RE = re.compile(r"\d{1,2}\.\d{1,2}\.\d{2,4}")
+
+
+def canon(raw: str) -> str:
+    """Число и единица в одной записи: «57 процентов» и «57 %» совпадают.
+
+    Модель пишет единицы словами («88 миллиардов»), в источнике — сокращения.
+    """
+    parts = split_value(raw)
+    if parts is None or _DATE_RE.fullmatch(raw.strip()):
+        return norm(raw)
+    return norm(parts[0]).replace(".", ",") + unit_key(raw)
 
 
 def _joined(segs: list[Segment]) -> str:
@@ -371,11 +500,12 @@ def _as_item(it: object) -> dict[str, Any]:
     return {"text": _s(it), "value": ""}
 
 
-def _number_ok(kind: str, spec: KindSpec, item: Item, where: str, ch: Checker) -> bool:
+def _number_ok(kind: str, item: Item, where: str, ch: Checker) -> bool:
     """Пункт с цифрой: ссылка на факт в value и подпись без чисел."""
-    if not spec.numbers_in_text and any(s.fact for s in item.text):
+    value_facts = {s.fact for s in item.value if s.fact}
+    if any(s.fact in value_facts for s in item.text):
         ch.errors.append(
-            f"{where}: в подписи к цифре не должно быть чисел — число уже в value"
+            f"{where}: в подписи повторено число из value — оставь его только в value"
         )
         return False
     if ch.mode == "grounded" and not any(s.fact for s in item.value):
@@ -387,6 +517,19 @@ def _number_ok(kind: str, spec: KindSpec, item: Item, where: str, ch: Checker) -
     ):
         ch.errors.append(f"{where}: для диаграммы нужно число, а не дата")
         return False
+    return True
+
+
+def _date_ok(item: Item, where: str, ch: Checker) -> bool:
+    """На шкале времени в value — дата, год или период, а не сумма или доля."""
+    for seg in item.value:
+        fact = ch.facts.get(seg.fact or "")
+        if fact is not None and unit_key(fact.raw):
+            ch.errors.append(
+                f"{where}: «{fact.raw}» — не дата; в value шкалы времени нужен "
+                "год, дата или период, а количество — в подпись"
+            )
+            return False
     return True
 
 
@@ -405,15 +548,26 @@ def _item(
         rule = "number" if k == 1 else "none"
     if rule == "none":
         item = _merge(item)
+        item.text = _cap(item.text)
         return item if _joined(item.text).strip() else None
     if rule == "label":
+        item.value = _cap(item.value)
+        if kind == "columns" or not _joined(value).strip():
+            item.text = _cap(item.text)
         return item if _joined(text).strip() or _joined(value).strip() else None
-    if not _joined(value).strip():
-        ch.errors.append(f"{where}, пункт {k}: нужно значение в value")
-        return None
-    if rule == "number" and not _number_ok(kind, spec, item, f"{where}, цифра {k}", ch):
-        return None
-    return item
+    return item if _value_ok(kind, rule, item, f"{where}, пункт {k}", ch) else None
+
+
+def _value_ok(kind: str, rule: str, item: Item, where: str, ch: Checker) -> bool:
+    """Обязательное значение пункта есть и подходит виду слайда."""
+    if not _joined(item.value).strip():
+        ch.errors.append(f"{where}: нужно значение в value")
+        return False
+    if rule == "number":
+        return _number_ok(kind, item, where, ch)
+    if kind == "timeline":
+        return _date_ok(item, where, ch)
+    return True
 
 
 def _items(
@@ -433,6 +587,13 @@ def _items(
         for k, it in enumerate(raw_items if isinstance(raw_items, list) else [], 1)
         if (item := _item(kind, k, _as_item(it), where, ch)) is not None
     ][: spec.max_items]
+    for k, item in enumerate(items, 1):
+        size = len(_joined(item.text).strip())
+        if spec.text_chars and size > spec.text_chars:
+            ch.soft.append(
+                f"{where}, пункт {k}: {size} символов — на слайде не поместится, "
+                f"сократи до {spec.text_chars * 3 // 4} символов, сохранив цифры"
+            )
     if len(items) < spec.min_items or (
         kind == "focus" and not _joined(items[0].value).strip()
     ):
@@ -444,7 +605,28 @@ def _items(
             "нужна одна единица у всех столбцов"
         )
         return "bullets", [_merge(i) for i in items][: SPECS["bullets"].max_items]
+    if kind == "chart" and _spread(items) > _CHART_MAX_SPREAD:
+        # Столбец в сотни раз ниже соседнего превращается в полоску без подписи.
+        ch.errors.append(
+            f"{where}: в диаграмме величины разного порядка — маленьких столбцов "
+            "не будет видно; оставь сопоставимые величины или выбери другой вид"
+        )
+        return "bullets", [_merge(i) for i in items][: SPECS["bullets"].max_items]
     return kind, items
+
+
+# Во сколько раз самый высокий столбец диаграммы может превышать самый низкий.
+_CHART_MAX_SPREAD = 100
+
+
+def _spread(items: list[Item]) -> float:
+    """Отношение наибольшего значения к наименьшему среди положительных."""
+    values = [
+        v
+        for i in items
+        if (v := parse_value(_joined(i.value).strip())) is not None and v > 0
+    ]
+    return max(values) / min(values) if values else 1.0
 
 
 def _slide_from(
@@ -457,9 +639,9 @@ def _slide_from(
     """Слайд из ответа LLM; известный id сохраняется (один id — один слайд)."""
     where = f"слайд {n}"
     kind: SlideKind = raw["kind"] if raw.get("kind") in CONTENT_KINDS else "bullets"
-    title = ch.segments(_s(raw.get("title")), f"{where}, заголовок") or [
-        Segment(text="")
-    ]
+    title = _cap(
+        ch.segments(_s(raw.get("title")), f"{where}, заголовок") or [Segment(text="")]
+    )
     sub: list[Segment] = []
     if kind == "section":
         sub = ch.segments(_s(raw.get("subtitle")), f"{where}, подзаголовок") or []
@@ -489,16 +671,67 @@ def _slides_from(
     Название с ошибкой не заменяет прежнее: остаётся fallback_title.
     """
     title_segs = ch.segments(_s(data.get("title")), "название") or []
+    if ch.errors:
+        ch.bad.add(0)
     title = _joined(title_segs).strip()[:MAX_TITLE] or fallback_title
     slides: list[Slide] = []
+    shown: dict[str, int] = {}
     raw_slides = data.get("slides") or []
     for n, raw in enumerate(raw_slides if isinstance(raw_slides, list) else [], 1):
+        errors = len(ch.errors) + len(ch.soft)
         if isinstance(raw, dict):
-            slides.append(_slide_from(raw, n, ch, keep_ids, old or {}))
+            slide = _slide_from(raw, n, ch, keep_ids, old or {})
+            slides.append(slide)
+            _check_repeats(slide, n, shown, ch)
         else:
             # Слайд не по схеме: пропускаем, при повторе модель увидит ошибку.
             ch.errors.append(f"слайд {n}: ожидался объект слайда, а не текст")
+        if len(ch.errors) + len(ch.soft) > errors:
+            ch.bad.add(n)
     return title, slides
+
+
+def _check_repeats(slide: Slide, n: int, shown: dict[str, int], ch: Checker) -> None:
+    """Цифра крупно (в value) на двух слайдах — повтор, а не новая информация.
+
+    На реальных докладах модель показывала одни и те же числа карточками,
+    шкалой и диаграммой подряд. Выводы не проверяются: там повтор уместен.
+    """
+    for item in slide.items:
+        for seg in item.value:
+            if not seg.fact:
+                continue
+            first = shown.setdefault(seg.fact, n)
+            if first != n:
+                ch.soft.append(
+                    f"слайд {n}: цифра «{seg.text}» уже показана на слайде {first} — "
+                    "покажи на этом слайде другие сведения"
+                )
+
+
+def _merge_answers(
+    first: dict[str, Any], second: dict[str, Any], bad: set[int]
+) -> dict[str, Any]:
+    """Ответ повтора, где исправные слайды первого ответа остались как были.
+
+    На повторе модель переписывает всю презентацию и, исправляя одну ошибку,
+    портит остальное: на реальных докладах после замечания к одному слайду
+    она убирала верные ссылки на цифры со всех слайдов. Поэтому из повтора
+    берём только слайды с ошибками. Если число слайдов изменилось, по
+    номерам их не сопоставить — берём повтор целиком.
+    """
+    old, new = first.get("slides"), second.get("slides")
+    if not isinstance(old, list) or not isinstance(new, list) or len(old) != len(new):
+        return second
+    merged = dict(second)
+    for key in ("reply", "missing"):
+        # Ответ пользователю повтор может не заполнить — берём из первого.
+        if not merged.get(key):
+            merged[key] = first.get(key)
+    merged["slides"] = [new[i] if i + 1 in bad else old[i] for i in range(len(old))]
+    if 0 not in bad:
+        merged["title"] = first.get("title")
+    return merged
 
 
 async def _ask[T](
@@ -506,25 +739,33 @@ async def _ask[T](
     messages: list[dict[str, str]],
     schema: dict[str, Any],
     build: Callable[[dict[str, Any]], tuple[T, Checker]],
+    slides: int,
 ) -> tuple[dict[str, Any], T, list[str]]:
     """Вызов, проверка и один повтор с перечнем ошибок.
 
+    slides — сколько слайдов в ответе: от этого зависит предел его длины.
+
     Если повтор не помог, проблемные пункты убираются с предупреждением.
     """
-    data = await llm.complete_json(messages, schema, "presentation")
+    budget = min(_TOKENS_BASE + _TOKENS_PER_SLIDE * slides, _TOKENS_MAX)
+    data = await llm.complete_json(messages, schema, "presentation", budget)
     result, ch = build(data)
-    if ch.errors:
+    if ch.errors or ch.soft:
         fix = (
             "В ответе есть нарушения правил:\n- "
-            + "\n- ".join(ch.errors[:30])
-            + "\nИсправь их и верни ответ целиком в том же формате."
+            + "\n- ".join([*ch.errors, *ch.soft][:30])
+            + "\nИсправь их и верни ответ целиком в том же формате; "
+            "слайды без ошибок верни без изменений. "
+            "Число, которое есть в источнике, пиши ссылкой {F-n} на него, а не "
+            "удаляй и не заменяй словами вроде «в текущем году»."
         )
         messages = [
             *messages,
             {"role": "assistant", "content": json.dumps(data, ensure_ascii=False)},
             {"role": "user", "content": fix},
         ]
-        data = await llm.complete_json(messages, schema, "presentation")
+        retry = await llm.complete_json(messages, schema, "presentation", budget)
+        data = _merge_answers(data, retry, ch.bad)
         result, ch = build(data)
     return data, result, [f"Не вошло в слайды: {e}" for e in ch.errors]
 
@@ -544,11 +785,18 @@ async def generate(
     if mode == "grounded":
         task = request.strip() or "подготовить презентацию по докладу"
         user = (
-            f"Задача пользователя: {task}\n{count}\n\n"
+            f"Задача пользователя: {task}\n{count}\n"
+            "Тему просьбы раскрывай подробнее остального. "
+            "Если пользователь просит то, чего в источнике нет, не придумывай, "
+            "а перечисли эти темы в поле missing через запятую, каждую не длиннее "
+            "пяти слов, с маленькой буквы; иначе missing — пустая строка.\n\n"
             f"Источник (обезличен, числа размечены):\n{source.text}"
         )
     else:
-        user = f"Тема и пожелания пользователя: {request.strip()}\n{count}"
+        user = (
+            f"Тема и пожелания пользователя: {request.strip()}\n{count}\n"
+            "Поле missing — пустая строка."
+        )
     messages = [
         {"role": "system", "content": SYSTEM_GENERATE[mode]},
         {"role": "user", "content": user},
@@ -558,9 +806,17 @@ async def generate(
         ch = Checker(source.facts, source.pii, mode, source=source.text)
         return _slides_from(data, ch, set(), ""), ch
 
-    _, (title, slides), warnings = await _ask(
-        llm, messages, _schema(with_reply=False), build
+    data, (title, slides), warnings = await _ask(
+        llm, messages, _schema(with_reply=False), build, n_slides
     )
+    missing = FACT_TOKEN_RE.sub("", _s(data.get("missing"))).strip(" .")
+    if mode == "grounded" and request.strip() and missing:
+        missing = source.pii.restore(missing)[:_MISSING_CHARS]
+        missing = missing[:1].lower() + missing[1:]
+        warnings = [
+            f"В материалах нет сведений: {missing}. Эти темы в слайды не вошли.",
+            *warnings,
+        ]
     if not slides:
         msg = (
             "Нейросеть не составила ни одного слайда. "
@@ -668,7 +924,7 @@ async def edit(
         return _slides_from(data, ch, set(keep), deck.title, old), ch
 
     data, (title, slides), warnings = await _ask(
-        llm, messages, _schema(with_reply=True), build
+        llm, messages, _schema(with_reply=True), build, len(old) + 1
     )
     if not slides and any(s.kind in CONTENT_KINDS for s in deck.slides):
         msg = (
@@ -681,5 +937,59 @@ async def edit(
         lambda m: source.facts[m.group(1)].raw if m.group(1) in source.facts else "",
         _s(data.get("reply")),
     )
-    reply = source.pii.restore(reply).strip() or "Готово."
+    reply = source.pii.restore(reply).strip() or describe_changes(deck, title, slides)
     return title, slides, reply, warnings
+
+
+def _slide_key(s: Slide) -> tuple[object, ...]:
+    """Содержание слайда для сравнения: вид, текст и пункты."""
+    return (
+        s.kind,
+        _joined(s.title),
+        _joined(s.subtitle),
+        tuple((_joined(i.value), _joined(i.text)) for i in s.items),
+    )
+
+
+def _numbers(nums: list[int]) -> str:
+    """«слайд 3», «слайды 3 и 5», «слайды 2, 4 и 6»."""
+    words = [str(n) for n in nums]
+    if len(words) == 1:
+        return f"слайд {words[0]}"
+    return f"слайды {', '.join(words[:-1])} и {words[-1]}"
+
+
+def describe_changes(deck: Deck, title: str, slides: list[Slide]) -> str:
+    """Ответ пользователю по разнице слайдов, если модель его не написала.
+
+    GigaChat иногда оставляет поле reply пустым, и пользователь получал
+    одно «Готово.» без объяснения, что поменялось.
+    """
+    old = {s.id: s for s in deck.slides if s.kind in CONTENT_KINDS}
+    # Номера — как видит пользователь: перед содержательными слайдами служебные.
+    lead = next(
+        (i for i, s in enumerate(deck.slides) if s.kind in CONTENT_KINDS),
+        len(deck.slides),
+    )
+    changed: list[int] = []
+    added: list[str] = []
+    for n, s in enumerate(slides, lead + 1):
+        prev = old.pop(s.id, None)
+        if prev is None:
+            added.append(f"«{_joined(s.title).strip() or 'без заголовка'}» ({n})")
+        elif _slide_key(prev) != _slide_key(s):
+            changed.append(n)
+    parts: list[str] = []
+    if changed:
+        parts.append(f"изменил {_numbers(changed)}")
+    if added:
+        word = "слайд" if len(added) == 1 else "слайды"
+        parts.append(f"добавил {word} {', '.join(added)}")
+    if old:
+        parts.append(f"убрал слайдов: {len(old)}")
+    if title != deck.title:
+        parts.append(f"переименовал презентацию в «{title}»")
+    if not parts:
+        return "Изменений не потребовалось: слайды остались прежними."
+    text = "; ".join(parts)
+    return f"Готово: {text}."
