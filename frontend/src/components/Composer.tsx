@@ -173,12 +173,7 @@ function useComposer({ value, onChange, onSubmit, busy }: Props) {
   const [fileError, setFileError] = useState<string | null>(null)
   const [emptyHint, setEmptyHint] = useState(false)
   const [slidesHint, setSlidesHint] = useState(false)
-  const set = useCallback(
-    (patch: Partial<ComposerValue>) => {
-      onChange({ ...value, ...patch })
-    },
-    [onChange, value],
-  )
+  const set = useCallback((patch: Partial<ComposerValue>) => { onChange({ ...value, ...patch }) }, [onChange, value])
   const addFiles = useCallback(
     (list: FileList) => {
       if (busy) {
@@ -201,9 +196,13 @@ function useComposer({ value, onChange, onSubmit, busy }: Props) {
     }
     if (value.prompt.trim() === '' && value.files.length === 0) {
       setEmptyHint(true)
-    } else if (!slidesOk(value.slides)) {
+      return
+    }
+    if (!slidesOk(value.slides)) {
       setSlidesHint(true)
-    } else if (!busy && value.prompt.length <= MAX_CHARS) {
+      return
+    }
+    if (!busy && value.prompt.length <= MAX_CHARS) {
       onSubmit()
     }
   }, [value, busy, onSubmit, voice.state])

@@ -76,8 +76,14 @@ function onAccess(e: Extract<ServerEvent, { t: 'access' }>, ctx: EventContext) {
   }
 }
 
-// События канала проекта: подтверждения и отказы, чужие правки, чат, запуски, присутствие, права.
-function handleEvent(e: ServerEvent, ctx: EventContext) {
+type DocEvent = Extract<ServerEvent, { t: 'ack' | 'reject' | 'ops' | 'deck' | 'message' | 'run' }>
+type SessionEvent = Exclude<ServerEvent, DocEvent>
+// Record требует перечислить каждое событие группы: новое не потеряется при разборе.
+const DOC_EVENTS: Record<DocEvent['t'], true> = { ack: true, reject: true, ops: true, deck: true, message: true, run: true }
+const isDocEvent = (e: ServerEvent): e is DocEvent => e.t in DOC_EVENTS
+
+// Подтверждения и отказы, чужие правки, чат и запуски.
+function onDocEvent(e: DocEvent, ctx: EventContext) {
   const { dispatch } = ctx
   switch (e.t) {
     case 'ack':
@@ -99,13 +105,19 @@ function handleEvent(e: ServerEvent, ctx: EventContext) {
     case 'run':
       onRun(e, ctx)
       break
+  }
+}
+
+// Соединение, присутствие и курсоры, права, экспорт.
+function onSessionEvent(e: SessionEvent, ctx: EventContext) {
+  switch (e.t) {
     case 'hello':
       ctx.cursors.setMe(e.conn)
-      dispatch({ type: 'me', conn: e.conn, principal: e.principal })
+      ctx.dispatch({ type: 'me', conn: e.conn, principal: e.principal })
       break
     case 'presence':
       ctx.cursors.presence(e.users)
-      dispatch({ type: 'presence', users: e.users })
+      ctx.dispatch({ type: 'presence', users: e.users })
       break
     case 'cursor':
       ctx.cursors.receive(e)
@@ -121,6 +133,15 @@ function handleEvent(e: ServerEvent, ctx: EventContext) {
       break
     case 'pong':
       break
+  }
+}
+
+// События канала проекта.
+function handleEvent(e: ServerEvent, ctx: EventContext) {
+  if (isDocEvent(e)) {
+    onDocEvent(e, ctx)
+  } else {
+    onSessionEvent(e, ctx)
   }
 }
 

@@ -83,16 +83,24 @@ type Props = {
   cursors: CursorHub
 }
 
-export function EditorTop({ state, cursors, project, readOnly, slides, index, chatOpen, disk, commit, onSelect, onSharing, onToggleChat, onExport, onDisk, onDiskDisconnect }: Props) {
+// Название презентации и состояние сохранения.
+function DocTitle({ state, project, readOnly, commit }: Pick<Props, 'state' | 'project' | 'readOnly' | 'commit'>) {
   const { deck } = state
   const save = saveState(state, readOnly)
   return (
+    <div className="doc-title">
+      {deck && !readOnly ? <TitleField deck={deck} commit={commit} /> : <span className="title-input static">{deck?.title ?? project?.title ?? 'Загружаем…'}</span>}
+      {deck && <span className={`save ${save.cls}`}>{save.text}</span>}
+    </div>
+  )
+}
+
+export function EditorTop({ state, cursors, project, readOnly, slides, index, chatOpen, disk, commit, onSelect, onSharing, onToggleChat, onExport, onDisk, onDiskDisconnect }: Props) {
+  const { deck } = state
+  return (
     <header className="top etop">
       <Brand />
-      <div className="doc-title">
-        {deck && !readOnly ? <TitleField deck={deck} commit={commit} /> : <span className="title-input static">{deck?.title ?? project?.title ?? 'Загружаем…'}</span>}
-        {deck && <span className={`save ${save.cls}`}>{save.text}</span>}
-      </div>
+      <DocTitle state={state} project={project} readOnly={readOnly} commit={commit} />
       <div className="top-actions">
         <Presence users={state.presence} me={state.me?.principal ?? null} cursors={cursors} slides={slides} onSelect={onSelect} />
         <a href="/help" target="_blank" rel="noopener" className="icon-btn help-link" title="Как пользоваться — откроется в новой вкладке" aria-label="Как пользоваться (в новой вкладке)">

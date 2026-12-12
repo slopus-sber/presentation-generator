@@ -18,6 +18,16 @@ function offsetIn(el: HTMLElement, node: Node, offset: number): number {
   return r.toString().length
 }
 
+/** Поле слайда с началом выделения; null — выделение вне полей или каретка в поле без фокуса. */
+function selectedField(stage: HTMLElement, sel: Selection, anchor: Node): HTMLElement | null {
+  const el = anchor instanceof Element ? anchor : anchor.parentElement
+  const field = el?.closest<HTMLElement>(FIELD)
+  if (!field || !stage.contains(field)) {
+    return null
+  }
+  return sel.isCollapsed && document.activeElement !== field ? null : field
+}
+
 /** Что пользователь выделил на слайде; каретку показываем, только пока поле в фокусе. */
 export function selectionIn(stage: HTMLElement): Pick<CursorState, 'field' | 'sel'> {
   const sel = window.getSelection()
@@ -25,9 +35,8 @@ export function selectionIn(stage: HTMLElement): Pick<CursorState, 'field' | 'se
   if (!sel || !anchor) {
     return NO_FIELD
   }
-  const el = anchor instanceof Element ? anchor : anchor.parentElement
-  const field = el?.closest<HTMLElement>(FIELD)
-  if (!field || !stage.contains(field) || (sel.isCollapsed && document.activeElement !== field)) {
+  const field = selectedField(stage, sel, anchor)
+  if (!field) {
     return NO_FIELD
   }
   const a = offsetIn(field, anchor, sel.anchorOffset)

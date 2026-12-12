@@ -128,11 +128,32 @@ function Kpi({ slide, editing, actions }: KindProps) {
   )
 }
 
+// Титульный, финальный и раздел: полный логотип и подзаголовок.
+const FULL_KINDS: ReadonlySet<Slide['kind']> = new Set(['title', 'closing', 'section'])
+
+// Логотип макета: полный — на титуле и разделе, знак — на контентных, белый знак — на заливке
+function slideLogo(kind: Slide['kind']): string {
+  if (kind === 'statement' || kind === 'quote') {
+    return '/brand/sign-white.png'
+  }
+  return FULL_KINDS.has(kind) ? '/brand/logo-color.svg' : '/brand/sign-color.png'
+}
+
+function Subtitle({ slide, edit }: { slide: Slide; edit?: EditProps | undefined }) {
+  const editing = edit !== undefined
+  if (!editing && slide.subtitle.length === 0) {
+    return null
+  }
+  return (
+    <div className="ssub-box" data-fit="">
+      {field(editing, slide.subtitle, (v) => { edit?.onChange({ ...slide, subtitle: v }) }, 'Подзаголовок', slide.kind === 'section' ? 'Подзаголовок раздела' : 'Докладчик, должность', 'ssub')}
+    </div>
+  )
+}
+
 export function SlideView({ slide, n, edit }: { slide: Slide; n?: number; edit?: EditProps | undefined }) {
   const dark = slide.kind === 'statement'
-  const full = slide.kind === 'title' || slide.kind === 'closing' || slide.kind === 'section'
-  // Логотип макета: полный — на титуле и разделе, знак — на контентных, белый знак — на заливке
-  const logo = dark || slide.kind === 'quote' ? '/brand/sign-white.png' : full ? '/brand/logo-color.svg' : '/brand/sign-color.png'
+  const logo = slideLogo(slide.kind)
   const { frame, canvas } = useCanvas()
   const actions = itemActions(slide, edit)
   const editing = edit !== undefined
@@ -144,11 +165,7 @@ export function SlideView({ slide, n, edit }: { slide: Slide; n?: number; edit?:
         <div className={`stitle-box${titleSizeClass(slide)}`} data-fit="">
           {field(editing, slide.title, (v) => { edit?.onChange({ ...slide, title: v }) }, 'Заголовок слайда', 'Заголовок', 'stitle', { tag: 'h3' })}
         </div>
-        {full && (editing || slide.subtitle.length > 0) && (
-          <div className="ssub-box" data-fit="">
-            {field(editing, slide.subtitle, (v) => { edit?.onChange({ ...slide, subtitle: v }) }, 'Подзаголовок', slide.kind === 'section' ? 'Подзаголовок раздела' : 'Докладчик, должность', 'ssub')}
-          </div>
-        )}
+        {FULL_KINDS.has(slide.kind) && <Subtitle slide={slide} edit={edit} />}
         {slide.kind === 'bullets' && <Bullets slide={slide} editing={editing} actions={actions} />}
         {slide.kind === 'kpi' && <Kpi slide={slide} editing={editing} actions={actions} />}
         <SlideVisual slide={slide} editing={editing} actions={actions} />

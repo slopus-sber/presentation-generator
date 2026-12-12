@@ -14,50 +14,51 @@ export function unreachable(op: never): never {
   throw new Error(`Неизвестный вариант: ${JSON.stringify(op)}`)
 }
 
+const indexOf = (slides: Slide[], id: string) => slides.findIndex((s) => s.id === id)
+const clampIndex = (index: number, length: number) => Math.max(0, Math.min(index, length))
+
+function updateSlide(deck: Deck, slide: Slide): Deck {
+  const i = indexOf(deck.slides, slide.id)
+  return { ...deck, slides: i < 0 ? [...deck.slides] : deck.slides.with(i, slide) }
+}
+
+function insertSlide(deck: Deck, slide: Slide, index: number): Deck {
+  // уже вставлен (повтор после переподключения)
+  if (indexOf(deck.slides, slide.id) >= 0) {
+    return deck
+  }
+  return { ...deck, slides: deck.slides.toSpliced(clampIndex(index, deck.slides.length), 0, slide) }
+}
+
+function deleteSlide(deck: Deck, id: string): Deck {
+  const i = indexOf(deck.slides, id)
+  return { ...deck, slides: i >= 0 && deck.slides.length > 1 ? deck.slides.toSpliced(i, 1) : [...deck.slides] }
+}
+
+function moveSlide(deck: Deck, id: string, index: number): Deck {
+  const i = indexOf(deck.slides, id)
+  const s = deck.slides[i]
+  if (i < 0 || !s) {
+    return deck
+  }
+  const rest = deck.slides.toSpliced(i, 1)
+  return { ...deck, slides: rest.toSpliced(clampIndex(index, rest.length), 0, s) }
+}
+
 export function applyOp(deck: Deck, op: Op): Deck {
-  const slides = [...deck.slides]
-  const idx = (id: string) => slides.findIndex((s) => s.id === id)
   switch (op.type) {
-    case 'update_slide': {
-      const i = idx(op.slide.id)
-      if (i >= 0) {
-        slides[i] = op.slide
-      }
-      return { ...deck, slides }
-    }
+    case 'update_slide':
+      return updateSlide(deck, op.slide)
     case 'insert_slide':
-      // уже вставлен (повтор после переподключения)
-      if (idx(op.slide.id) >= 0) {
-        return deck
-      }
-      slides.splice(Math.max(0, Math.min(op.index, slides.length)), 0, op.slide)
-      return { ...deck, slides }
-    case 'delete_slide': {
-      const i = idx(op.id)
-      if (i >= 0 && slides.length > 1) {
-        slides.splice(i, 1)
-      }
-      return { ...deck, slides }
-    }
-    case 'move_slide': {
-      const i = idx(op.id)
-      if (i < 0) {
-        return deck
-      }
-      const [s] = slides.splice(i, 1)
-      if (!s) {
-        return deck
-      }
-      slides.splice(Math.max(0, Math.min(op.index, slides.length)), 0, s)
-      return { ...deck, slides }
-    }
+      return insertSlide(deck, op.slide, op.index)
+    case 'delete_slide':
+      return deleteSlide(deck, op.id)
+    case 'move_slide':
+      return moveSlide(deck, op.id, op.index)
     case 'set_title':
       return { ...deck, title: op.title.trim().slice(0, MAX_TITLE) || deck.title }
     case 'replace_slides':
-      if (op.slides.length === 0) {
-        return deck
-      }
-      return { ...deck, slides: op.slides, facts: { ...deck.facts, ...op.facts } }
+      return op.slides.length === 0 ? deck : { ...deck, slides: op.slides, facts: { ...deck.facts, ...op.facts } }
     default:
       return unreachable(op)
   }
@@ -123,8 +124,10 @@ export const KIND_LABEL: Record<SlideKind, string> = {
  * Пункты слайда: сколько их может быть и как называть новый. Зеркало composer.SPECS;
  * у списка не больше 5 пунктов — по брендбуку (composer._BULLETS_MAX).
  */
+const ADD_ITEM = 'Добавить пункт'
+
 export const KIND_ITEMS: Partial<Record<SlideKind, { min: number; max: number; add: string }>> = {
-  bullets: { min: 1, max: 5, add: 'Добавить пункт' },
+  bullets: { min: 1, max: 5, add: ADD_ITEM },
   kpi: { min: 2, max: 4, add: 'Добавить цифру' },
   chart: { min: 2, max: 8, add: 'Добавить столбец' },
   pie: { min: 2, max: 6, add: 'Добавить часть' },
@@ -138,10 +141,10 @@ export const KIND_ITEMS: Partial<Record<SlideKind, { min: number; max: number; a
   // первый пункт таблицы — шапка, строк данных 2–7
   table: { min: 3, max: 8, add: 'Добавить строку' },
   line: { min: 3, max: 12, add: 'Добавить точку' },
-  checklist: { min: 2, max: 5, add: 'Добавить пункт' },
-  chevrons: { min: 2, max: 4, add: 'Добавить пункт' },
+  checklist: { min: 2, max: 5, add: ADD_ITEM },
+  chevrons: { min: 2, max: 4, add: ADD_ITEM },
   blocks: { min: 2, max: 7, add: 'Добавить блок' },
-  insights: { min: 3, max: 9, add: 'Добавить пункт' },
+  insights: { min: 3, max: 9, add: ADD_ITEM },
   quote: { min: 1, max: 1, add: 'Добавить цитату' },
 }
 
@@ -162,9 +165,6 @@ export function parseNumber(raw: string): number | null {
   const n = Number(m[0].trim().replaceAll(/[\u0020\u00A0\u202F]/gu, '').replace(',', '.').replace('−', '-'))
   return Number.isFinite(n) ? n : null
 }
-
-// Сколько заполненных пунктов нужно, чтобы экспорт нарисовал вид, а не список (render_pptx.MIN_ITEMS).
-const EXPORT_MIN: Partial<Record<SlideKind, number>> = { chart: 2, pie: 2, progress: 1, compare: 2, timeline: 2, process: 2, cards: 1, focus: 1, kpi: 1, columns: 1, table: 2, line: 2, checklist: 1, chevrons: 1, blocks: 1, insights: 2, quote: 1 }
 
 /** Виды, где пункты с цифрой рисуются, а пункты без цифры — пояснения рядом (render_pptx.MIXED). */
 export const MIXED_KINDS: ReadonlySet<SlideKind> = new Set(['blocks', 'insights'])
@@ -188,8 +188,51 @@ export function splitMixed(items: Item[]) {
   return { numbers, notes }
 }
 
+// Сколько заполненных пунктов нужно, чтобы экспорт нарисовал вид, а не список (render_pptx.MIN_ITEMS).
+const EXPORT_MIN: Partial<Record<SlideKind, number>> = { chart: 2, pie: 2, progress: 1, compare: 2, timeline: 2, process: 2, cards: 1, focus: 1, kpi: 1, columns: 1, table: 2, line: 2, checklist: 1, chevrons: 1, blocks: 1, insights: 2, quote: 1 }
+
 /** Есть ли в пункте хоть какой-то текст, включая ячейки таблицы. */
 const filled = (i: Item) => [i.value, i.text, ...(i.cells ?? [])].some((p) => plain(p).trim())
+
+const AS_LIST = 'В скачанной презентации этот слайд станет обычным списком: '
+// Виды, где каждое значение рисуется числом (render_pptx._numbers_ok).
+const NUMBER_KINDS: ReadonlySet<SlideKind> = new Set(['chart', 'pie', 'progress', 'line', 'insights'])
+// Виды, где все значения на одной оси: единица должна быть одна.
+const AXIS_KINDS: ReadonlySet<SlideKind> = new Set(['chart', 'line', 'insights'])
+
+/** Пункты, которые попадут в рисунок (render_pptx._drawn_items). */
+function drawnItems(slide: Slide): Item[] {
+  const items = slide.items.filter(filled)
+  if (MIXED_KINDS.has(slide.kind)) {
+    return items.filter((i) => plain(i.value).trim())
+  }
+  if (slide.kind === 'quote') {
+    return items.filter((i) => plain(i.text).trim())
+  }
+  return items
+}
+
+/** Почему значения нельзя нарисовать; null — можно. */
+function valuesProblem(kind: SlideKind, items: Item[]): string | null {
+  const bad = NUMBER_KINDS.has(kind) ? items.find((i) => parseNumber(plain(i.value).trim()) === null) : undefined
+  if (bad) {
+    return `${AS_LIST}значение «${plain(bad.value).trim() || 'пусто'}» — не число. Начните значение с цифры.`
+  }
+  const mixedUnits = new Set(items.map((i) => unitKey(plain(i.value)))).size > 1
+  if (mixedUnits && AXIS_KINDS.has(kind)) {
+    return `${AS_LIST}у столбцов разные единицы измерения. Приведите значения к одной единице.`
+  }
+  if (kind !== 'pie') {
+    return null
+  }
+  if (mixedUnits) {
+    return `${AS_LIST}у частей разные единицы измерения. Приведите значения к одной единице.`
+  }
+  if (items.some((i) => (parseNumber(plain(i.value).trim()) ?? 0) <= 0)) {
+    return `${AS_LIST}у каждой части круга должно быть положительное значение.`
+  }
+  return null
+}
 
 /** Почему слайд в PPTX выйдет обычным списком (как решает render_pptx._visual_ok); null — выйдет как в редакторе. */
 export function exportFallback(slide: Slide): string | null {
@@ -197,38 +240,17 @@ export function exportFallback(slide: Slide): string | null {
   if (min === undefined) {
     return null
   }
-  let items = slide.items.filter(filled)
-  if (MIXED_KINDS.has(slide.kind)) {
-    items = items.filter((i) => plain(i.value).trim())
-  }
-  if (slide.kind === 'quote') {
-    items = items.filter((i) => plain(i.text).trim())
-  }
+  const items = drawnItems(slide)
   if (items.length < min) {
-    return 'В скачанной презентации этот слайд станет обычным списком: заполните больше пунктов.'
+    return `${AS_LIST}заполните больше пунктов.`
   }
   if (slide.kind === 'table') {
-    return (items[0]?.cells ?? []).some((c) => plain(c).trim()) ? null : 'В скачанной презентации этот слайд станет обычным списком: впишите названия столбцов в шапку таблицы.'
-  }
-  if (slide.kind === 'chart' || slide.kind === 'pie' || slide.kind === 'progress' || slide.kind === 'line' || slide.kind === 'insights') {
-    const bad = items.find((i) => parseNumber(plain(i.value).trim()) === null)
-    if (bad) {
-      return `В скачанной презентации этот слайд станет обычным списком: значение «${plain(bad.value).trim() || 'пусто'}» — не число. Начните значение с цифры.`
-    }
-  }
-  if ((slide.kind === 'chart' || slide.kind === 'line' || slide.kind === 'insights') && new Set(items.map((i) => unitKey(plain(i.value)))).size > 1) {
-    return 'В скачанной презентации этот слайд станет обычным списком: у столбцов разные единицы измерения. Приведите значения к одной единице.'
-  }
-  if (slide.kind === 'pie' && new Set(items.map((i) => unitKey(plain(i.value)))).size > 1) {
-    return 'В скачанной презентации этот слайд станет обычным списком: у частей разные единицы измерения. Приведите значения к одной единице.'
-  }
-  if (slide.kind === 'pie' && items.some((i) => (parseNumber(plain(i.value).trim()) ?? 0) <= 0)) {
-    return 'В скачанной презентации этот слайд станет обычным списком: у каждой части круга должно быть положительное значение.'
+    return (items[0]?.cells ?? []).some((c) => plain(c).trim()) ? null : `${AS_LIST}впишите названия столбцов в шапку таблицы.`
   }
   if (slide.kind === 'focus' && !plain(items[0]?.value ?? []).trim()) {
-    return 'В скачанной презентации этот слайд станет обычным списком: впишите главную цифру.'
+    return `${AS_LIST}впишите главную цифру.`
   }
-  return null
+  return valuesProblem(slide.kind, items)
 }
 
 /** Единица после числа для сравнения, как pg_core.numbers.unit_key: «98,7 %» → «%», «1,4 млрд» → «млрд». */

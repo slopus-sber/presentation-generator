@@ -17,14 +17,13 @@ function share(it: Item, top: number) {
   const raw = plain(it.value)
   const v = parseNumber(raw) ?? 0
   const pct = (raw.includes('%') || raw.includes('процент')) && top <= 100
-  let ratio = 0
   if (pct) {
-    ratio = v / 100
-  } else if (top > 0) {
-    ratio = v / top
+    return clamp01(v / 100)
   }
-  return Math.max(0, Math.min(1, ratio))
+  return top > 0 ? clamp01(v / top) : 0
 }
+
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x))
 
 /** CSS-переменные раскладки (число колонок, высота столбца). */
 const cssVars = (vars: Record<string, number>) => vars as React.CSSProperties
