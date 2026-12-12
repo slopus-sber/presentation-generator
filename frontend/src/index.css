@@ -253,6 +253,82 @@ textarea {
   resize: vertical;
 }
 
+/* Список select в фирменном стиле; браузеры без base-select показывают системный */
+@supports (appearance: base-select) {
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+
+  select {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+
+  select::picker-icon {
+    content: '';
+    width: 7px;
+    height: 7px;
+    margin: -4px 2px 0 auto;
+    border: solid var(--muted);
+    border-width: 0 2px 2px 0;
+    rotate: 45deg;
+    transition: rotate 0.2s, margin 0.2s;
+  }
+
+  select:open::picker-icon {
+    margin-top: 4px;
+    rotate: 225deg;
+  }
+
+  ::picker(select) {
+    margin-block: 6px;
+    padding: 6px;
+    border: 1.5px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--white);
+    box-shadow: 0 12px 32px rgb(19 55 91 / 16%);
+  }
+
+  optgroup {
+    padding-top: 4px;
+    font-weight: 600;
+    font-size: 14px;
+    color: var(--navy);
+  }
+
+  optgroup legend {
+    padding: 6px 12px 4px;
+  }
+
+  option {
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-weight: 400;
+    font-size: 15px;
+    color: var(--ink);
+    cursor: pointer;
+  }
+
+  option::checkmark {
+    display: none;
+  }
+
+  option:checked {
+    color: var(--blue-dark);
+    font-weight: 500;
+    background: var(--soft);
+  }
+
+  option:hover,
+  option:focus-visible {
+    background: var(--light);
+    outline: none;
+  }
+}
+
 .hint {
   font-size: 14.5px;
   color: var(--muted);
@@ -1489,6 +1565,10 @@ textarea {
   .ghost-slides div {
     animation: none;
   }
+
+  select::picker-icon {
+    transition: none;
+  }
 }
 
 /* Чат */
@@ -1595,23 +1675,30 @@ textarea {
 }
 
 .chat-form {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
+  position: relative;
   padding: 10px 16px 4px;
   border-top: 1px solid var(--line);
 }
 
 .chat-form textarea {
+  display: block;
   resize: none;
   font-size: 15.5px;
   max-height: 160px;
+  padding-right: 56px;
 }
 
+/* Кнопка отправки внутри поля, в правом нижнем углу */
 .send-ico {
-  width: 48px;
-  min-width: 48px;
+  position: absolute;
+  right: 24px;
+  bottom: 12px;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
   padding: 0;
+  border-radius: 50%;
 }
 
 .chat-hint {
