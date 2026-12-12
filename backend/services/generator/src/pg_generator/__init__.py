@@ -15,12 +15,21 @@ import redis.asyncio as redis
 from pg_core.models import (
     CONTRACT_VERSION,
     DraftDeck,
+    Job,
     JobEnvelope,
     JobResult,
     RunEvent,
     RunStatus,
 )
-from pg_core.queue import JOBS_KEY, RESULTS_KEY, RUN_TTL, project_channel, run_key
+from pg_core.queue import (
+    FOREIGN_RETRY_SECONDS,
+    JOBS_KEY,
+    RESULTS_KEY,
+    RUN_TTL,
+    from_newer_contract,
+    project_channel,
+    run_key,
+)
 from pg_core.storage import Storage
 from pydantic import ValidationError
 
@@ -77,13 +86,22 @@ def _user_error(kind: str, run_id: str, e: Exception) -> str:
     return str(e)
 
 
-async def _process(r: redis.Redis, raw: bytes | str, deps: pipeline.Deps) -> None:
-    """Выполняет задание и кладёт итог в очередь результатов."""
+async def _take_job(r: redis.Redis, raw: bytes | str) -> Job | None:
+    """Задание из сообщения очереди; None — выполнять нечего.
+
+    Задание новой версии контракта возвращается в очередь: его выполнит свежий
+    generator (при обновлении старый и новый работают одновременно).
+    """
+    if from_newer_contract(raw):
+        log.warning("Задание новой версии контракта: возвращаю в очередь")
+        await r.lpush(JOBS_KEY, raw)
+        await asyncio.sleep(FOREIGN_RETRY_SECONDS)
+        return None
     try:
         job = JobEnvelope.model_validate_json(raw).job
     except ValidationError:
         log.exception("Не удалось разобрать задание")
-        return
+        return None
     if job.contract_version != CONTRACT_VERSION:
         log.error(
             "Задание %s с версией контракта %s, ожидалась %s",
@@ -91,6 +109,14 @@ async def _process(r: redis.Redis, raw: bytes | str, deps: pipeline.Deps) -> Non
             job.contract_version,
             CONTRACT_VERSION,
         )
+        return None
+    return job
+
+
+async def _process(r: redis.Redis, raw: bytes | str, deps: pipeline.Deps) -> None:
+    """Выполняет задание и кладёт итог в очередь результатов."""
+    job = await _take_job(r, raw)
+    if job is None:
         return
 
     async def progress(
