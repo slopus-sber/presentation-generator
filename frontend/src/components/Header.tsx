@@ -21,9 +21,7 @@ export function AccountNav() {
       </NavLink>
       {user ? (
         <>
-          <span className="who" title={user.email}>
-            Вы вошли как <b>{user.name || user.email}</b>
-          </span>
+          <span className="who">{user.name || user.email}</span>
           <button
             type="button"
             className="btn ghost small"

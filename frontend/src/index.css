@@ -22,7 +22,6 @@
   --orange: #f99746;
   --white: #fff;
   --radius: 14px;
-  --gradient: linear-gradient(120deg, #0083c7 0%, #179dc1 55%, #2cb6b8 100%);
   color: var(--ink);
   background: var(--soft);
   font: 400 16px/1.5 Geologica, 'Segoe UI', system-ui, sans-serif;
@@ -273,6 +272,10 @@ textarea {
   display: flex;
   align-items: center;
   gap: 14px;
+  min-width: 0;
+}
+.account .btn {
+  flex: none;
 }
 .navlink {
   color: var(--ink);
@@ -285,12 +288,11 @@ textarea {
   color: var(--blue-dark);
 }
 .who {
-  color: var(--muted);
+  color: var(--ink);
   font-size: 15px;
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 500;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .wrap {
   width: 100%;
@@ -309,12 +311,14 @@ textarea {
   margin-top: 24px;
 }
 @media (max-width: 720px) {
-  .product,
-  .who {
+  .product {
     display: none;
   }
   .top {
     padding: 10px 14px;
+  }
+  .top:not(.etop) {
+    flex-wrap: wrap;
   }
 }
 
@@ -371,8 +375,7 @@ textarea {
 }
 .composer .send {
   margin-left: auto;
-  min-height: 48px;
-  padding: 0 22px;
+  min-width: 110px;
 }
 .select {
   display: inline-flex;
@@ -444,16 +447,6 @@ textarea {
 .x:hover {
   background: var(--light);
 }
-.examples {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 8px;
-  margin-top: 18px;
-  color: var(--muted);
-  font-size: 15px;
-}
 .features {
   max-width: 1100px;
   margin: 24px auto 0;
@@ -505,7 +498,7 @@ textarea {
   width: 42px;
   height: 42px;
   border-radius: 12px;
-  background: var(--gradient);
+  background: var(--blue-dark);
   color: var(--white);
   font-weight: 700;
   display: grid;
@@ -529,10 +522,6 @@ textarea {
 }
 .timer-line .timer {
   margin: 0;
-}
-.who b {
-  color: var(--ink);
-  font-weight: 500;
 }
 .icon-btn.danger:hover {
   background: #fff8ec;

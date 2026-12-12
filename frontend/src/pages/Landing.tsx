@@ -4,8 +4,6 @@ import { api } from '../api/http'
 import { Composer, type ComposerValue } from '../components/Composer'
 import { Header } from '../components/Header'
 
-const EXAMPLES = ['История Китая', 'Итоги учебного года для родительского собрания', 'Профориентация школьников: тренды 2026 года', 'Безопасность детей в интернете']
-
 export function Landing() {
   const navigate = useNavigate()
   const [value, setValue] = useState<ComposerValue>({ prompt: '', files: [], slides: 10, speaker: '' })
@@ -32,14 +30,6 @@ export function Landing() {
           <h1>Презентация по докладу или по теме — за пару минут</h1>
           <p className="lead">Слайды собираются на официальном шаблоне министерства. Дальше их можно поправить в редакторе или попросить ассистента в чате и скачать PPTX.</p>
           <Composer value={value} onChange={setValue} onSubmit={submit} busy={busy} error={error} />
-          <div className="examples" aria-label="Примеры тем">
-            <span>Попробуйте:</span>
-            {EXAMPLES.map((e) => (
-              <button key={e} type="button" className="chip" onClick={() => setValue({ ...value, prompt: e })} disabled={busy}>
-                {e}
-              </button>
-            ))}
-          </div>
         </section>
 
         <section className="features">
