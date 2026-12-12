@@ -108,12 +108,9 @@ _NO_RIGHTS = {"description": "Недостаточно прав"}
 
 
 async def _open(
-    db: AsyncSession, principal: Principal, project_id: str, need: access.Role
+    db: AsyncSession, principal: Principal, project_id: str
 ) -> tuple[Project, access.Role]:
-    """Проект и роль посетителя.
-
-    Нет доступа — 404 (не выдаём, что проект существует); мало прав — 403.
-    """
+    """Проект и роль посетителя; нет доступа — 404 (не выдаём, что проект есть)."""
     try:
         pid = uuid.UUID(project_id)
     except ValueError:
@@ -124,9 +121,13 @@ async def _open(
     )
     if project is None or role is None:
         raise HTTPException(404, NOT_FOUND)
+    return project, role
+
+
+def _require(role: access.Role, need: access.Role) -> None:
+    """Мало прав для действия — 403."""
     if not access.allows(role, need):
         raise HTTPException(403, OWNER_ONLY if need == "owner" else READ_ONLY)
-    return project, role
 
 
 def _sharing_view(project: Project, role: access.Role) -> dict[str, Any]:
@@ -429,7 +430,7 @@ async def create_project(
 @router.get("/projects/{project_id}", responses={404: _NO_PROJECT})
 async def get_project(project_id: str, db: Db, principal: Me) -> dict[str, Any]:
     """Проект с документом, чатом, файлами и активным запуском."""
-    project, role = await _open(db, principal, project_id, "viewer")
+    project, role = await _open(db, principal, project_id)
     deck = await db.get(DeckRow, project.id)
     messages = (
         await db.execute(
@@ -463,7 +464,8 @@ async def get_project(project_id: str, db: Db, principal: Me) -> dict[str, Any]:
 )
 async def delete_project(project_id: str, db: Db, principal: Me) -> Response:
     """Удаление проекта владельцем вместе с файлами."""
-    project, _ = await _open(db, principal, project_id, "owner")
+    project, role = await _open(db, principal, project_id)
+    _require(role, "owner")
     await db.execute(delete(Project).where(Project.id == project.id))
     await db.commit()
     await storage.delete_prefix(f"projects/{project.id}/")
@@ -490,7 +492,8 @@ async def set_access(
 
     private — только владелец, view — просмотр, edit — правка.
     """
-    project, role = await _open(db, principal, project_id, "owner")
+    project, role = await _open(db, principal, project_id)
+    _require(role, "owner")
     project.access = body.access
     if body.access != "private" and not project.share_token:
         project.share_token = access.new_token()
@@ -505,7 +508,8 @@ async def set_access(
 )
 async def reset_link(project_id: str, db: Db, principal: Me) -> dict[str, Any]:
     """Новая ссылка: старая перестаёт работать, все, кто открыл её, теряют доступ."""
-    project, role = await _open(db, principal, project_id, "owner")
+    project, role = await _open(db, principal, project_id)
+    _require(role, "owner")
     project.share_token = access.new_token()
     await db.execute(
         delete(ProjectMember).where(ProjectMember.project_id == project.id)
@@ -591,7 +595,12 @@ class MessageIn(BaseModel):
 @router.post(
     "/projects/{project_id}/messages",
     status_code=201,
-    responses={403: _NO_RIGHTS, 404: _NO_PROJECT, 409: {"description": BUSY}},
+    responses={
+        403: _NO_RIGHTS,
+        404: _NO_PROJECT,
+        409: {"description": BUSY},
+        422: {"description": "Пустое сообщение"},
+    },
 )
 async def post_message(
     project_id: str, body: MessageIn, db: Db, principal: Me
@@ -600,7 +609,8 @@ async def post_message(
 
     Правка готовой презентации словами или повтор генерации, если её ещё нет.
     """
-    project, _ = await _open(db, principal, project_id, "editor")
+    project, role = await _open(db, principal, project_id)
+    _require(role, "editor")
     if not body.text.strip():
         raise HTTPException(422, "Напишите, что нужно сделать")
     # Блокировка проекта: два одновременных сообщения не создадут два запуска.
@@ -704,7 +714,7 @@ async def request_export(
     """
     body = body or ExportRequest()
     fmt, to_disk = body.format, body.destination == "yandex_disk"
-    project, _ = await _open(db, principal, project_id, "viewer")
+    project, _ = await _open(db, principal, project_id)
     if to_disk and await db.get(YandexDisk, principal.id) is None:
         raise HTTPException(409, "Подключите Яндекс Диск")
     deck_row = await db.get(DeckRow, project.id)
@@ -760,7 +770,7 @@ async def download_export(export_id: str, db: Db, principal: Me) -> StreamingRes
         export = None
     if export is None:
         raise HTTPException(404, "Файл не найден")
-    project, _ = await _open(db, principal, str(export.project_id), "viewer")
+    project, _ = await _open(db, principal, str(export.project_id))
     data = await storage.get(export.s3_key)
     filename = quote(_safe_name(project.title)[:80] or "Презентация")
     disposition = f"attachment; filename*=UTF-8''{filename}.{export.format}"

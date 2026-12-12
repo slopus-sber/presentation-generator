@@ -575,26 +575,41 @@ def _item(
     if text is None or value is None:
         return None
     item = Item(value=value, text=text)
-    rule = spec.value
+    rule = _item_rule(spec.value, k, value)
+    if rule in _TEXT_RULES:
+        return _text_item(kind, rule, item)
+    return item if _value_ok(kind, rule, item, f"{where}, пункт {k}", ch) else None
+
+
+# Правила, по которым value пункта не проверяется на факт.
+_TEXT_RULES = frozenset({"note", "none", "label"})
+
+
+def _item_rule(rule: str, k: int, value: list[Segment]) -> str:
+    """Правило пункта: «focus» и «mixed» сводятся к конкретному правилу."""
     if rule == "focus":
-        rule = "number" if k == 1 else "none"
+        return "number" if k == 1 else "none"
     if rule == "mixed":
-        rule = "number" if _joined(value).strip() else "none"
-        if rule == "none":
-            # Пояснение: текст как в списке, value пустое.
-            item.value = []
-            item.text = _cap(item.text)
-            return item if _joined(item.text).strip() else None
+        # Без значения пункт — пояснение («note»): текст как в списке.
+        return "number" if _joined(value).strip() else "note"
+    return rule
+
+
+def _text_item(kind: str, rule: str, item: Item) -> Item | None:
+    """Пункт без проверяемого значения; None — пустой пункт."""
+    if rule == "note":
+        item.value = []
+        item.text = _cap(item.text)
+        return item if _joined(item.text).strip() else None
     if rule == "none":
         item = _merge(item)
         item.text = _cap(item.text)
         return item if _joined(item.text).strip() else None
-    if rule == "label":
-        item.value = _cap(item.value)
-        if kind == "columns" or not _joined(value).strip():
-            item.text = _cap(item.text)
-        return item if _joined(text).strip() or _joined(value).strip() else None
-    return item if _value_ok(kind, rule, item, f"{where}, пункт {k}", ch) else None
+    has_value = bool(_joined(item.value).strip())
+    item.value = _cap(item.value)
+    if kind == "columns" or not has_value:
+        item.text = _cap(item.text)
+    return item if _joined(item.text).strip() or has_value else None
 
 
 # Ячейки строки таблицы в ответе модели разделены этим знаком.
@@ -876,29 +891,37 @@ def _slides_from(
     title = _joined(title_segs).strip()[:MAX_TITLE] or fallback_title
     slides: list[Slide] = []
     shown: dict[str, int] = {}
+    old = old or {}
     raw_slides = data.get("slides") or []
     for n, raw in enumerate(raw_slides if isinstance(raw_slides, list) else [], 1):
         errors = len(ch.errors) + len(ch.soft)
         if isinstance(raw, dict):
-            slide = _slide_from(raw, n, ch, keep_ids, old or {})
-            if SPECS[slide.kind].min_items and not slide.items:
-                # После проверки фактов даже непустой ответ может потерять все
-                # пункты. Номер для повтора относится к исходному массиву slides.
-                ch.errors.append(
-                    f"слайд {n}: остался только заголовок. Заполни items "
-                    "содержательными пунктами по теме слайда"
-                )
-                if old and slide.id in old:
-                    slides.append(old[slide.id])
-            else:
-                slides.append(slide)
-                _check_repeats(slide, n, shown, ch)
+            slide = _slide_from(raw, n, ch, keep_ids, old)
+            kept = _kept_slide(slide, n, ch, old, shown)
+            if kept is not None:
+                slides.append(kept)
         else:
             # Слайд не по схеме: пропускаем, при повторе модель увидит ошибку.
             ch.errors.append(f"слайд {n}: ожидался объект слайда, а не текст")
         if len(ch.errors) + len(ch.soft) > errors:
             ch.bad.add(n)
     return title, slides
+
+
+def _kept_slide(
+    slide: Slide, n: int, ch: Checker, old: dict[str, Slide], shown: dict[str, int]
+) -> Slide | None:
+    """Слайд для итогового списка: без пунктов остаётся прежний, если он был."""
+    if SPECS[slide.kind].min_items and not slide.items:
+        # После проверки фактов даже непустой ответ может потерять все
+        # пункты. Номер для повтора относится к исходному массиву slides.
+        ch.errors.append(
+            f"слайд {n}: остался только заголовок. Заполни items "
+            "содержательными пунктами по теме слайда"
+        )
+        return old.get(slide.id)
+    _check_repeats(slide, n, shown, ch)
+    return slide
 
 
 def _check_repeats(slide: Slide, n: int, shown: dict[str, int], ch: Checker) -> None:

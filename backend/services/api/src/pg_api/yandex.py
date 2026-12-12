@@ -30,6 +30,8 @@ OAUTH_URL = "https://oauth.yandex.ru"
 DISK_API = "https://cloud-api.yandex.net/v1/disk"
 DISK_WEB = "https://disk.yandex.ru/client/disk"
 DOCS_VIEW = "https://docs.yandex.ru/docs/view"
+# Начало пути файла в ответах API Диска.
+DISK_ROOT = "disk:/"
 # Код подтверждения Яндекса живёт 10 минут.
 STATE_TTL = 600
 CALLBACK_PATH = "/api/integrations/yandex/callback"
@@ -266,9 +268,9 @@ def docs_url(disk_path: str) -> str:
     В API такой ссылки нет; формат взят из веб-интерфейса Диска
     (проверено 2026-12-12).
     """
-    if not disk_path.startswith("disk:/"):
+    if not disk_path.startswith(DISK_ROOT):
         return ""
-    path = "/disk/" + disk_path.removeprefix("disk:/")
+    path = "/disk/" + disk_path.removeprefix(DISK_ROOT)
     query = {"url": f"ya-disk://{path}", "name": path.rsplit("/", 1)[-1]}
     return f"{DOCS_VIEW}?{urlencode(query, quote_via=quote)}"
 
@@ -278,7 +280,7 @@ def folder_url(disk_path: str) -> str:
 
     disk:/Приложения/X/файл.pptx → …/client/disk/Приложения/X.
     """
-    rel = disk_path.removeprefix("disk:/") if disk_path.startswith("disk:/") else ""
+    rel = disk_path.removeprefix(DISK_ROOT) if disk_path.startswith(DISK_ROOT) else ""
     folder = rel.rsplit("/", 1)[0] if "/" in rel else ""
     return f"{DISK_WEB}/{quote(folder)}" if folder else DISK_WEB
 

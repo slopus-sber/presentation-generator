@@ -167,24 +167,24 @@ def _join_lines(lines: list[str]) -> list[str]:
         return []
     typical = widths[int(len(widths) * _LINE_WIDTH_PERCENTILE) - 1 or 0]
     out: list[str] = []
-    cur = prev = ""
+    # Пустая prev — граница абзаца; иначе out[-1] — текущий абзац.
+    prev = ""
     for line in lines:
         if not line or _SLIDE_MARK_RE.match(line):
-            if cur:
-                out.append(cur)
-            cur = prev = ""
+            prev = ""
             continue
-        wrapped = len(prev) >= typical * _WRAP_SHARE and prev[-1] not in _TERMINAL
-        if cur and (line[0].islower() or wrapped):
-            cur = f"{cur} {line}"
+        if prev and _continues(line, prev, typical):
+            out[-1] = f"{out[-1]} {line}"
         else:
-            if cur:
-                out.append(cur)
-            cur = line
+            out.append(line)
         prev = line
-    if cur:
-        out.append(cur)
     return out
+
+
+def _continues(line: str, prev: str, typical: int) -> bool:
+    """Строка продолжает абзац: начата со строчной или prev перенесена."""
+    wrapped = len(prev) >= typical * _WRAP_SHARE and prev[-1] not in _TERMINAL
+    return line[0].islower() or wrapped
 
 
 def _read_pdf(path: Path) -> list[str]:

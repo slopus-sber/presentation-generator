@@ -175,6 +175,68 @@ def _stream_delta(line: str) -> tuple[str, str | None, dict[str, Any]] | None:
     return delta.get("content") or "", choice.get("finish_reason"), usage
 
 
+async def _post_plain(
+    client: httpx.AsyncClient, url: str, body: dict[str, Any], headers: dict[str, str]
+) -> _Reply:
+    """Запрос без потока: ответ целиком."""
+    resp = await client.post(url, headers=headers, json=body)
+    if resp.status_code != HTTPStatus.OK:
+        return _Reply(resp.status_code, error=resp.text[:300])
+    data = resp.json()
+    choice = data["choices"][0]
+    return _Reply(
+        HTTPStatus.OK,
+        choice["message"].get("content") or "",
+        choice.get("finish_reason"),
+        data.get("usage") or {},
+    )
+
+
+async def _read_stream(resp: httpx.Response, on_text: TextSink) -> _Reply:
+    """Ответ из потока SSE; черновик уходит в on_text по мере прихода."""
+    reply = _Reply(HTTPStatus.OK)
+    parts: list[str] = []
+    async for line in resp.aiter_lines():
+        try:
+            delta = _stream_delta(line)
+        except json.JSONDecodeError:
+            log.warning("Строка потока не разобрана: %r", line[:200])
+            continue
+        if delta is None:
+            continue
+        text, finish, usage = delta
+        reply.finish = finish or reply.finish
+        reply.usage = usage or reply.usage
+        if text:
+            parts.append(text)
+            await _feed(on_text, "".join(parts))
+    reply.content = "".join(parts)
+    return reply
+
+
+def _check_reply(reply: _Reply) -> None:
+    """Ошибка, которую повтор не исправит: отказ сервиса, фильтр, обрыв по длине."""
+    if reply.status != HTTPStatus.OK:
+        log.error("LLM ответила %s: %s", reply.status, reply.error)
+        msg = "Сервис временно недоступен. Попробуйте через минуту."
+        raise LLMError(msg)
+    log.info(
+        "LLM: %s токенов на входе, %s на выходе, finish=%s",
+        reply.usage.get("prompt_tokens"),
+        reply.usage.get("completion_tokens"),
+        reply.finish,
+    )
+    if reply.finish == CONTENT_FILTER:
+        raise ContentFilterError
+    if reply.finish == "length":
+        # Изменить бюджет и инструкцию может только вызывающий код.
+        msg = (
+            "Получается слишком большой объём. Выберите меньше слайдов "
+            "или сократите материалы."
+        )
+        raise OutputLimitError(msg)
+
+
 @register_provider("openai_compat")
 @dataclass
 class OpenAICompatProvider:
@@ -229,40 +291,13 @@ class OpenAICompatProvider:
         """Запрос к Chat Completions; с on_text — потоком, с черновиком по ходу."""
         url = f"{self.base_url}/chat/completions"
         if on_text is None or not self.streaming:
-            resp = await client.post(url, headers=headers, json=body)
-            if resp.status_code != HTTPStatus.OK:
-                return _Reply(resp.status_code, error=resp.text[:300])
-            data = resp.json()
-            choice = data["choices"][0]
-            return _Reply(
-                HTTPStatus.OK,
-                choice["message"].get("content") or "",
-                choice.get("finish_reason"),
-                data.get("usage") or {},
-            )
+            return await _post_plain(client, url, body, headers)
         body = {**body, "stream": True, "stream_options": {"include_usage": True}}
         async with client.stream("POST", url, headers=headers, json=body) as resp:
             if resp.status_code != HTTPStatus.OK:
                 await resp.aread()
                 return _Reply(resp.status_code, error=resp.text[:300])
-            reply = _Reply(HTTPStatus.OK)
-            parts: list[str] = []
-            async for line in resp.aiter_lines():
-                try:
-                    delta = _stream_delta(line)
-                except json.JSONDecodeError:
-                    log.warning("Строка потока не разобрана: %r", line[:200])
-                    continue
-                if delta is None:
-                    continue
-                text, finish, usage = delta
-                reply.finish = finish or reply.finish
-                reply.usage = usage or reply.usage
-                if text:
-                    parts.append(text)
-                    await _feed(on_text, "".join(parts))
-            reply.content = "".join(parts)
-            return reply
+            return await _read_stream(resp, on_text)
 
     def _body(
         self,
@@ -306,25 +341,7 @@ class OpenAICompatProvider:
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             for attempt in range(_RETRY_LIMIT):
                 try:
-                    reply = await self._post(client, body, on_text, headers)
-                    if (
-                        reply.status == HTTPStatus.BAD_REQUEST
-                        and on_text is not None
-                        and self.streaming
-                    ):
-                        # Провайдер не принял потоковый запрос: без потока
-                        # черновика не будет, но генерация пройдёт.
-                        log.warning("LLM не приняла поток: %s", reply.error)
-                        reply = await self._post(client, body, None, headers)
-                except httpx.TimeoutException as e:
-                    # Модель молчала дольше self.timeout: повтор занял бы столько
-                    # же, а задание ограничено по времени.
-                    log.warning("LLM не ответила за %s с: %s", self.timeout, e)
-                    msg = (
-                        "Ассистент отвечает слишком долго. "
-                        "Попробуйте ещё раз чуть позже."
-                    )
-                    raise LLMError(msg) from e
+                    reply = await self._attempt(client, body, on_text, headers)
                 except httpx.TransportError as e:
                     log.warning("LLM недоступна (попытка %s): %s", attempt + 1, e)
                     await _pause(attempt)
@@ -338,39 +355,46 @@ class OpenAICompatProvider:
                     )
                     await _pause(attempt)
                     continue
-                if reply.status != HTTPStatus.OK:
-                    log.error("LLM ответила %s: %s", reply.status, reply.error)
-                    msg = "Сервис временно недоступен. Попробуйте через минуту."
-                    raise LLMError(msg)
-                log.info(
-                    "LLM: %s токенов на входе, %s на выходе, finish=%s",
-                    reply.usage.get("prompt_tokens"),
-                    reply.usage.get("completion_tokens"),
-                    reply.finish,
-                )
-                content = reply.content
-                if reply.finish == CONTENT_FILTER:
-                    raise ContentFilterError
-                if reply.finish == "length":
-                    # Изменить бюджет и инструкцию может только вызывающий код.
-                    msg = (
-                        "Получается слишком большой объём. Выберите меньше слайдов "
-                        "или сократите материалы."
-                    )
-                    raise OutputLimitError(msg)
+                _check_reply(reply)
                 try:
-                    return _parse_json(content)
+                    return _parse_json(reply.content)
                 except (LLMError, json.JSONDecodeError):
                     # Модель изредка отвечает не по схеме (пустой ответ, обрыв,
                     # текст вместо JSON) — пробуем ещё раз.
                     log.warning(
                         "Ответ не разобран как JSON (попытка %s): %r",
                         attempt + 1,
-                        content[:300],
+                        reply.content[:300],
                     )
-                    continue
         msg = "Попробуйте ещё раз или сформулируйте просьбу иначе."
         raise LLMError(msg)
+
+    async def _attempt(
+        self,
+        client: httpx.AsyncClient,
+        body: dict[str, Any],
+        on_text: TextSink | None,
+        headers: dict[str, str],
+    ) -> _Reply:
+        """Одна попытка запроса; поток, который провайдер не принял, — без потока."""
+        try:
+            reply = await self._post(client, body, on_text, headers)
+            if (
+                reply.status == HTTPStatus.BAD_REQUEST
+                and on_text is not None
+                and self.streaming
+            ):
+                # Провайдер не принял потоковый запрос: без потока
+                # черновика не будет, но генерация пройдёт.
+                log.warning("LLM не приняла поток: %s", reply.error)
+                reply = await self._post(client, body, None, headers)
+        except httpx.TimeoutException as e:
+            # Модель молчала дольше self.timeout: повтор занял бы столько
+            # же, а задание ограничено по времени.
+            log.warning("LLM не ответила за %s с: %s", self.timeout, e)
+            msg = "Ассистент отвечает слишком долго. Попробуйте ещё раз чуть позже."
+            raise LLMError(msg) from e
+        return reply
 
 
 class FallbackProvider:

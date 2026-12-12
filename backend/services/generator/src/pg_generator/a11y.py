@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from PIL.Image import Image
     from pptx.oxml.xmlchemy import BaseOxmlElement as Element
     from pptx.presentation import Presentation as PresentationType
+    from pptx.shapes.autoshape import Shape
     from pptx.shapes.base import BaseShape
     from pptx.slide import Slide as SlideType
 
@@ -276,42 +277,48 @@ def _chart_runs(
         )
 
 
+def _run_style(
+    props: list["Element"], theme: dict[str, RGB], ink: RGB
+) -> tuple[RGB, float, bool]:
+    """Цвет, кегль и жирность фрагмента: первое заданное значение по цепочке."""
+    color = next(
+        (c for x in props if (c := _fill_color(x.find("a:solidFill", _NS), theme))),
+        ink,
+    )
+    sz = next((int(x.get("sz", "0")) for x in props if x.get("sz")), 1800)
+    b = next((x.get("b") for x in props if x.get("b")), "0")
+    return color, sz / 100, b == "1"
+
+
+def _shape_runs(
+    n: int, shape: "BaseShape", theme: dict[str, RGB], ink: RGB
+) -> Iterator[_Run]:
+    box = (shape.left or 0, shape.top or 0, shape.width or 0, shape.height or 0)
+    if isinstance(shape, GraphicFrame) and shape.has_chart:
+        yield from _chart_runs(n, box, shape.chart, ink)
+        return
+    if not shape.has_text_frame:
+        return
+    if _is_oval(shape):
+        box = _inscribed(box)
+    service = shape.is_placeholder and shape.placeholder_format.type in _SERVICE
+    for p in cast("Shape", shape).text_frame.paragraphs:
+        defaults = list(_styles(shape, p.level))
+        for r in p.runs:
+            if not r.text.strip():
+                continue
+            rpr = r._r.find(f"{_A}rPr")  # noqa: SLF001 — у python-pptx нет API для наследования
+            props = [x for x in [rpr, *defaults] if x is not None]
+            color, size, bold = _run_style(props, theme, ink)
+            yield _Run(n, box, r.text, size, bold, color, body=not service)
+
+
 def _runs(prs: "PresentationType") -> Iterator[_Run]:
     theme = _theme(prs)
     ink = theme.get("dk1", (0, 0, 0))
     for n, slide in enumerate(prs.slides, start=1):
         for shape in slide.shapes:
-            box = (shape.left or 0, shape.top or 0, shape.width or 0, shape.height or 0)
-            if isinstance(shape, GraphicFrame) and shape.has_chart:
-                yield from _chart_runs(n, box, shape.chart, ink)
-                continue
-            if not shape.has_text_frame:
-                continue
-            if _is_oval(shape):
-                box = _inscribed(box)
-            service = shape.is_placeholder and shape.placeholder_format.type in _SERVICE
-            for p in shape.text_frame.paragraphs:
-                defaults = list(_styles(shape, p.level))
-                for r in p.runs:
-                    if not r.text.strip():
-                        continue
-                    rpr = r._r.find(f"{_A}rPr")  # noqa: SLF001 — у python-pptx нет API для наследования
-                    props = [x for x in [rpr, *defaults] if x is not None]
-                    color = next(
-                        (
-                            c
-                            for x in props
-                            if (c := _fill_color(x.find("a:solidFill", _NS), theme))
-                        ),
-                        ink,
-                    )
-                    sz = next(
-                        (int(x.get("sz", "0")) for x in props if x.get("sz")), 1800
-                    )
-                    b = next((x.get("b") for x in props if x.get("b")), "0")
-                    yield _Run(
-                        n, box, r.text, sz / 100, b == "1", color, body=not service
-                    )
+            yield from _shape_runs(n, shape, theme, ink)
 
 
 # --- Фон из рендера ---

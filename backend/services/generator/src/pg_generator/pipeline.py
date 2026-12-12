@@ -193,6 +193,57 @@ class _DraftFeed:
         await self.step(self.stage, self.message)
 
 
+def _content_slides(slides: int) -> int | None:
+    """Число содержательных слайдов; 0 («Авто») — число выбирает модель."""
+    if not slides:
+        return None
+    return max(MIN_CONTENT_SLIDES, min(slides - SERVICE_SLIDES, MAX_CONTENT_SLIDES))
+
+
+def _draft_sink(
+    feed: _DraftFeed, speaker: str, n: int | None, expected: int
+) -> composer.DraftSink:
+    """Черновик для экрана: лишние слайды обрезаны, число заготовок — по ориентиру."""
+    limit = n or MAX_CONTENT_SLIDES
+
+    async def on_draft(draft: DraftDeck) -> None:
+        # Лишние слайды модели будут обрезаны: в черновике их тоже нет.
+        slides = draft.slides[:limit]
+        # «Авто»: пока ответ пишется, заготовок — по ориентиру, в конце — сколько
+        # слайдов получилось.
+        total = (
+            len(slides) if draft.complete and n is None else max(expected, len(slides))
+        )
+        await feed.update(
+            draft.model_copy(
+                update={
+                    "speaker": speaker,
+                    "total": total,
+                    "slides": slides,
+                    "writing": draft.writing and len(draft.slides) < limit,
+                }
+            )
+        )
+
+    return on_draft
+
+
+def _shortage_warnings(n: int | None, made: int, *, truncated: bool) -> list[str]:
+    """Предупреждения о том, что вошло не всё: текст обрезан, слайдов меньше."""
+    out: list[str] = []
+    if truncated:
+        out.append(
+            f"Материалы длиннее {ingest.MAX_CHARS:,} символов: ".replace(",", " ")
+            + "конец текста не учтён. Разделите доклад или сократите его."
+        )
+    if n is not None and made < n:
+        out.append(
+            f"Получилось {made} содержательных слайдов из {n}: "
+            "в материалах не хватило содержания на остальные."
+        )
+    return out
+
+
 async def generate(job: GenerateJob, deps: Deps, progress_raw: Progress) -> Deck:
     """Документ презентации из материалов или темы."""
     grounded_hint = bool(job.sources) or _long_prompt(job)
@@ -222,53 +273,17 @@ async def generate(job: GenerateJob, deps: Deps, progress_raw: Progress) -> Deck
 
     mode: DeckMode = "grounded" if grounded else "topic"
     await progress(3, "Пишем слайды")
-    # job.slides == 0 — «Авто»: число слайдов выбирает модель.
-    n = (
-        max(MIN_CONTENT_SLIDES, min(job.slides - SERVICE_SLIDES, MAX_CONTENT_SLIDES))
-        if job.slides
-        else None
-    )
+    n = _content_slides(job.slides)
     source = composer.Source(text, registry, pii)
-    limit = n or MAX_CONTENT_SLIDES
-    expected = n or composer.auto_slides(mode, len(text))
-
-    async def on_draft(draft: DraftDeck) -> None:
-        # Лишние слайды модели будут обрезаны: в черновике их тоже нет.
-        slides = draft.slides[:limit]
-        # «Авто»: пока ответ пишется, заготовок — по ориентиру, в конце — сколько
-        # слайдов получилось.
-        total = (
-            len(slides) if draft.complete and n is None else max(expected, len(slides))
-        )
-        await feed.update(
-            draft.model_copy(
-                update={
-                    "speaker": speaker,
-                    "total": total,
-                    "slides": slides,
-                    "writing": draft.writing and len(draft.slides) < limit,
-                }
-            )
-        )
-
+    on_draft = _draft_sink(feed, speaker, n, n or composer.auto_slides(mode, len(text)))
     title, slides, warnings = await composer.generate(
         composer.drafting(deps.llm, source, on_draft), mode, request_anon, n, source
     )
     title = title or _fallback_title(job)
-    if n is not None and len(slides) < n:
-        warnings = [
-            (
-                f"Получилось {len(slides)} содержательных слайдов из {n}: "
-                "в материалах не хватило содержания на остальные."
-            ),
-            *warnings,
-        ]
-    if materials.truncated:
-        warnings = [
-            f"Материалы длиннее {ingest.MAX_CHARS:,} символов: ".replace(",", " ")
-            + "конец текста не учтён. Разделите доклад или сократите его.",
-            *warnings,
-        ]
+    warnings = [
+        *_shortage_warnings(n, len(slides), truncated=materials.truncated),
+        *warnings,
+    ]
 
     await progress(4, "Проверяем слайды")
     # Цифры в названии тоже привязываем к фактам источника,
@@ -329,6 +344,14 @@ def _keep_service_slides(old: list[Slide], content: list[Slide]) -> list[Slide]:
     return [*out, *old[len(old) - trail :]]
 
 
+def _set_title(slides: list[Slide], title: list[Segment]) -> None:
+    """Название — на первый титульный слайд, где бы он ни стоял."""
+    for i, s in enumerate(slides):
+        if s.kind == "title":
+            slides[i] = s.model_copy(update={"title": title})
+            return
+
+
 async def edit(job: EditJob, deps: Deps, progress: Progress) -> tuple[Deck, str]:
     """Документ после правки словами и ответ пользователю."""
     await progress(3, "Выполняем просьбу")
@@ -372,12 +395,7 @@ async def edit(job: EditJob, deps: Deps, progress: Progress) -> tuple[Deck, str]
             source=text,
         )
         segs = checker.segments(pii.hide_known(title), "название")
-        for i, s in enumerate(new_slides):
-            if s.kind == "title":
-                new_slides[i] = s.model_copy(
-                    update={"title": segs or [Segment(text=title)]}
-                )
-                break
+        _set_title(new_slides, segs or [Segment(text=title)])
     transitions = {s.id: s.transition for s in job.deck.slides}
     for slide in slides:
         slide.transition = transitions.get(slide.id, "none")
