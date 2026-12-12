@@ -1,5 +1,8 @@
 // Copyright (c) 2026 SLOPUS Team
 import type { Deck, Item, Op, Segment, Slide, SlideKind } from '../api/types'
+import { AXIS_KINDS, EXPORT_MIN, KIND_ITEMS, MIXED_KINDS, NUMBER_KINDS } from './slide-kinds'
+
+export { KIND_ITEMS, KIND_LABEL, MIXED_KINDS } from './slide-kinds'
 
 // Зеркало pg_core.ops: применение операции и построение обратной для отмены.
 // Операции, которые сервер отклонил бы (нет слайда, повтор id), здесь ничего не меняют:
@@ -7,19 +10,25 @@ import type { Deck, Item, Op, Segment, Slide, SlideKind } from '../api/types'
 
 export const MAX_TITLE = 200
 
-export const newId = () => crypto.randomUUID().replaceAll('-', '').slice(0, 12)
+// Длина id слайдов и пунктов, как в pg_core.models.
+const ID_LENGTH = 12
+
+export const newId = () => crypto.randomUUID().replaceAll('-', '').slice(0, ID_LENGTH)
 
 // Сюда попадает только значение неизвестного варианта: TypeScript не даст забыть новый case.
 export function unreachable(op: never): never {
   throw new Error(`Неизвестный вариант: ${JSON.stringify(op)}`)
 }
 
-const indexOf = (slides: Slide[], id: string) => slides.findIndex((s) => s.id === id)
+const indexOf = (slides: Slide[], id: string) => slides.findIndex(s => s.id === id)
 const clampIndex = (index: number, length: number) => Math.max(0, Math.min(index, length))
 
 function updateSlide(deck: Deck, slide: Slide): Deck {
-  const i = indexOf(deck.slides, slide.id)
-  return { ...deck, slides: i < 0 ? [...deck.slides] : deck.slides.with(i, slide) }
+  const index = indexOf(deck.slides, slide.id)
+  if (index < 0) {
+    return { ...deck, slides: [...deck.slides] }
+  }
+  return { ...deck, slides: deck.slides.with(index, slide) }
 }
 
 function insertSlide(deck: Deck, slide: Slide, index: number): Deck {
@@ -31,121 +40,98 @@ function insertSlide(deck: Deck, slide: Slide, index: number): Deck {
 }
 
 function deleteSlide(deck: Deck, id: string): Deck {
-  const i = indexOf(deck.slides, id)
-  return { ...deck, slides: i >= 0 && deck.slides.length > 1 ? deck.slides.toSpliced(i, 1) : [...deck.slides] }
+  const index = indexOf(deck.slides, id)
+  // Последний слайд не удаляется: в презентации всегда есть хотя бы один.
+  if (index < 0 || deck.slides.length <= 1) {
+    return { ...deck, slides: [...deck.slides] }
+  }
+  return { ...deck, slides: deck.slides.toSpliced(index, 1) }
 }
 
 function moveSlide(deck: Deck, id: string, index: number): Deck {
-  const i = indexOf(deck.slides, id)
-  const s = deck.slides[i]
-  if (i < 0 || !s) {
+  const from = indexOf(deck.slides, id)
+  const s = deck.slides[from]
+  if (from < 0 || !s) {
     return deck
   }
-  const rest = deck.slides.toSpliced(i, 1)
+  const rest = deck.slides.toSpliced(from, 1)
   return { ...deck, slides: rest.toSpliced(clampIndex(index, rest.length), 0, s) }
+}
+
+function replaceSlides(deck: Deck, op: Extract<Op, { type: 'replace_slides' }>): Deck {
+  // Пустой список — ошибка ассистента: документ не трогаем.
+  if (op.slides.length === 0) {
+    return deck
+  }
+  return { ...deck, slides: op.slides, facts: { ...deck.facts, ...op.facts } }
 }
 
 export function applyOp(deck: Deck, op: Op): Deck {
   switch (op.type) {
-    case 'update_slide':
+    case 'update_slide': {
       return updateSlide(deck, op.slide)
-    case 'insert_slide':
+    }
+    case 'insert_slide': {
       return insertSlide(deck, op.slide, op.index)
-    case 'delete_slide':
+    }
+    case 'delete_slide': {
       return deleteSlide(deck, op.id)
-    case 'move_slide':
+    }
+    case 'move_slide': {
       return moveSlide(deck, op.id, op.index)
-    case 'set_title':
+    }
+    case 'set_title': {
       return { ...deck, title: op.title.trim().slice(0, MAX_TITLE) || deck.title }
-    case 'replace_slides':
-      return op.slides.length === 0 ? deck : { ...deck, slides: op.slides, facts: { ...deck.facts, ...op.facts } }
-    default:
+    }
+    case 'replace_slides': {
+      return replaceSlides(deck, op)
+    }
+    default: {
       return unreachable(op)
+    }
   }
 }
 
 export function inverseOp(deck: Deck, op: Op): Op {
   switch (op.type) {
-    case 'update_slide':
-      return { type: 'update_slide', slide: deck.slides.find((s) => s.id === op.slide.id) ?? op.slide }
-    case 'insert_slide':
+    case 'update_slide': {
+      return { type: 'update_slide', slide: deck.slides.find(s => s.id === op.slide.id) ?? op.slide }
+    }
+    case 'insert_slide': {
       return { type: 'delete_slide', id: op.slide.id }
+    }
     case 'delete_slide': {
-      const i = deck.slides.findIndex((s) => s.id === op.id)
-      const slide = deck.slides[i]
+      const index = deck.slides.findIndex(s => s.id === op.id)
+      const slide = deck.slides[index]
       // удаление отсутствующего или единственного слайда ничего не меняет — обратная операция та же
       if (!slide || deck.slides.length <= 1) {
         return op
       }
-      return { type: 'insert_slide', index: i, slide }
+      return { index, slide, type: 'insert_slide' }
     }
-    case 'move_slide':
-      return { type: 'move_slide', id: op.id, index: deck.slides.findIndex((s) => s.id === op.id) }
-    case 'set_title':
+    case 'move_slide': {
+      return { type: 'move_slide', id: op.id, index: deck.slides.findIndex(s => s.id === op.id) }
+    }
+    case 'set_title': {
       return { type: 'set_title', title: deck.title }
-    case 'replace_slides':
+    }
+    case 'replace_slides': {
       return { type: 'replace_slides', slides: deck.slides, facts: deck.facts }
-    default:
+    }
+    default: {
       return unreachable(op)
+    }
   }
 }
 
 // --- Текст слайдов ---
 
-export const plain = (segs: Segment[]) => segs.map((s) => s.text).join('')
-export const text = (t: string): Segment[] => (t ? [{ text: t }] : [])
-
-export const KIND_LABEL: Record<SlideKind, string> = {
-  title: 'Титульный',
-  section: 'Раздел',
-  bullets: 'Пункты',
-  kpi: 'Ключевые цифры',
-  statement: 'Крупная фраза',
-  closing: 'Финальный',
-  chart: 'Диаграмма',
-  pie: 'Круговая диаграмма',
-  progress: 'Доли в процентах',
-  compare: 'Было → стало',
-  timeline: 'Шкала времени',
-  process: 'Схема этапов',
-  cards: 'Смысловые блоки',
-  focus: 'Главная цифра',
-  columns: 'Текст в колонках',
-  table: 'Таблица',
-  line: 'График',
-  checklist: 'Пункты с галочками',
-  chevrons: 'Пункты со стрелками',
-  blocks: 'Цифры и пояснения',
-  insights: 'Диаграмма с выводами',
-  quote: 'Цитата',
-}
-
-/**
- * Пункты слайда: сколько их может быть и как называть новый. Зеркало composer.SPECS;
- * у списка не больше 5 пунктов — по брендбуку (composer._BULLETS_MAX).
- */
-const ADD_ITEM = 'Добавить пункт'
-
-export const KIND_ITEMS: Partial<Record<SlideKind, { min: number; max: number; add: string }>> = {
-  bullets: { min: 1, max: 5, add: ADD_ITEM },
-  kpi: { min: 2, max: 4, add: 'Добавить цифру' },
-  chart: { min: 2, max: 8, add: 'Добавить столбец' },
-  pie: { min: 2, max: 6, add: 'Добавить часть' },
-  progress: { min: 2, max: 5, add: 'Добавить долю' },
-  compare: { min: 2, max: 2, add: 'Добавить значение' },
-  timeline: { min: 3, max: 5, add: 'Добавить событие' },
-  process: { min: 3, max: 4, add: 'Добавить этап' },
-  cards: { min: 3, max: 6, add: 'Добавить блок' },
-  focus: { min: 2, max: 5, add: 'Добавить пояснение' },
-  columns: { min: 2, max: 3, add: 'Добавить колонку' },
-  // первый пункт таблицы — шапка, строк данных 2–7
-  table: { min: 3, max: 8, add: 'Добавить строку' },
-  line: { min: 3, max: 12, add: 'Добавить точку' },
-  checklist: { min: 2, max: 5, add: ADD_ITEM },
-  chevrons: { min: 2, max: 4, add: ADD_ITEM },
-  blocks: { min: 2, max: 7, add: 'Добавить блок' },
-  insights: { min: 3, max: 9, add: ADD_ITEM },
-  quote: { min: 1, max: 1, add: 'Добавить цитату' },
+export const plain = (segs: Segment[]) => segs.map(s => s.text).join('')
+export function text(t: string): Segment[] {
+  if (!t) {
+    return []
+  }
+  return [{ text: t }]
 }
 
 /** Новый пустой пункт: поля показывают подсказки, заглушек вроде «0» нет. */
@@ -166,14 +152,11 @@ export function parseNumber(raw: string): number | null {
   return Number.isFinite(n) ? n : null
 }
 
-/** Виды, где пункты с цифрой рисуются, а пункты без цифры — пояснения рядом (render_pptx.MIXED). */
-export const MIXED_KINDS: ReadonlySet<SlideKind> = new Set(['blocks', 'insights'])
-
 /**
  * Пояснение на слайде «цифры и пояснения» или «диаграмма с выводами»: пункт без цифры с подписью.
  * Новое пустое пояснение отличается от пустой цифры тем, что у него есть пустой фрагмент текста.
  */
-export const isNote = (i: Item) => !plain(i.value).trim() && i.text.length > 0
+export const isNote = (it: Item) => !plain(it.value).trim() && it.text.length > 0
 
 /** Новый пустой пункт-пояснение (см. isNote). */
 export const blankNote = (): Item => ({ ...blankItem(), text: [{ text: '' }] })
@@ -182,43 +165,40 @@ export const blankNote = (): Item => ({ ...blankItem(), text: [{ text: '' }] })
 export function splitMixed(items: Item[]) {
   const numbers: number[] = []
   const notes: number[] = []
-  items.forEach((it, i) => {
-    ;(isNote(it) ? notes : numbers).push(i)
-  })
+  for (const [index, it] of items.entries()) {
+    if (isNote(it)) {
+      notes.push(index)
+    } else {
+      numbers.push(index)
+    }
+  }
   return { numbers, notes }
 }
 
-// Сколько заполненных пунктов нужно, чтобы экспорт нарисовал вид, а не список (render_pptx.MIN_ITEMS).
-const EXPORT_MIN: Partial<Record<SlideKind, number>> = { chart: 2, pie: 2, progress: 1, compare: 2, timeline: 2, process: 2, cards: 1, focus: 1, kpi: 1, columns: 1, table: 2, line: 2, checklist: 1, chevrons: 1, blocks: 1, insights: 2, quote: 1 }
-
 /** Есть ли в пункте хоть какой-то текст, включая ячейки таблицы. */
-const filled = (i: Item) => [i.value, i.text, ...(i.cells ?? [])].some((p) => plain(p).trim())
+const filled = (it: Item) => [it.value, it.text, ...(it.cells ?? [])].some(p => plain(p).trim())
 
 const AS_LIST = 'В скачанной презентации этот слайд станет обычным списком: '
-// Виды, где каждое значение рисуется числом (render_pptx._numbers_ok).
-const NUMBER_KINDS: ReadonlySet<SlideKind> = new Set(['chart', 'pie', 'progress', 'line', 'insights'])
-// Виды, где все значения на одной оси: единица должна быть одна.
-const AXIS_KINDS: ReadonlySet<SlideKind> = new Set(['chart', 'line', 'insights'])
 
 /** Пункты, которые попадут в рисунок (render_pptx._drawn_items). */
 function drawnItems(slide: Slide): Item[] {
-  const items = slide.items.filter(filled)
+  const items = slide.items.filter(it => filled(it))
   if (MIXED_KINDS.has(slide.kind)) {
-    return items.filter((i) => plain(i.value).trim())
+    return items.filter(it => plain(it.value).trim())
   }
   if (slide.kind === 'quote') {
-    return items.filter((i) => plain(i.text).trim())
+    return items.filter(it => plain(it.text).trim())
   }
   return items
 }
 
 /** Почему значения нельзя нарисовать; null — можно. */
 function valuesProblem(kind: SlideKind, items: Item[]): string | null {
-  const bad = NUMBER_KINDS.has(kind) ? items.find((i) => parseNumber(plain(i.value).trim()) === null) : undefined
-  if (bad) {
+  const bad = items.find(it => parseNumber(plain(it.value).trim()) === null)
+  if (NUMBER_KINDS.has(kind) && bad) {
     return `${AS_LIST}значение «${plain(bad.value).trim() || 'пусто'}» — не число. Начните значение с цифры.`
   }
-  const mixedUnits = new Set(items.map((i) => unitKey(plain(i.value)))).size > 1
+  const mixedUnits = new Set(items.map(it => unitKey(plain(it.value)))).size > 1
   if (mixedUnits && AXIS_KINDS.has(kind)) {
     return `${AS_LIST}у столбцов разные единицы измерения. Приведите значения к одной единице.`
   }
@@ -228,8 +208,20 @@ function valuesProblem(kind: SlideKind, items: Item[]): string | null {
   if (mixedUnits) {
     return `${AS_LIST}у частей разные единицы измерения. Приведите значения к одной единице.`
   }
-  if (items.some((i) => (parseNumber(plain(i.value).trim()) ?? 0) <= 0)) {
+  if (items.some(it => (parseNumber(plain(it.value).trim()) ?? 0) <= 0)) {
     return `${AS_LIST}у каждой части круга должно быть положительное значение.`
+  }
+  return null
+}
+
+/** Чего не хватает таблице (шапки) или главной цифре (значения); null — всё есть. */
+function layoutProblem(kind: SlideKind, items: Item[]): string | null {
+  const [first] = items
+  if (kind === 'table' && !(first?.cells ?? []).some(c => plain(c).trim())) {
+    return `${AS_LIST}впишите названия столбцов в шапку таблицы.`
+  }
+  if (kind === 'focus' && !plain(first?.value ?? []).trim()) {
+    return `${AS_LIST}впишите главную цифру.`
   }
   return null
 }
@@ -244,13 +236,7 @@ export function exportFallback(slide: Slide): string | null {
   if (items.length < min) {
     return `${AS_LIST}заполните больше пунктов.`
   }
-  if (slide.kind === 'table') {
-    return (items[0]?.cells ?? []).some((c) => plain(c).trim()) ? null : `${AS_LIST}впишите названия столбцов в шапку таблицы.`
-  }
-  if (slide.kind === 'focus' && !plain(items[0]?.value ?? []).trim()) {
-    return `${AS_LIST}впишите главную цифру.`
-  }
-  return valuesProblem(slide.kind, items)
+  return layoutProblem(slide.kind, items) ?? valuesProblem(slide.kind, items)
 }
 
 /** Единица после числа для сравнения, как pg_core.numbers.unit_key: «98,7 %» → «%», «1,4 млрд» → «млрд». */
@@ -273,20 +259,36 @@ export function unitKey(raw: string): string {
 }
 
 /** Столбцы диаграммы лежат горизонтально, если их много или подписи длинные (как в экспорте). */
+// Когда столбцы диаграммы ложатся горизонтально (как render_pptx._bar_chart).
+const HORIZONTAL = { bars: 5, label: 16, value: 9 }
+
 export function chartHorizontal(items: Item[]) {
-  return items.length > 5 || items.some((i) => plain(i.text).trim().length > 16 || plain(i.value).trim().length > 9)
+  return items.length > HORIZONTAL.bars || items.some(it => plain(it.text).trim().length > HORIZONTAL.label || plain(it.value).trim().length > HORIZONTAL.value)
+}
+
+/** Сколько пустых пунктов у нового слайда: минимум вида, но не меньше двух (у цитаты — один). */
+function blankCount(kind: SlideKind): number {
+  const spec = KIND_ITEMS[kind]
+  if (!spec) {
+    return 0
+  }
+  if (kind === 'quote') {
+    return Math.max(spec.min, 1)
+  }
+  return Math.max(spec.min, 2)
 }
 
 export function blankSlide(kind: SlideKind): Slide {
   // Пустые поля показывают подсказки и не попадают в файл: заглушек вроде «0» на слайде нет
-  const spec = KIND_ITEMS[kind]
-  const count = spec ? Math.max(spec.min, kind === 'quote' ? 1 : 2) : 0
-  const items = Array.from({ length: count }, () => blankItem())
-  // У таблицы сразу два столбца после первого: шапка и строки с пустыми ячейками
-  let shaped = kind === 'table' ? items.map((it) => ({ ...it, cells: [[], []] })) : items
+  const items = Array.from({ length: blankCount(kind) }, () => blankItem())
+  let shaped = items
+  if (kind === 'table') {
+    // У таблицы сразу два столбца после первого: шапка и строки с пустыми ячейками
+    shaped = items.map(it => ({ ...it, cells: [[], []] }))
+  }
   if (MIXED_KINDS.has(kind)) {
     // последний пункт — пояснение, остальные — цифры
     shaped = [...items.slice(0, -1), blankNote()]
   }
-  return { id: newId(), kind, title: [], subtitle: [], items: shaped, notes: '' }
+  return { kind, id: newId(), title: [], subtitle: [], items: shaped, notes: '' }
 }
