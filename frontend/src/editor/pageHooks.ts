@@ -10,10 +10,11 @@ const CHAT_KEY = 'pg.chat.open'
 
 function readChatOpen() {
   // На узком экране чат открывается поверх слайда, поэтому там он по умолчанию свёрнут.
-  const wide = window.matchMedia('(min-width: 1101px)').matches
+  const wide = globalThis.matchMedia('(min-width: 1101px)').matches
   try {
     const saved = localStorage.getItem(CHAT_KEY)
-    return saved === null ? wide : saved === '1' && wide
+    // Пока пользователь не выбирал — по ширине экрана; на узком чат свёрнут всегда.
+    return wide && (saved === null || saved === '1')
   } catch {
     return wide
   }
@@ -26,7 +27,7 @@ export function useChatOpen() {
   const choose = useCallback((open: boolean) => {
     setChatOpen(open)
     try {
-      localStorage.setItem(CHAT_KEY, open ? '1' : '0')
+      localStorage.setItem(CHAT_KEY, String(Number(open)))
     } catch {
       // Хранилище недоступно.
     }
@@ -37,8 +38,8 @@ export function useChatOpen() {
 // Несохранённые правки: браузер спросит перед закрытием вкладки.
 export function useLeaveWarning(unsaved: boolean) {
   useEffect(() => {
-    const onLeave = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
+    const onLeave = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
     }
     if (unsaved) {
       window.addEventListener('beforeunload', onLeave)
@@ -49,98 +50,109 @@ export function useLeaveWarning(unsaved: boolean) {
   }, [unsaved])
 }
 
-const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'INPUT')
-const inField = (t: EventTarget | null) => isTyping(t) || (t instanceof HTMLElement && t.closest('dialog') !== null)
+const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || target.tagName === 'TEXTAREA' || target.tagName === 'INPUT')
+const inField = (target: EventTarget | null) => isTyping(target) || (target instanceof HTMLElement && target.closest('dialog') !== null)
 
 // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y вне полей ввода — отмена и повтор правок документа.
-// e.code — чтобы сочетания работали и в русской раскладке.
+// event.code — чтобы сочетания работали и в русской раскладке.
 export function useUndoKeys(undo: () => void, redo: () => void, readOnly: boolean) {
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (readOnly || inField(e.target) || !(e.ctrlKey || e.metaKey)) {
+    const onKey = (event: KeyboardEvent) => {
+      if (readOnly || inField(event.target) || !(event.ctrlKey || event.metaKey)) {
         return
       }
-      switch (e.code) {
-        case 'KeyZ':
-          e.preventDefault()
-          if (e.shiftKey) {
+      switch (event.code) {
+        case 'KeyZ': {
+          event.preventDefault()
+          if (event.shiftKey) {
             redo()
           } else {
             undo()
           }
           break
-        case 'KeyY':
-          e.preventDefault()
+        }
+        case 'KeyY': {
+          event.preventDefault()
           redo()
           break
-        default:
+        }
+        default: {
           break
+        }
       }
     }
-    window.addEventListener('keydown', onKey)
+    globalThis.addEventListener('keydown', onKey)
     return () => {
-      window.removeEventListener('keydown', onKey)
+      globalThis.removeEventListener('keydown', onKey)
     }
   }, [undo, redo, readOnly])
 }
 
+// Сколько подсвечена миниатюра слайда, изменённого ассистентом.
+const FLASH_MS = 2000
+
 // После правки ассистента показываем изменённый слайд и подсвечиваем его миниатюру.
 // Пока человек печатает или показывает слайды, слайд не переключаем — только подсвечиваем.
-export function useAiFlash(aiChange: { slideId: string | null; at: number } | null, slides: Slide[], setCurrent: (i: number) => void) {
+export function useAiFlash(aiChange: { slideId: string | null; at: number } | null, slides: Slide[], setCurrent: (index: number) => void) {
   const [flash, setFlash] = useState<string | null>(null)
   const show = useCallback(
     (jump: boolean) => {
-      const target = aiChange?.slideId ?? null
-      const i = target === null ? -1 : slides.findIndex((s) => s.id === target)
-      if (i < 0 || target === null) {
+      const target = aiChange?.slideId
+      const index = slides.findIndex(s => s.id === target)
+      if (index === -1 || target === undefined || target === null) {
         return
       }
       if (jump) {
-        setCurrent(i)
+        setCurrent(index)
       }
       setFlash(target)
-      window.setTimeout(() => {
+      globalThis.setTimeout(() => {
         setFlash(null)
-      }, 2000)
+      }, FLASH_MS)
     },
     [aiChange, slides, setCurrent],
   )
-  const showRef = useRef(show)
+  const showReference = useRef(show)
   useLayoutEffect(() => {
-    showRef.current = show
+    showReference.current = show
   })
   const at = aiChange?.at
   useEffect(() => {
-    let t: number | undefined
+    let timer: number | undefined
     if (at !== undefined) {
       // Поле чата не в счёт: человек ждёт правку, которую сам попросил.
       const active = document.activeElement
       const typing = isTyping(active) && !(active instanceof HTMLElement && active.closest('.chat') !== null)
       const presenting = document.querySelector('dialog.slideshow[open]') !== null
       // После отрисовки нового документа.
-      t = window.setTimeout(() => {
-        showRef.current(!typing && !presenting)
+      timer = globalThis.setTimeout(() => {
+        showReference.current(!typing && !presenting)
       }, 0)
     }
     return () => {
-      window.clearTimeout(t)
+      globalThis.clearTimeout(timer)
     }
   }, [at])
   const showAi = useCallback(() => {
     show(true)
   }, [show])
-  return { flash, showAi: aiChange ? showAi : undefined }
+  // Без правки ассистента (например, после перезагрузки) показывать нечего.
+  const result: { flash: string | null; showAi?: () => void } = { flash }
+  if (aiChange) {
+    result.showAi = showAi
+  }
+  return result
 }
 
 // Яндекс Диск: статус подключения и возврат со страницы входа Яндекса
 // (?yandex=connected|denied|error, ?then=disk — продолжить сохранение).
 export function useYandexDisk(id: string, exportToDisk: () => void, notify: (n: string) => void) {
   const [disk, setDisk] = useState<YandexStatus | null>(null)
-  const [params] = useSearchParams()
+  const [parameters] = useSearchParams()
   const navigate = useNavigate()
-  const result = params.get('yandex')
-  const thenDisk = params.get('then') === 'disk'
-  const handled = useRef<string | null>(null)
+  const result = parameters.get('yandex')
+  const thenDisk = parameters.get('then') === 'disk'
+  const handled = useRef<string | undefined>(undefined)
   useEffect(() => {
     void (async () => {
       setDisk(await api.yandexStatus().catch(() => null))
@@ -151,19 +163,23 @@ export function useYandexDisk(id: string, exportToDisk: () => void, notify: (n: 
     handled.current = result
     void navigate(`/p/${id}`, { replace: true })
     switch (result) {
-      case 'connected':
+      case 'connected': {
         if (thenDisk) {
           exportToDisk()
         }
         break
-      case 'denied':
+      }
+      case 'denied': {
         notify('Доступ к Яндекс Диску не выдан — файл не сохранён.')
         break
-      case 'error':
+      }
+      case 'error': {
         notify('Не получилось подключить Яндекс Диск. Попробуйте ещё раз.')
         break
-      default:
+      }
+      default: {
         break
+      }
     }
   }, [id, result, thenDisk, navigate, exportToDisk, notify])
   const disconnect = useCallback(() => {
@@ -181,7 +197,13 @@ const DEFAULT_PLANNED = 10
 const SERVICE_SLIDES = 2
 const ENTER_MS = 600
 
-const generateRun = (run: EditorState['run']) => (run?.kind === 'generate' ? run : null)
+/** Запуск генерации, если идёт именно он, а не правка или экспорт. */
+function generateRun(run: EditorState['run']): EditorState['run'] {
+  if (run?.kind !== 'generate') {
+    return null
+  }
+  return run
+}
 type GenerateRun = ReturnType<typeof generateRun>
 
 // Черновик текущего запуска генерации.
@@ -207,8 +229,8 @@ const isGenerating = ({ deck, project }: EditorState, genRun: GenerateRun) =>
 
 // 0 — «Авто»: сколько выйдет, решает нейросеть, до черновика рисуем обычное число заготовок.
 function plannedSlides(messages: EditorState['messages']) {
-  const asked = messages.find((m) => m.role === 'user')?.meta.slides ?? 0
-  return Math.max(1, (asked === 0 ? DEFAULT_PLANNED : asked) - SERVICE_SLIDES)
+  const asked = messages.find(m => m.role === 'user')?.meta.slides ?? 0
+  return Math.max(1, (asked || DEFAULT_PLANNED) - SERVICE_SLIDES)
 }
 
 // Живая отрисовка генерации. Показывается, пока документа нет, и ещё немного после его прихода —
@@ -233,54 +255,14 @@ export function useLiveGeneration(state: EditorState) {
     setDraft(null)
     setEntered(true)
     // Плавное появление редактора — один раз, а не при каждой перерисовке холста.
-    window.setTimeout(() => {
+    globalThis.setTimeout(() => {
       setEntered(false)
     }, ENTER_MS)
   }, [setDraft])
-  return { show: generating || (live && deck !== null), draft, run: genRun, planned: plannedSlides(messages), stages: genRun?.stages ?? DEFAULT_STAGES, finished: deck !== null, finish, entered }
+  return { show: generating || (live && deck !== null), run: genRun, planned: plannedSlides(messages), stages: genRun?.stages ?? DEFAULT_STAGES, finished: deck !== null, draft, finish, entered }
 }
 
-const SHOW_MS = 8000
-const DELETE_LABEL = 'удаление слайда'
-
-type Deleted = { n: number; at: number }
-
-/**
- * Удаление слайда — без вопроса «Вы уверены?», но с кнопкой «Вернуть» на несколько секунд.
- * Подсказка исчезает сама, после любой следующей правки или когда удаление уже отменено.
- */
-export function useDeleteUndo(lastLabel: string | undefined, undo: () => void, setCurrent: (i: number) => void) {
-  const [deleted, setDeleted] = useState<Deleted | null>(null)
-  const remember = useCallback((index: number) => {
-    setDeleted({ n: index + 1, at: Date.now() })
-  }, [])
-  const at = deleted?.at
-  useEffect(() => {
-    let t: number | undefined
-    if (at !== undefined) {
-      t = window.setTimeout(() => {
-        setDeleted(null)
-      }, SHOW_MS)
-    }
-    return () => {
-      window.clearTimeout(t)
-    }
-  }, [at])
-  const restore = useCallback(() => {
-    if (deleted === null) {
-      return
-    }
-    undo()
-    setCurrent(deleted.n - 1)
-    setDeleted(null)
-  }, [deleted, undo, setCurrent])
-  const hide = useCallback(() => {
-    setDeleted(null)
-  }, [])
-  const visible = deleted !== null && lastLabel === DELETE_LABEL
-  return { deletedN: visible ? deleted.n : null, remember, restore, hide }
-}
-
+export { useDeleteUndo } from './delete-undo'
 export { useCheck } from './useCheck'
 export { useTargetedSend } from './useTargets'
 export { useAgentView } from './useEditReveal'
