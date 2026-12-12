@@ -322,7 +322,9 @@ def text_lines(text: str, width: int, size: float) -> int:
     lines = 0
     for part in text.split("\n"):
         n, used = 1, 0.0
-        for word in part.replace(NBSP, " ").split():
+        # По неразрывному пробелу PowerPoint строку не переносит: предлог
+        # со следующим словом («в государственных») — одно слово.
+        for word in re.split(r"[ \t]+", part.strip()):
             w = len(word)
             if used and used + 1 + w > per_line:
                 n, used = n + 1, float(w)
@@ -832,12 +834,20 @@ class _Grid:
     body_h: int
     head_size: float
     body_size: float
+    pad: int
+    gap: int
+    badge_gap: int
 
 
 PAD_CARD = Cm(0.6)
 BADGE = Cm(1.3)
 BADGE_GAP = Cm(0.4)
 CARD_GAP = Cm(0.8)
+# В два ряда места под текст вдвое меньше: поля и зазоры уже, иначе пункт
+# в 100 символов не помещался даже при наименьшем кегле.
+PAD_CARD_TIGHT = Cm(0.45)
+BADGE_GAP_TIGHT = Cm(0.2)
+CARD_GAP_TIGHT = Cm(0.5)
 
 
 def _cards_grid(s: Slide, area: Box) -> _Grid:
@@ -845,12 +855,17 @@ def _cards_grid(s: Slide, area: Box) -> _Grid:
     n = len(s.items)
     cols = n if n <= CARDS_PER_ROW else 2 if n == CARDS_SQUARE else CARDS_PER_ROW
     rows = math.ceil(n / cols)
-    card_w = int((area.w - CARD_GAP * (cols - 1)) / cols)
-    card_h = min(int((area.h - CARD_GAP * (rows - 1)) / rows), Cm(8.0))
-    y0 = area.y + int((area.h - card_h * rows - CARD_GAP * (rows - 1)) / 2)
-    head_w = card_w - 2 * PAD_CARD - BADGE - BADGE_GAP
-    body_w = card_w - 2 * PAD_CARD
-    body_h = card_h - 2 * PAD_CARD - BADGE - BADGE_GAP
+    pad, gap, badge_gap = (
+        (PAD_CARD, CARD_GAP, BADGE_GAP)
+        if rows == 1
+        else (PAD_CARD_TIGHT, CARD_GAP_TIGHT, BADGE_GAP_TIGHT)
+    )
+    card_w = int((area.w - gap * (cols - 1)) / cols)
+    card_h = min(int((area.h - gap * (rows - 1)) / rows), Cm(8.0))
+    y0 = area.y + int((area.h - card_h * rows - gap * (rows - 1)) / 2)
+    head_w = card_w - 2 * pad - BADGE - badge_gap
+    body_w = card_w - 2 * pad
+    body_h = card_h - 2 * pad - BADGE - badge_gap
     heads = [_text(i.value) for i in s.items]
     texts = [_text(i.text) for i in s.items]
     head_size = common_size(heads, (head_w, BADGE + Cm(0.2)), 22, MIN_PT)
@@ -859,9 +874,10 @@ def _cards_grid(s: Slide, area: Box) -> _Grid:
         # В один ряд — высота по содержимому.
         need = max((text_height(t, body_w, body_size) for t in texts), default=0)
         body_h = min(body_h, need + Cm(0.4))
-        card_h = max(Cm(5.0), 2 * PAD_CARD + BADGE + BADGE_GAP + body_h)
+        card_h = max(Cm(5.0), 2 * pad + BADGE + badge_gap + body_h)
         y0 = area.y + int((area.h - card_h) / 2)
-    return _Grid(cols, rows, card_w, card_h, y0, body_h, head_size, body_size)
+    sizes = (head_size, body_size)
+    return _Grid(cols, rows, card_w, card_h, y0, body_h, *sizes, pad, gap, badge_gap)
 
 
 def _badge(slide: SlideType, x: int, y: int, k: int) -> None:
@@ -880,7 +896,8 @@ def _cards(slide: SlideType, s: Slide) -> None:
     area = _take_area(slide)
     n = len(s.items)
     g = _cards_grid(s, area)
-    head_w = g.card_w - 2 * PAD_CARD - BADGE - BADGE_GAP
+    pad = g.pad
+    head_w = g.card_w - 2 * pad - BADGE - g.badge_gap
     head_style = TextStyle(
         g.head_size,
         bold=True,
@@ -892,20 +909,20 @@ def _cards(slide: SlideType, s: Slide) -> None:
         r, c = divmod(k, g.cols)
         # Неполный последний ряд — по центру.
         in_row = min(g.cols, n - r * g.cols)
-        shift = int((g.cols - in_row) * (g.card_w + CARD_GAP) / 2)
-        x = area.x + c * (g.card_w + CARD_GAP) + shift
-        y = g.y0 + r * (g.card_h + CARD_GAP)
+        shift = int((g.cols - in_row) * (g.card_w + g.gap) / 2)
+        x = area.x + c * (g.card_w + g.gap) + shift
+        y = g.y0 + r * (g.card_h + g.gap)
         _block(slide, Box(x, y, g.card_w, g.card_h), Look(fill=PALE))
-        _badge(slide, x + PAD_CARD, y + PAD_CARD, k)
+        _badge(slide, x + pad, y + pad, k)
         head = _text(item.value)
         if head:
-            head_x = x + PAD_CARD + BADGE + BADGE_GAP
-            head_box = Box(head_x, y + PAD_CARD - Cm(0.1), head_w, BADGE + Cm(0.2))
+            head_x = x + pad + BADGE + g.badge_gap
+            head_box = Box(head_x, y + pad - Cm(0.1), head_w, BADGE + Cm(0.2))
             _textbox(slide, head_box, head, head_style)
-        body_y = y + PAD_CARD + BADGE + BADGE_GAP
+        body_y = y + pad + BADGE + g.badge_gap
         _textbox(
             slide,
-            Box(x + PAD_CARD, body_y, g.card_w - 2 * PAD_CARD, g.body_h),
+            Box(x + pad, body_y, g.card_w - 2 * pad, g.body_h),
             _text(item.text),
             TextStyle(g.body_size, min_size=LAST_PT),
         )

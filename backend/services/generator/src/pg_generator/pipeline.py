@@ -26,7 +26,7 @@ from pg_core.numbers import find_numbers
 from pg_core.storage import EXPORT_MIME, Storage
 from pg_core.text import plural
 
-from . import composer, context, convert, facts, ingest, privacy, render_pptx
+from . import composer, context, convert, facts, ingest, privacy, render_pptx, screen
 from .llm import LLMProvider
 
 log = logging.getLogger(__name__)
@@ -42,6 +42,8 @@ MAX_TITLE_CHARS = 80
 # Меньше этого в файлах — не доклад, а заготовка: генерировать не из чего.
 MIN_SOURCE_CHARS = 200
 MIN_NUMBERS_FOR_DOCUMENT = 3
+# Сколько символов убранного фрагмента показать в предупреждении.
+SAMPLE_CHARS = 80
 
 
 @dataclass
@@ -183,6 +185,18 @@ async def generate(job: GenerateJob, deps: Deps, progress_raw: Progress) -> Deck
     hidden = _n(len(pii.by_label), "упоминание", "упоминания", "упоминаний")
     after = "Ищем цифры и даты" if grounded else "Продумываем структуру"
     await progress(2, f"Скрыли {hidden} ФИО и контактов. {after}")
+    skipped: list[str] = []
+    if grounded:
+        anon_blocks, dropped = await screen.drop_blocked(deps.llm, anon_blocks)
+        if dropped:
+            sample = dropped[0][:SAMPLE_CHARS].rstrip()
+            parts = _n(len(dropped), "фрагмент", "фрагмента", "фрагментов")
+            skipped = [
+                (
+                    f"Нейросеть отказалась обрабатывать часть доклада ({parts}): "
+                    f"этот текст не учтён в слайдах. Например: «{sample}…»"
+                )
+            ]
     registry, text = facts.extract(anon_blocks) if grounded else ({}, "")
 
     mode: DeckMode = "grounded" if grounded else "topic"
@@ -205,6 +219,7 @@ async def generate(job: GenerateJob, deps: Deps, progress_raw: Progress) -> Deck
             ),
             *warnings,
         ]
+    warnings = [*skipped, *warnings]
     if materials.truncated:
         warnings = [
             f"Материалы длиннее {ingest.MAX_CHARS:,} символов: ".replace(",", " ")
