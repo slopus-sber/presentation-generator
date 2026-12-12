@@ -4,13 +4,14 @@
 # --- build: ставим сервис и библиотеку core в .venv через uv ---
 # База — с Docker Hub, а не ghcr.io: в CI её отдаёт зеркало dh-mirror.gitverse.ru,
 # ghcr.io из облака GitVerse качается очень медленно. uv ставим из PyPI.
-FROM python:3.12-slim-bookworm AS build
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS build
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
     PIP_DISABLE_PIP_VERSION_CHECK=1
-RUN pip install --no-cache-dir "uv>=0.8,<1"
+# uv 0.13+: с --no-build всё равно собирает пакеты workspace, сторонние — только из wheel.
+RUN pip install --no-cache-dir --only-binary :all: "uv==0.13.15"
 
 WORKDIR /app
 # Сначала только манифесты: слой с зависимостями берётся из кэша, пока не меняется uv.lock.
@@ -19,14 +20,14 @@ COPY libs/core/pyproject.toml libs/core/
 COPY services/api/pyproject.toml services/api/
 COPY services/generator/pyproject.toml services/generator/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --no-editable --no-install-workspace --package pg-generator
+    uv sync --locked --no-build --no-dev --no-editable --no-install-workspace --package pg-generator
 
 COPY . .
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --no-editable --package pg-generator
+    uv sync --locked --no-build --no-dev --no-editable --package pg-generator
 
 # --- runtime: только интерпретатор и готовое окружение ---
-FROM python:3.12-slim-bookworm AS runtime
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS runtime
 
 # LibreOffice без GUI — для экспорта в PDF (pg_generator.convert), шрифт Geologica — из брендбука.
 RUN apt-get update \
