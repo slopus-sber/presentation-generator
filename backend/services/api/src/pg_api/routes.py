@@ -9,7 +9,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
-from pg_core.models import Deck, EditJob, ExportJob, GenerateJob, SourceFile
+from pg_core.models import TOPIC_MAX_CHARS, Deck, EditJob, ExportJob, GenerateJob, SourceFile
 from pg_core.storage import PPTX_MIME, Storage
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
@@ -204,6 +204,8 @@ async def create_project(
 async def get_project(project_id: str, db: Db, principal: Me) -> dict[str, Any]:
     project = await _own(db, principal, project_id)
     deck = await db.get(DeckRow, project.id)
+    run = await service.active_run(db, project.id)
+    await db.commit()  # active_run мог закрыть потерянный запуск
     messages = (await db.execute(select(Message).where(Message.project_id == project.id).order_by(Message.created_at))).scalars()
     sources = (await db.execute(select(Source).where(Source.project_id == project.id).order_by(Source.created_at))).scalars()
     return {
@@ -212,7 +214,7 @@ async def get_project(project_id: str, db: Db, principal: Me) -> dict[str, Any]:
         "revision": deck.revision if deck else 0,
         "messages": [service.message_view(m) for m in messages],
         "sources": [{"id": str(s.id), "name": s.name, "size": s.size} for s in sources],
-        "active_run": await service.active_run(db, project.id),
+        "active_run": run,
     }
 
 
@@ -239,15 +241,28 @@ async def post_message(project_id: str, body: MessageIn, db: Db, principal: Me) 
     msg = await service.add_message(db, project.id, "user", body.text.strip())
     deck_row = await db.get(DeckRow, project.id)
     if deck_row is None:
-        # Генерация не удалась раньше: повторяем с исходными материалами и новым текстом.
-        srcs = (await db.execute(select(Source).where(Source.project_id == project.id))).scalars()
+        # Генерация не удалась раньше: повторяем с исходными материалами, объёмом и докладчиком.
+        srcs = list((await db.execute(select(Source).where(Source.project_id == project.id))).scalars())
+        first = (
+            await db.execute(select(Message).where(Message.project_id == project.id, Message.role == "user").order_by(Message.created_at).limit(1))
+        ).scalar_one()
+        meta = first.meta or {}
+        prompt = first.text
+        if not srcs and len(prompt) <= TOPIC_MAX_CHARS:
+            # Тема: новое сообщение уточняет её. Доклад, вставленный текстом, остаётся источником как есть.
+            prompt = f"{prompt}\n{body.text.strip()}".strip()
         run = Run(project_id=project.id, kind="generate", status="queued")
         db.add(run)
         project.status = "generating"
         await db.commit()
         await bus.enqueue(
             GenerateJob(
-                run_id=str(run.id), project_id=str(project.id), prompt=body.text, sources=[SourceFile(key=s.s3_key, name=s.name) for s in srcs]
+                run_id=str(run.id),
+                project_id=str(project.id),
+                prompt=prompt,
+                sources=[SourceFile(key=s.s3_key, name=s.name) for s in srcs],
+                slides=int(meta.get("slides", 10)),
+                speaker=str(meta.get("speaker", "")),
             )
         )
     else:

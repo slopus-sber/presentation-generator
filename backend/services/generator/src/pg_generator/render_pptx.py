@@ -56,11 +56,17 @@ AREA = (Cm(2.3), Cm(5.1), Cm(29.2), Cm(12.1))
 
 NBSP = "\u00a0"
 _SHORT_WORD = re.compile(r"(?<![\w-])([\w«(]{1,2}) (?=\S)")
+# Управляющие символы (вставка из Word, PDF) python-pptx записал бы как «_x0001_».
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _clean(text: str) -> str:
+    return _CONTROL.sub("", text)
 
 
 def _text(segs: list[Segment]) -> str:
     """Текст поля; короткие предлоги и союзы («в», «и», «по») не остаются висеть в конце строки."""
-    return _SHORT_WORD.sub(lambda m: m.group(1) + NBSP, "".join(s.text for s in segs).strip())
+    return _SHORT_WORD.sub(lambda m: m.group(1) + NBSP, _clean("".join(s.text for s in segs)).strip())
 
 
 # --- Работа с шаблоном ---
@@ -248,6 +254,13 @@ def _kpi_cards(slide, s: Slide) -> None:
     card_w = int((width - gap * (n - 1)) / n)
     card_h = Cm(7.5)
     y = top + int((height - card_h) / 2) - Cm(1)
+    inner = card_w - Cm(1.0)
+    values = [_text(i.value) for i in s.items]
+    texts = [_text(i.text) for i in s.items]
+    # Цифра и подпись делят высоту карточки; кегль общий для всех карточек, чтобы ряд выглядел ровно.
+    long_value = any(len(v) > 8 for v in values)
+    v_size = common_size(values, inner, Cm(2.6), (32 if n <= 3 else 26) if long_value else (44 if n <= 3 else 34), 20)
+    t_size = common_size(texts, inner, card_h - Cm(1.2) - Pt(v_size * 1.2 + 6), 18 if n <= 3 else 16, 14)
     for i, item in enumerate(s.items):
         x = left + i * (card_w + gap)
         card = _block(slide, x, y, card_w, card_h, fill=CARD)
@@ -257,13 +270,11 @@ def _kpi_cards(slide, s: Slide) -> None:
         tf.margin_left = tf.margin_right = Cm(0.5)
         p = tf.paragraphs[0]
         p.alignment = PP_ALIGN.LEFT
-        value = _text(item.value)
-        long_value = len(value) > 8
-        _run(p, value, (32 if n <= 3 else 26) if long_value else (44 if n <= 3 else 34), BLUE, bold=True)
+        _run(p, values[i], v_size, BLUE, bold=True)
         p2 = tf.add_paragraph()
         p2.alignment = PP_ALIGN.LEFT
         p2.space_before = Pt(6)
-        _run(p2, _text(item.text), 18 if n <= 3 else 16)
+        _run(p2, texts[i], t_size)
 
 
 def _chart(slide, s: Slide) -> None:
@@ -559,7 +570,7 @@ def _add(prs, s: Slide, number: bool) -> None:
         lines = [_text(i.text) for i in s.items if _text(i.text)]
         _fill_body(slide, 1, lines, size=24 if len(lines) <= 3 else 20)
     if s.notes:
-        slide.notes_slide.notes_text_frame.text = s.notes
+        slide.notes_slide.notes_text_frame.text = _clean(s.notes)
     if number:
         _add_slide_number(slide)
 

@@ -94,7 +94,14 @@ function reducer(s: EditorState, a: Action): EditorState {
       return { ...s, revision: Math.max(s.revision, a.revision), pending: s.pending.filter((p) => p.cid !== a.cid) }
     case 'remote': {
       if (!s.deck) return s
-      const { deck, inverse } = applyAll(s.deck, a.ops)
+      const applied = applyAll(s.deck, a.ops)
+      const inverse = applied.inverse
+      let deck = applied.deck
+      // Замена всех слайдов стирает и неподтверждённые локальные правки. Сервер применит их после неё,
+      // поэтому и здесь накладываем их заново — иначе редактор разойдётся с сервером.
+      if (s.pending.length && a.ops.some((op) => op.type === 'replace_slides')) {
+        for (const p of s.pending) deck = applyAll(deck, p.ops).deck
+      }
       // Правку ассистента можно отменить так же, как свою.
       if (a.author !== 'assistant') return { ...s, deck, revision: Math.max(s.revision, a.revision) }
       const before = new Map(s.deck.slides.map((x) => [x.id, JSON.stringify(x)]))
@@ -181,7 +188,10 @@ export function useEditor(projectId: string) {
           break
         case 'run':
           if (e.kind === 'export') {
-            if (e.status === 'error') dispatch({ type: 'exporting', value: false })
+            if (e.status === 'error') {
+              waitingExport.current = false
+              dispatch({ type: 'exporting', value: false })
+            }
             break
           }
           dispatch({ type: 'run', run: e.status === 'done' || e.status === 'error' ? null : e })

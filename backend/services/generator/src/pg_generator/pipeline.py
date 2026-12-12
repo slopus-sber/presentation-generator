@@ -1,12 +1,13 @@
 """Задания генератора: generate (материалы → документ), edit (правка словами), export (документ → PPTX)."""
 
 import logging
+import re
 import tempfile
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from pg_core.models import Deck, EditJob, ExportJob, GenerateJob, Segment, Slide
+from pg_core.models import TOPIC_MAX_CHARS, Deck, EditJob, ExportJob, GenerateJob, Segment, Slide
 from pg_core.storage import PPTX_MIME, Storage
 
 from . import composer, context, facts, ingest, privacy, render_pptx
@@ -15,9 +16,6 @@ from .llm import LLMProvider
 log = logging.getLogger(__name__)
 
 Progress = Callable[[int, str], Awaitable[None]]
-
-# Короче этого (и без файлов) текст считается темой, а не докладом.
-TOPIC_MAX_CHARS = 600
 
 
 @dataclass
@@ -32,6 +30,55 @@ def _n(n: int, one: str, few: str, many: str) -> str:
     m10, m100 = n % 10, n % 100
     word = one if m10 == 1 and m100 != 11 else few if 2 <= m10 <= 4 and not 12 <= m100 <= 14 else many
     return f"{n} {word}"
+
+
+_SPEAKER_RE = re.compile(r"^[ \t]*Доклад(?:чик|ывает)[ \t]*[:—–-][ \t]*(.{3,150}?)[ \t.]*$", re.M)
+
+
+def find_speaker(texts: list[str]) -> str:
+    """Докладчик из строки «Докладчик: ФИО, должность» в начале материалов.
+
+    Берётся из исходного текста на нашей стороне и в LLM не уходит: на титульном слайде нужны
+    настоящие ФИО, а модель видит только метки.
+    """
+    for text in texts:
+        m = _SPEAKER_RE.search(text[:3000])
+        if m:
+            return m.group(1).strip()
+    return ""
+
+
+def _merge_fixed(old: list[Slide], content: list[Slide]) -> list[Slide]:
+    """Слайды не для LLM (титульный, финальный) остаются на своих местах вокруг новых содержательных.
+
+    В LLM уходят только содержательные слайды. Ведущие и замыкающие служебные слайды остаются в начале и
+    в конце; служебный слайд из середины встаёт после того же содержательного слайда, что и раньше.
+    """
+    fixed = [i for i, s in enumerate(old) if s.kind not in composer.CONTENT_KINDS]
+    if not fixed:
+        return content
+    lead = 0
+    while lead < len(old) and old[lead].kind not in composer.CONTENT_KINDS:
+        lead += 1
+    trail = len(old)
+    while trail > lead and old[trail - 1].kind not in composer.CONTENT_KINDS:
+        trail -= 1
+    after: dict[str, list[Slide]] = {}  # id содержательного слайда → служебные слайды сразу за ним
+    orphans: list[Slide] = []
+    prev: str | None = None
+    for s in old[lead:trail]:
+        if s.kind in composer.CONTENT_KINDS:
+            prev = s.id
+        elif prev is not None:
+            after.setdefault(prev, []).append(s)
+    ids = {s.id for s in content}
+    for anchor, slides in after.items():
+        if anchor not in ids:
+            orphans += slides  # слайд, за которым он стоял, убран: служебный остаётся перед финальными
+    middle: list[Slide] = []
+    for s in content:
+        middle += [s, *after.get(s.id, [])]
+    return [*old[:lead], *middle, *orphans, *old[trail:]]
 
 
 def _used_facts(slides: list[Slide]) -> set[str]:
@@ -58,10 +105,12 @@ async def generate(job: GenerateJob, deps: Deps, progress: Progress) -> Deck:
                 files.append((path, src.name))
             blocks = ingest.collect(job.prompt if long_prompt else "", files)
         request = "" if long_prompt else job.prompt
+        speaker = job.speaker or find_speaker([b.text for b in blocks])
         if not blocks:
             raise ValueError("В файлах не нашлось текста. Проверьте, что это не скан, или вставьте текст в сообщение")
     else:
         request = job.prompt
+        speaker = job.speaker
         if not request.strip():
             raise ValueError("Напишите тему презентации или прикрепите доклад")
 
@@ -81,9 +130,9 @@ async def generate(job: GenerateJob, deps: Deps, progress: Progress) -> Deck:
 
     await progress(4, "Проверяем слайды")
     # Цифры в названии тоже привязываем к фактам источника, иначе они выглядят непроверенными.
-    title_segs = composer.Checker(registry, pii, mode).segments(pii.hide_known(title), "название") or [Segment(text=title)]
+    title_segs = composer.Checker(registry, pii, mode, source=text).segments(pii.hide_known(title), "название") or [Segment(text=title)]
     all_slides = [
-        Slide(kind="title", title=title_segs, subtitle=[Segment(text=job.speaker)] if job.speaker else []),
+        Slide(kind="title", title=title_segs, subtitle=[Segment(text=speaker)] if speaker else []),
         *slides,
         Slide(kind="closing", title=[Segment(text="Спасибо за внимание!")]),
     ]
@@ -108,17 +157,21 @@ async def edit(job: EditJob, deps: Deps, progress: Progress) -> tuple[Deck, str]
     await progress(3, "Выполняем просьбу")
     ctx = await context.load(deps.storage, job.project_id)
     pii = ctx.pii if ctx else privacy.PiiMap()
+    known = len(pii.by_label)
     registry = ctx.facts if ctx else dict(job.deck.facts)
     text = ctx.text if ctx else ""
     instruction = privacy.anonymize(job.instruction, pii)
     title, slides, reply, warnings = await composer.edit(deps.llm, job.deck, instruction, text, registry, pii, job.focus_slide)
+    if ctx and len(pii.by_label) > known:  # в правке встретились новые ФИО — их метки нужны и следующим правкам
+        await context.save(deps.storage, job.project_id, ctx.model_copy(update={"pii_encrypted": context.ProjectContext.encrypt(pii)}))
 
     # Титульный и финальный слайды остаются на своих местах, меняется содержательная часть.
-    head = [s for s in job.deck.slides[:1] if s.kind == "title"]
-    tail = [s for s in job.deck.slides[-1:] if s.kind == "closing"]
-    if head and title != job.deck.title:
-        head = [head[0].model_copy(update={"title": [Segment(text=title)]})]
-    new_slides = [*head, *slides, *tail]
+    new_slides = _merge_fixed(job.deck.slides, slides)
+    if not title:  # название не прошло проверку — остаётся прежним
+        title = job.deck.title
+    elif title != job.deck.title and new_slides[0].kind == "title":
+        segs = composer.Checker(registry, pii, job.deck.mode, composer.manual_numbers(job.deck), source=text).segments(pii.hide_known(title), "название")
+        new_slides[0] = new_slides[0].model_copy(update={"title": segs or [Segment(text=title)]})
     used = _used_facts(new_slides)
     deck = job.deck.model_copy(
         update={

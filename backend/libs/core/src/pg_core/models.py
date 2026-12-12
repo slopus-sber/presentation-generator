@@ -147,6 +147,10 @@ class SourceFile(BaseModel):
     name: str  # исходное имя файла
 
 
+# Короче этого (и без файлов) текст задания считается темой, а не докладом.
+TOPIC_MAX_CHARS = 600
+
+
 class GenerateJob(BaseModel):
     kind: Literal["generate"] = "generate"
     contract_version: int = CONTRACT_VERSION

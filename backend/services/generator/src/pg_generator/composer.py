@@ -14,7 +14,7 @@ from pg_core.numbers import DIGIT_RE, NUMBER_RE, parse_value
 
 from .facts import FACT_TOKEN_RE
 from .llm import LLMProvider
-from .privacy import PiiMap
+from .privacy import PiiMap, anonymize
 
 
 @dataclasses.dataclass(frozen=True)
@@ -44,6 +44,16 @@ SPECS: dict[str, KindSpec] = {
 }
 CONTENT_KINDS = list(SPECS)
 PII_RE = re.compile(r"\[[A-ZА-ЯЁ]+_\d+\]")
+# Обозначения, где цифры приклеены к буквам: «3D», «5G», «10а», «COVID-19». Это не величины, и фактами
+# они не размечаются; на слайде допустимы, если такие же есть в источнике или в документе.
+GLUED_RE = re.compile(r"(?<![\w])(?=[\w-]*\d)(?=[\w-]*[^\W\d_])[\w]+(?:-[\w]+)*")
+
+
+def glued_key(token: str) -> str:
+    """Ключ обозначения без хвоста-слова: «3D-принтеры» и «3D-принтеров» → «3d», «COVID-19» → «covid-19»."""
+    parts = token.split("-")
+    last = max(i for i, p in enumerate(parts) if DIGIT_RE.search(p))
+    return "-".join(parts[: last + 1]).lower()
 
 
 def _schema(with_reply: bool) -> dict[str, Any]:
@@ -127,11 +137,12 @@ SYSTEM_EDIT = {
 class Checker:
     """Разбор строк из ответа LLM в сегменты с проверкой цифр и меток ПДн."""
 
-    def __init__(self, facts: dict[str, Fact], pii: PiiMap, mode: DeckMode, allowed_numbers: set[str] | None = None):
+    def __init__(self, facts: dict[str, Fact], pii: PiiMap, mode: DeckMode, allowed_numbers: set[str] | None = None, source: str = ""):
         self.facts = facts
         self.pii = pii
         self.mode = mode
         self.allowed = allowed_numbers or set()  # цифры, которые пользователь сам вписал в документ
+        self.glued = {glued_key(m.group()) for m in GLUED_RE.finditer(source)} | self.allowed
         self.errors: list[str] = []
         self._by_raw: dict[str, list[str]] = {}
         for f in facts.values():
@@ -171,11 +182,13 @@ class Checker:
             if s.fact is not None:
                 continue
             if self.mode == "grounded":
-                for m in NUMBER_RE.finditer(PII_RE.sub("", s.text)):
+                bare = PII_RE.sub("", s.text)
+                bare = GLUED_RE.sub(lambda m: " " if glued_key(m.group()) in self.glued else m.group(), bare)
+                for m in NUMBER_RE.finditer(bare):
                     if norm(m.group()) not in self.allowed:
                         self.errors.append(f"{where}: число «{m.group()}» без ссылки на факт или его нет в источнике")
                         ok = False
-                if not NUMBER_RE.search(PII_RE.sub("", s.text)) and DIGIT_RE.search(PII_RE.sub("", s.text)):
+                if DIGIT_RE.search(NUMBER_RE.sub("", bare)):
                     self.errors.append(f"{where}: цифры без ссылки на факт")
                     ok = False
             for label in PII_RE.findall(s.text):
@@ -244,9 +257,10 @@ def _items(kind: str, raw_items: list[dict[str, Any]], ch: Checker, where: str) 
     return items[: spec.max_items]
 
 
-def _slides_from(data: dict[str, Any], ch: Checker, keep_ids: set[str]) -> tuple[str, list[Slide]]:
+def _slides_from(data: dict[str, Any], ch: Checker, keep_ids: set[str]) -> tuple[str | None, list[Slide]]:
+    """Название (None — не прошло проверку или пустое) и слайды."""
     title_segs = ch.segments(data.get("title", ""), "название") or []
-    title = "".join(s.text for s in title_segs).strip() or "Презентация"
+    title = "".join(s.text for s in title_segs).strip() or None
     slides: list[Slide] = []
     for n, raw in enumerate(data.get("slides", []), 1):
         where = f"слайд {n}"
@@ -298,23 +312,28 @@ async def generate(llm: LLMProvider, mode: DeckMode, text: str, request: str, n_
     messages = [{"role": "system", "content": SYSTEM_GENERATE[mode]}, {"role": "user", "content": user}]
 
     def build(data):
-        ch = Checker(facts, pii, mode)
+        ch = Checker(facts, pii, mode, source=text)
         return _slides_from(data, ch, set()), ch
 
     _, (title, slides), warnings = await _ask(llm, messages, _schema(False), build)
+    if not slides:
+        raise ValueError("Нейросеть не составила ни одного слайда. Попробуйте ещё раз или опишите задание подробнее")
     if len(slides) > n_slides:  # объём задаёт пользователь: лишнее убираем, последний слайд с выводами сохраняем
         slides = [*slides[: n_slides - 1], slides[-1]]
-    return title, slides, warnings
+    return title or "Презентация", slides, warnings
 
 
 def _segments_to_llm(segs: list[Segment], pii: PiiMap) -> str:
-    return "".join(f"{{{s.fact}}}" if s.fact else pii.hide_known(s.text) for s in segs)
+    return "".join(f"{{{s.fact}}}" if s.fact else anonymize(s.text, pii) for s in segs)
 
 
 def deck_to_llm(deck: Deck, pii: PiiMap) -> dict[str, Any]:
-    """Слайды документа в формате ответа LLM: ссылки на факты, метки вместо ПДн."""
+    """Слайды документа в формате ответа LLM: ссылки на факты, метки вместо ПДн.
+
+    Текст обезличивается заново, а не только по известной карте: пользователь мог вписать в редакторе новые ФИО.
+    """
     return {
-        "title": pii.hide_known(deck.title),
+        "title": anonymize(deck.title, pii),
         "slides": [
             {
                 "number": n,  # номер, который видит пользователь (титульный — 1)
@@ -323,7 +342,7 @@ def deck_to_llm(deck: Deck, pii: PiiMap) -> dict[str, Any]:
                 "title": _segments_to_llm(s.title, pii),
                 "subtitle": _segments_to_llm(s.subtitle, pii),
                 "items": [{"value": _segments_to_llm(i.value, pii), "text": _segments_to_llm(i.text, pii)} for i in s.items],
-                "notes": pii.hide_known(s.notes),
+                "notes": anonymize(s.notes, pii),
             }
             for n, s in enumerate(deck.slides, 1)
             if s.kind in CONTENT_KINDS
@@ -333,12 +352,14 @@ def deck_to_llm(deck: Deck, pii: PiiMap) -> dict[str, Any]:
 
 def manual_numbers(deck: Deck) -> set[str]:
     """Цифры, вписанные пользователем вручную: при правке через чат они допустимы и в режиме «по документу»."""
-    out: set[str] = set()
+    texts = [deck.title]
     for s in deck.slides:
         for part in (s.title, s.subtitle, *(i.text for i in s.items), *(i.value for i in s.items)):
-            for seg in part:
-                if seg.fact is None:
-                    out.update(norm(m.group()) for m in NUMBER_RE.finditer(seg.text))
+            texts += [seg.text for seg in part if seg.fact is None]
+    out: set[str] = set()
+    for t in texts:
+        out.update(norm(m.group()) for m in NUMBER_RE.finditer(t))
+        out.update(glued_key(m.group()) for m in GLUED_RE.finditer(t))
     return out
 
 
@@ -359,9 +380,13 @@ async def edit(llm: LLMProvider, deck: Deck, instruction: str, text: str, facts:
     allowed = manual_numbers(deck)
 
     def build(data):
-        ch = Checker(facts, pii, mode, allowed)
+        ch = Checker(facts, pii, mode, allowed, source=text)
         return _slides_from(data, ch, set(keep)), ch
 
     data, (title, slides), warnings = await _ask(llm, messages, _schema(True), build)
-    reply = pii.restore(str(data.get("reply", ""))).strip() or "Готово."
+    if not slides and any(s.kind in CONTENT_KINDS for s in deck.slides):
+        raise ValueError("Нейросеть вернула пустую презентацию. Попробуйте сформулировать просьбу иначе")
+    # В ответе чата ссылки на факты показываем числами из источника, неизвестные убираем.
+    reply = FACT_TOKEN_RE.sub(lambda m: facts[m.group(1)].raw if m.group(1) in facts else "", str(data.get("reply", "")))
+    reply = pii.restore(reply).strip() or "Готово."
     return title, slides, reply, warnings

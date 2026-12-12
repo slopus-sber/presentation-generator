@@ -2,7 +2,7 @@
 
 import json
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pg_core.models import Deck, Op
@@ -30,8 +30,17 @@ def project_brief(p: Project) -> dict[str, Any]:
     }
 
 
+# Запуск дольше этого считается потерянным: generator упал посреди задания или отбросил его.
+# Сам generator укладывает задание в 25 минут (pg_generator.JOB_DEADLINE).
+STALE_RUN = timedelta(minutes=30)
+
+
 async def active_run(db: AsyncSession, project_id: uuid.UUID) -> dict[str, Any] | None:
-    """Незавершённый запуск генерации или правки и его последнее событие прогресса."""
+    """Незавершённый запуск генерации или правки и его последнее событие прогресса.
+
+    Потерянный запуск закрывается с ошибкой, иначе проект навсегда остался бы «в работе».
+    Изменения сбрасываются в сессию (flush); коммит — на вызывающем.
+    """
     run = (
         await db.execute(
             select(Run)
@@ -41,6 +50,15 @@ async def active_run(db: AsyncSession, project_id: uuid.UUID) -> dict[str, Any] 
         )
     ).scalar_one_or_none()
     if run is None:
+        return None
+    if datetime.now(UTC) - run.created_at > STALE_RUN:
+        run.status, run.error, run.finished_at = "error", "Запрос не завершился", datetime.now(UTC)
+        project = await db.get(Project, project_id)
+        if project is not None and project.status == "generating":
+            project.status = "ready" if await db.get(DeckRow, project_id) else "error"
+        await add_message(
+            db, project_id, "assistant", "Предыдущий запрос не завершился. Повторите его — я начну заново.", {"run_id": str(run.id), "error": True}
+        )
         return None
     raw = await bus.r.get(run_key(str(run.id)))
     view: dict[str, Any] = {"run_id": str(run.id), "kind": run.kind, "status": run.status, "stage": 0, "message": ""}

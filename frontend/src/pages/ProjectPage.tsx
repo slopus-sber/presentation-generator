@@ -7,7 +7,7 @@ import { ChatPanel } from '../editor/ChatPanel'
 import { Thumbs } from '../editor/Thumbs'
 import { Toolbar } from '../editor/Toolbar'
 import { useEditor } from '../editor/useEditor'
-import { blankItem, blankSlide, convertSlide, newId } from '../lib/ops'
+import { blankItem, blankSlide, convertSlide, exportFallback, newId } from '../lib/ops'
 
 const CHAT_KEY = 'pg.chat.open'
 const DEFAULT_STAGES = ['Читаем материалы', 'Скрываем персональные данные', 'Находим цифры и даты', 'Составляем слайды', 'Проверяем слайды', 'Готовим редактор']
@@ -217,6 +217,7 @@ export function ProjectPage() {
                   />
                 </div>
               )}
+              {slide && exportFallback(slide) && <p className="edit-hint warn">{exportFallback(slide)}</p>}
               {state.undo.length === 0 && <p className="edit-hint">Нажмите на текст, чтобы изменить его. Enter в пункте — новый пункт.</p>}
               {slide && (
                 <label className="notes-field">

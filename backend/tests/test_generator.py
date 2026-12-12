@@ -2,7 +2,8 @@
 
 from pg_core.models import Deck, Segment, Slide
 from pg_generator import facts, ingest, privacy
-from pg_generator.composer import Checker, _slides_from, deck_to_llm
+from pg_generator.composer import Checker, _slides_from, deck_to_llm, manual_numbers
+from pg_generator.pipeline import _merge_fixed, find_speaker
 
 
 def test_anonymize_and_restore():
@@ -159,3 +160,40 @@ def test_fit_size_shrinks_long_words():
 
     assert fit_size("коротко", Cm(10), Cm(3), 24) == 24
     assert fit_size("видеонаблюдение", Cm(4), Cm(3), 24) < 24
+
+
+def test_glued_digits_allowed_only_from_source():
+    ch = Checker({}, privacy.PiiMap(), "grounded", source="Закупили 3D-принтеры, связь 5G, COVID-19")
+    assert ch.segments("Закуплены 3D-принтеры и COVID-19", "x") is not None
+    assert ch.segments("Сети 6G", "x") is None
+
+
+def test_manual_numbers_include_deck_title():
+    deck = Deck(title="План на 2027 год", slides=[Slide(kind="bullets", title=[Segment(text="5G в школах")])])
+    assert {"2027", "5g"} <= manual_numbers(deck)
+
+
+def test_deck_to_llm_hides_names_typed_in_editor():
+    pii = privacy.PiiMap()
+    deck = Deck(title="Т", slides=[Slide(kind="bullets", title=[Segment(text="Выступил Петров П. П.")], notes="Позвонить +7 912 000-00-00")])
+    sent = str(deck_to_llm(deck, pii))
+    assert "Петров" not in sent and "+7" not in sent and "[ФИО_1]" in sent
+
+
+def test_merge_fixed_keeps_service_slides_in_place():
+    def sl(i, kind="bullets"):
+        return Slide(id=i, kind=kind, title=[Segment(text=i)])
+
+    old = [sl("t", "title"), sl("a"), sl("mid", "closing"), sl("b"), sl("c"), sl("end", "closing")]
+    new = [sl("a"), sl("x"), sl("c"), sl("y")]  # b удалён, x и y добавлены
+    assert [s.id for s in _merge_fixed(old, new)] == ["t", "a", "mid", "x", "c", "y", "end"]
+    # служебный слайд после удалённого содержательного остаётся перед финальным
+    old2 = [sl("t", "title"), sl("a"), sl("mid", "title"), sl("b"), sl("end", "closing")]
+    assert [s.id for s in _merge_fixed(old2, [sl("b")])] == ["t", "b", "mid", "end"]
+
+
+def test_find_speaker_from_report():
+    assert find_speaker(["Итоги\n\nДокладчик: Петрова Анна Сергеевна, заместитель министра.\n\nТекст"]) == (
+        "Петрова Анна Сергеевна, заместитель министра"
+    )
+    assert find_speaker(["Доклад без строки докладчика"]) == ""

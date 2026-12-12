@@ -1,6 +1,10 @@
 """Применение операций к документу. Тот же набор операций реализован на фронтенде (src/editor/ops.ts)."""
 
-from .models import Deck, DeleteSlide, InsertSlide, MoveSlide, Op, ReplaceSlides, SetTitle, UpdateSlide
+from typing import Any
+
+from pydantic import ValidationError
+
+from .models import Deck, DeleteSlide, InsertSlide, MoveSlide, Op, OpEnvelope, ReplaceSlides, SetTitle, UpdateSlide
 
 
 class OpError(ValueError):
@@ -39,3 +43,14 @@ def apply_op(deck: Deck, op: Op) -> Deck:
             d.slides = slides
             d.facts = {**d.facts, **facts}
     return d
+
+
+def replay(deck: Deck, ops: list[dict[str, Any]]) -> tuple[Deck, int]:
+    """Накладывает записанные операции на другой документ; неприменимые пропускает и считает."""
+    lost = 0
+    for raw in ops:
+        try:
+            deck = apply_op(deck, OpEnvelope(op=raw).op)
+        except (OpError, ValidationError):
+            lost += 1
+    return deck, lost

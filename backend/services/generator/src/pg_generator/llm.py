@@ -4,6 +4,7 @@
 Новый провайдер — ещё один класс с @register_provider и строка LLM_PROVIDER в .env.
 """
 
+import asyncio
 import json
 import logging
 import re
@@ -54,7 +55,7 @@ def _parse_json(content: str) -> dict[str, Any]:
 class OpenAICompatProvider:
     """Любой OpenAI-совместимый Chat Completions API со structured output (json_schema)."""
 
-    def __init__(self, base_url: str, api_key: str, model: str, timeout: float = 600.0):
+    def __init__(self, base_url: str, api_key: str, model: str, timeout: float = 480.0):
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.model = model
@@ -76,11 +77,17 @@ class OpenAICompatProvider:
                         headers={"Authorization": f"Bearer {self.api_key}"},
                         json=body,
                     )
+                except httpx.TimeoutException as e:
+                    # Модель не ответила за self.timeout: повтор занял бы столько же, а задание ограничено 25 минутами.
+                    log.warning("LLM не ответила за %s с: %s", self.timeout, e)
+                    raise LLMError("Нейросеть отвечает слишком долго. Попробуйте ещё раз чуть позже.") from e
                 except httpx.TransportError as e:
                     log.warning("LLM недоступна (попытка %s): %s", attempt + 1, e)
+                    await asyncio.sleep(2**attempt)
                     continue
                 if resp.status_code == 429 or resp.status_code >= 500:
                     log.warning("LLM ответила %s (попытка %s)", resp.status_code, attempt + 1)
+                    await asyncio.sleep(2 ** (attempt + 1))
                     continue
                 if resp.status_code != 200:
                     log.error("LLM ответила %s: %s", resp.status_code, resp.text[:300])

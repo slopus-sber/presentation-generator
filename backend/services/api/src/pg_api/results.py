@@ -5,13 +5,14 @@ import logging
 import uuid
 from datetime import UTC, datetime
 
-from pg_core.models import CONTRACT_VERSION, JobResult, ReplaceSlides, SetTitle
-from pg_core.ops import OpError
+from pg_core.models import CONTRACT_VERSION, Deck, JobResult, ReplaceSlides, SetTitle
+from pg_core.ops import OpError, replay
 from pg_core.queue import RESULTS_KEY
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import bus, service
-from .db import DeckRow, Export, Project, Run, Session
+from .db import DeckOp, DeckRow, Export, Project, Run, Session
 
 log = logging.getLogger("api.results")
 
@@ -50,19 +51,40 @@ async def _generated(db: AsyncSession, res: JobResult, project: Project) -> list
     return events
 
 
+async def _rebase(db: AsyncSession, project: Project, deck: Deck, base: int | None) -> tuple[Deck, int]:
+    """Ручные правки, сделанные пока ассистент работал, накладываются поверх его результата.
+
+    Ассистент правил снимок документа на ревизии base. Без этого шага ReplaceSlides затёр бы
+    всё, что пользователь успел поменять в редакторе. Правка, которую уже некуда применить
+    (например, слайд удалён ассистентом), пропускается; возвращается число таких правок.
+    """
+    if base is None:
+        return deck, 0
+    rows = (
+        await db.execute(
+            select(DeckOp).where(DeckOp.project_id == project.id, DeckOp.revision > base, DeckOp.author == "user").order_by(DeckOp.revision)
+        )
+    ).scalars()
+    return replay(deck, [row.op for row in rows])
+
+
 async def _edited(db: AsyncSession, res: JobResult, project: Project) -> list[dict]:
     if not res.ok or not res.deck:
         msg = await service.add_message(
             db, project.id, "assistant", f"Не получилось выполнить просьбу — презентация не изменилась. {res.error}", {"run_id": res.run_id, "error": True}
         )
         return [{"t": "message", "message": service.message_view(msg)}]
-    ops = [ReplaceSlides(slides=res.deck.slides, facts=res.deck.facts), SetTitle(title=res.deck.title)]
+    deck, lost = await _rebase(db, project, res.deck, res.revision)
+    ops = [ReplaceSlides(slides=deck.slides, facts=res.deck.facts), SetTitle(title=deck.title)]
     try:
         revision, _ = await service.apply_ops(db, project.id, ops, "assistant")
     except OpError as e:
         msg = await service.add_message(db, project.id, "assistant", f"Не получилось применить правку: {e}", {"run_id": res.run_id, "error": True})
         return [{"t": "message", "message": service.message_view(msg)}]
-    msg = await service.add_message(db, project.id, "assistant", res.reply, {"run_id": res.run_id, "revision": revision})
+    reply = res.reply
+    if lost:
+        reply += f" {lost} {_plural(lost, 'ручная правка не применилась', 'ручные правки не применились', 'ручных правок не применились')}: ассистент убрал слайды, к которым они относились."
+    msg = await service.add_message(db, project.id, "assistant", reply, {"run_id": res.run_id, "revision": revision})
     return [
         {"t": "ops", "revision": revision, "ops": [o.model_dump(mode="json") for o in ops], "author": "assistant"},
         {"t": "message", "message": service.message_view(msg)},

@@ -63,8 +63,8 @@ export function ChatPanel({ messages, run, hasDeck, canUndoAi, onUndoAi, onShowA
             )}
             {m.meta?.files && m.meta.files.length > 0 && (
               <ul className="att">
-                {m.meta.files.map((f) => (
-                  <li key={f}>{f}</li>
+                {m.meta.files.map((f, i) => (
+                  <li key={`${i}-${f}`}>{f}</li>
                 ))}
               </ul>
             )}

@@ -19,6 +19,9 @@ from .llm import LLMError, make_provider
 
 log = logging.getLogger("generator")
 
+# Предел на одно задание: генерация по кейсу укладывается в 25 минут вместе с очередью.
+JOB_DEADLINE = 24 * 60
+
 
 def _env(name: str, default: str | None = None) -> str:
     value = os.environ.get(name, default)
@@ -45,14 +48,18 @@ async def _process(r: redis.Redis, raw: bytes, deps: pipeline.Deps) -> None:
 
     result = JobResult(kind=job.kind, run_id=job.run_id, project_id=job.project_id, ok=True)
     try:
-        if job.kind == "generate":
-            result.deck = await pipeline.generate(job, deps, progress)
-        elif job.kind == "edit":
-            result.deck, result.reply = await pipeline.edit(job, deps, progress)
-            result.revision = job.revision
-        else:
-            result.export_key = await pipeline.export(job, deps, progress)
-            result.revision = job.revision
+        async with asyncio.timeout(JOB_DEADLINE):
+            if job.kind == "generate":
+                result.deck = await pipeline.generate(job, deps, progress)
+            elif job.kind == "edit":
+                result.deck, result.reply = await pipeline.edit(job, deps, progress)
+                result.revision = job.revision
+            else:
+                result.export_key = await pipeline.export(job, deps, progress)
+                result.revision = job.revision
+    except TimeoutError:
+        log.error("Задание %s %s не уложилось в %s с", job.kind, job.run_id, JOB_DEADLINE)
+        result.ok, result.error = False, "Нейросеть отвечает слишком долго. Попробуйте ещё раз чуть позже."
     except (ValueError, LLMError) as e:
         result.ok, result.error = False, str(e)
     except Exception:

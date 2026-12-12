@@ -14,6 +14,7 @@ export function applyOp(deck: Deck, op: Op): Deck {
       return { ...deck, slides }
     }
     case 'insert_slide':
+      if (idx(op.slide.id) >= 0) return deck // уже вставлен (повтор после переподключения)
       slides.splice(Math.max(0, Math.min(op.index, slides.length)), 0, op.slide)
       return { ...deck, slides }
     case 'delete_slide': {
@@ -29,7 +30,7 @@ export function applyOp(deck: Deck, op: Op): Deck {
       return { ...deck, slides }
     }
     case 'set_title':
-      return { ...deck, title: op.title.trim() || deck.title }
+      return { ...deck, title: op.title.trim().slice(0, 200) || deck.title }
     case 'replace_slides':
       return { ...deck, slides: op.slides, facts: { ...deck.facts, ...(op.facts ?? {}) } }
   }
@@ -96,10 +97,26 @@ export function blankItem(kind: SlideKind): Item {
 /** Число из текста так же, как его читает генератор (pg_core.numbers.parse_value): «1 742,5 %» → 1742.5. */
 export function parseNumber(raw: string): number | null {
   if (/^\d{1,2}\.\d{1,2}\.\d{2,4}$/.test(raw.trim())) return null
-  const m = raw.match(/(?:\d{1,3}(?:[\u0020\u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?/)
+  const m = raw.match(/^\s*(?:\d{1,3}(?:[\u0020\u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?/)
   if (!m) return null
   const n = Number(m[0].replace(/[\u0020\u00a0\u202f]/g, '').replace(',', '.'))
   return Number.isFinite(n) ? n : null
+}
+
+// Сколько заполненных пунктов нужно, чтобы экспорт нарисовал вид, а не список (render_pptx.MIN_ITEMS).
+const EXPORT_MIN: Partial<Record<SlideKind, number>> = { chart: 2, progress: 1, compare: 2, timeline: 2, process: 2, cards: 1, focus: 1, kpi: 1 }
+
+/** Почему слайд в PPTX выйдет обычным списком (как решает render_pptx._visual_ok); null — выйдет как в редакторе. */
+export function exportFallback(slide: Slide): string | null {
+  const min = EXPORT_MIN[slide.kind]
+  if (min === undefined) return null
+  const items = slide.items.filter((i) => plain(i.value).trim() || plain(i.text).trim())
+  if (items.length < min) return 'В PPTX этот слайд выйдет списком: заполните больше пунктов.'
+  if (slide.kind === 'chart' || slide.kind === 'progress') {
+    const bad = items.find((i) => parseNumber(plain(i.value).trim()) === null)
+    if (bad) return `В PPTX этот слайд выйдет списком: значение «${plain(bad.value).trim() || 'пусто'}» — не число. Начните значение с цифры.`
+  }
+  return null
 }
 
 /** Столбцы диаграммы лежат горизонтально, если их много или подписи длинные (как в экспорте). */

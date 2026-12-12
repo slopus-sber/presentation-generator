@@ -952,14 +952,14 @@ textarea {
   background: var(--white);
   border-right: 1px solid var(--line);
 }
-.thumbs li {
+.thumbs > li {
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr);
   align-items: start;
   gap: 4px;
   border-radius: 8px;
 }
-.thumbs li.drop-target {
+.thumbs > li.drop-target {
   box-shadow: 0 -3px 0 var(--blue);
 }
 .tnum {
@@ -1017,6 +1017,9 @@ textarea {
   margin: 10px auto 0;
   color: var(--muted);
   font-size: 14px;
+}
+.edit-hint.warn {
+  color: #8a4b00;
 }
 .notes-field {
   max-width: 1100px;
