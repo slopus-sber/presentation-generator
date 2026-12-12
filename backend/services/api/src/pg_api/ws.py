@@ -40,7 +40,7 @@ from pg_core.queue import APPLIED_TTL, applied_key, project_channel
 from pydantic import ValidationError
 from sqlalchemy.exc import NoResultFound
 
-from . import access, auth, bus, service
+from . import access, auth, bus, checks, service
 from .db import DeckRow, Project, Session
 
 log = logging.getLogger("api.ws")
@@ -208,7 +208,8 @@ async def _apply(ws: WebSocket, conn: Conn, data: dict[str, Any]) -> None:
             await _reject(ws, cid, "Презентация ещё не готова")
             return
         try:
-            revision, _ = await service.apply_ops(db, project_id, ops, "user")
+            revision, deck = await service.apply_ops(db, project_id, ops, "user")
+            check = checks.event(await db.get(DeckRow, project_id), deck)
             await db.commit()
         except NoResultFound:
             # Проект удалили, пока его правили.
@@ -244,6 +245,8 @@ async def _apply(ws: WebSocket, conn: Conn, data: dict[str, Any]) -> None:
             "by": conn.presence["name"],
         },
     )
+    if check is not None:
+        await bus.publish(str(project_id), check)
 
 
 def _unit(v: object) -> float | None:

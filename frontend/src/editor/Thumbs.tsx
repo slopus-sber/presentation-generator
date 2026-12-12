@@ -1,6 +1,6 @@
 // Copyright (c) 2026 SLOPUS Team
 import { useCallback, useMemo, useState, type DragEvent, type KeyboardEvent } from 'react'
-import type { Slide } from '../api/types'
+import type { CheckEntry, Slide } from '../api/types'
 import { SlideView } from '../components/SlideView'
 import { avatarStyle } from '../lib/userColor'
 import { useRemoteCursors } from './cursorHooks'
@@ -18,6 +18,8 @@ type Props = {
   flash: string | null
   // Где сейчас другие участники.
   cursors: CursorHub
+  // Неподтверждённые докладом значения по слайдам.
+  unconfirmed: Map<string, CheckEntry[]>
 }
 
 type ItemProps = {
@@ -30,6 +32,8 @@ type ItemProps = {
   dropTarget: boolean
   draggable: boolean
   viewers: RemoteCursor[]
+  // Сколько значений на слайде не подтверждено докладом.
+  flagged: number
   onSelect: (i: number) => void
   onDragStart: (id: string) => void
   onDragOver: (i: number) => void
@@ -73,7 +77,21 @@ function Viewers({ viewers }: { viewers: RemoteCursor[] }) {
   )
 }
 
-function ThumbItem({ slide, index, count, on, flash, drag, dropTarget, draggable, viewers, onSelect, onDragStart, onDragOver, onDrop, onDragEnd }: ItemProps) {
+const thumbLabel = (index: number, flagged: number) => `Слайд ${String(index + 1)}${flagged > 0 ? `, не подтверждено: ${String(flagged)}` : ''}`
+
+// Сколько значений на слайде не подтверждено докладом.
+function ThumbFlag({ n }: { n: number }) {
+  if (n === 0) {
+    return null
+  }
+  return (
+    <span className="thumb-flag" title={`Не подтверждено докладом: ${String(n)}`} aria-hidden="true">
+      {n}
+    </span>
+  )
+}
+
+function ThumbItem({ slide, index, count, on, flash, drag, dropTarget, draggable, viewers, flagged, onSelect, onDragStart, onDragOver, onDrop, onDragEnd }: ItemProps) {
   const keyDown = useArrowKeys(count, index, onSelect)
   const dragOver = useCallback(
     (e: DragEvent) => {
@@ -105,7 +123,7 @@ function ThumbItem({ slide, index, count, on, flash, drag, dropTarget, draggable
         type="button"
         className={`thumb${on ? ' on' : ''}${flash ? ' flash' : ''}`}
         aria-current={on}
-        aria-label={`Слайд ${index + 1}`}
+        aria-label={thumbLabel(index, flagged)}
         draggable={draggable}
         title={draggable ? 'Перетащите, чтобы поменять порядок слайдов' : undefined}
         onKeyDown={keyDown}
@@ -118,6 +136,7 @@ function ThumbItem({ slide, index, count, on, flash, drag, dropTarget, draggable
         <SlideView slide={slide} n={index + 1} />
       </button>
       <Viewers viewers={viewers} />
+      <ThumbFlag n={flagged} />
     </li>
   )
 }
@@ -133,7 +152,7 @@ function dropIndex(slides: Slide[], id: string | null, target: number): number |
 }
 
 // Миниатюры слайдов: выбор, перетаскивание, стрелки клавиатуры.
-export function Thumbs({ slides, current, onSelect, onMove, flash, cursors }: Props) {
+export function Thumbs({ slides, current, onSelect, onMove, flash, cursors, unconfirmed }: Props) {
   const remote = useRemoteCursors(cursors)
   const bySlide = useMemo(() => {
     const m = new Map<string | null, RemoteCursor[]>()
@@ -172,6 +191,7 @@ export function Thumbs({ slides, current, onSelect, onMove, flash, cursors }: Pr
           dropTarget={over === i && drag !== null}
           draggable={onMove !== undefined}
           viewers={bySlide.get(s.id) ?? NOBODY}
+          flagged={unconfirmed.get(s.id)?.length ?? 0}
           onSelect={onSelect}
           onDragStart={setDrag}
           onDragOver={setOver}

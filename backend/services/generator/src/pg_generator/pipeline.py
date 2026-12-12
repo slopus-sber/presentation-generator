@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from pg_core.factcheck import build_index
 from pg_core.models import (
     STAGES,
     TOPIC_MAX_CHARS,
@@ -25,6 +26,7 @@ from pg_core.models import (
     Slide,
 )
 from pg_core.numbers import find_numbers
+from pg_core.source_index import SourceIndex
 from pg_core.storage import EXPORT_MIME, Storage, export_suffix
 
 from . import composer, context, convert, facts, ingest, privacy, render_pptx
@@ -244,8 +246,14 @@ def _shortage_warnings(n: int | None, made: int, *, truncated: bool) -> list[str
     return out
 
 
-async def generate(job: GenerateJob, deps: Deps, progress_raw: Progress) -> Deck:
-    """Документ презентации из материалов или темы."""
+async def generate(
+    job: GenerateJob, deps: Deps, progress_raw: Progress
+) -> tuple[Deck, SourceIndex]:
+    """Документ презентации из материалов или темы и индекс доклада для проверки.
+
+    Индекс строится из исходного текста (с настоящими ФИО) и в LLM не уходит:
+    его хранит api и сверяет с ним слайды после каждой правки.
+    """
     grounded_hint = bool(job.sources) or _long_prompt(job)
     # По теме третий этап — не поиск цифр, а продумывание структуры.
     stages = STAGES if grounded_hint else [*STAGES[:2], TOPIC_STAGES_THIRD, *STAGES[3:]]
@@ -319,8 +327,17 @@ async def generate(job: GenerateJob, deps: Deps, progress_raw: Progress) -> Deck
             pii_encrypted=context.ProjectContext.encrypt(pii),
         ),
     )
+    # Источник подтверждения — доклад, просьба пользователя и докладчик из формы.
+    index = build_index(
+        [
+            *(b.text for b in blocks),
+            request,
+            f"Докладчик: {speaker}" if speaker else "",
+        ],
+        has_report=grounded,
+    )
     await progress(5, "Открываем редактор")
-    return deck
+    return deck, index
 
 
 def _keep_service_slides(old: list[Slide], content: list[Slide]) -> list[Slide]:

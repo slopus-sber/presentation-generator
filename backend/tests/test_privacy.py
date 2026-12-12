@@ -1,6 +1,7 @@
 """Обезличивание: что скрывается перед отправкой в LLM и что остаётся как есть."""
 
 import pytest
+from pg_generator import privacy
 from pg_generator.privacy import PiiMap, anonymize, anonymize_all
 
 
@@ -131,3 +132,100 @@ def test_known_value_replaced_only_as_whole_word() -> None:
     pii = PiiMap()
     anonymize("Ким Ю. Б.", pii)
     assert pii.hide_known("Кимберли и Ким Ю. Б.") == "Кимберли и [ФИО_1]"
+
+
+@pytest.mark.parametrize(
+    "school",
+    [
+        "МАОУ СОШ № 5",
+        "МБОУ «Средняя общеобразовательная школа № 3»",
+        "МАДОУ детский сад № 12",
+        "ГАПОУ СО «Уральский колледж технологий»",
+        "гимназия № 9 имени А. С. Пушкина",
+        "лицея № 130",
+        "школы № 12",
+        "лицей «Созвездие»",
+        "СОШ № 7",
+    ],
+)
+def test_school_names_hidden(school: str) -> None:
+    pii = privacy.PiiMap()
+    out = privacy.anonymize(
+        f"Опытом поделилась {school}, участвовали 40 педагогов.", pii
+    )
+    assert school not in out
+    assert "[ШКОЛА_1]" in out
+    assert "40 педагогов" in out
+    assert pii.restore(out) == f"Опытом поделилась {school}, участвовали 40 педагогов."
+
+
+def test_schools_without_name_are_kept() -> None:
+    pii = privacy.PiiMap()
+    text = "В 12 школах области и в гимназиях города прошли уроки."
+    assert privacy.anonymize(text, pii) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Иванова Мария Петровна, 12.05.1985 г.р., учитель.",
+        "Иванова Мария Петровна, 12.05.1985 г. р., учитель.",
+        "Иванова Мария Петровна, 1985 г.р., учитель.",
+        "Иванова Мария Петровна, 1985 года рождения, учитель.",
+        "Иванова Мария Петровна, 12 мая 1985 года рождения.",
+        "Иванова Мария Петровна родилась в 1985 году.",
+        "Иванова Мария Петровна, дата рождения: 12.05.1985.",
+        "Иванова Мария Петровна | 12.05.1985 | учитель",
+        "Иванова Мария Петровна | 12 мая 1985 г. | учитель",
+    ],
+)
+def test_birth_dates_hidden(text: str) -> None:
+    pii = privacy.PiiMap()
+    out = privacy.anonymize(text, pii)
+    assert "1985" not in out
+    assert "[РОЖДЕНИЕ_1]" in out
+
+
+def test_recent_event_date_near_name_is_kept() -> None:
+    pii = privacy.PiiMap()
+    out = privacy.anonymize("Иванова Мария Петровна провела урок 10.10.2024.", pii)
+    assert "10.10.2024" in out
+
+
+def test_school_and_birth_labels_restore_rules() -> None:
+    # На слайд возвращаются ФИО и названия школ, даты рождения и контакты — нет.
+    assert "[ШКОЛА_1]".startswith(privacy.SLIDE_LABELS)
+    assert "[ФИО_1]".startswith(privacy.SLIDE_LABELS)
+    assert not "[РОЖДЕНИЕ_1]".startswith(privacy.SLIDE_LABELS)
+    assert not "[ТЕЛЕФОН_1]".startswith(privacy.SLIDE_LABELS)
+
+
+def test_lone_surnames_hidden() -> None:
+    pii = PiiMap()
+    texts = [
+        "В обсуждении итогов приняли участие Лаврова и Сомов.",
+        "С докладами выступили Орлова, Синицын и Крылова.",
+        "Выступила Рощина. Наставник — Кузнецов.",
+    ]
+    out = anonymize_all(texts, pii)
+    for name in [
+        "Лаврова",
+        "Сомов",
+        "Орлова",
+        "Синицын",
+        "Крылова",
+        "Рощина",
+        "Кузнецов",
+    ]:
+        assert all(name not in t for t in out), name
+    assert [pii.restore(t) for t in out] == texts
+
+
+def test_common_words_at_sentence_start_kept() -> None:
+    pii = PiiMap()
+    texts = [
+        "Участников семинара было много, участие приняли все школы.",
+        "Педагоги Свердловской области и Екатеринбурга. Итоговый отчёт готов.",
+        "Движение Первых и проект «Успешный педагог».",
+    ]
+    assert anonymize_all(texts, pii) == texts

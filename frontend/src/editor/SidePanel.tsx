@@ -1,0 +1,33 @@
+// Copyright (c) 2026 SLOPUS Team
+import type { ChatMessage, RunInfo } from '../api/types'
+import { ChatPanel } from './ChatPanel'
+import { CheckPanel } from './CheckPanel'
+import type { useCheck } from './pageHooks'
+
+type Props = {
+  chatOpen: boolean
+  check: ReturnType<typeof useCheck>
+  // Отчёт показываем только рядом с готовыми слайдами.
+  showDeck: boolean
+  messages: ChatMessage[]
+  run: RunInfo | null
+  hasDeck: boolean
+  canUndoAi: boolean
+  readOnly: boolean
+  onUndoAi: () => void
+  onShowAi: (() => void) | undefined
+  onSend: (text: string) => Promise<boolean>
+  onCloseChat: () => void
+  onSelect: (i: number) => void
+}
+
+// Правая панель редактора: чат с ассистентом или отчёт проверки по докладу — одна из двух.
+export function SidePanel({ chatOpen, check, showDeck, messages, run, hasDeck, canUndoAi, readOnly, onUndoAi, onShowAi, onSend, onCloseChat, onSelect }: Props) {
+  if (chatOpen) {
+    return <ChatPanel messages={messages} run={run} hasDeck={hasDeck} canUndoAi={canUndoAi} onUndoAi={onUndoAi} onShowAi={onShowAi} readOnly={readOnly} onSend={onSend} onClose={onCloseChat} />
+  }
+  if (!check.open || !showDeck) {
+    return null
+  }
+  return <CheckPanel report={check.report} entries={check.entries} focus={check.focus} onSelect={onSelect} onClose={check.close} />
+}

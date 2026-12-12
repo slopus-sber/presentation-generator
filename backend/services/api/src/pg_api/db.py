@@ -181,6 +181,10 @@ class DeckRow(Base):
     )
     revision: Mapped[int] = mapped_column(Integer, default=1)
     document: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # Что есть в докладе (pg_core.source_index.SourceIndex): по нему api сверяет
+    # цифры, даты и фамилии на слайдах. Клиенту не отдаётся; у проектов,
+    # созданных до автопроверки, пусто.
+    check_index: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

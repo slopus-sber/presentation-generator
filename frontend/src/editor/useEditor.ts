@@ -76,10 +76,10 @@ function onAccess(e: Extract<ServerEvent, { t: 'access' }>, ctx: EventContext) {
   }
 }
 
-type DocEvent = Extract<ServerEvent, { t: 'ack' | 'reject' | 'ops' | 'deck' | 'message' | 'run' }>
+type DocEvent = Extract<ServerEvent, { t: 'ack' | 'reject' | 'ops' | 'deck' | 'check' | 'message' | 'run' }>
 type SessionEvent = Exclude<ServerEvent, DocEvent>
 // Record требует перечислить каждое событие группы: новое не потеряется при разборе.
-const DOC_EVENTS: Record<DocEvent['t'], true> = { ack: true, reject: true, ops: true, deck: true, message: true, run: true }
+const DOC_EVENTS: Record<DocEvent['t'], true> = { ack: true, reject: true, ops: true, deck: true, check: true, message: true, run: true }
 const isDocEvent = (e: ServerEvent): e is DocEvent => e.t in DOC_EVENTS
 
 // Подтверждения и отказы, чужие правки, чат и запуски.
@@ -97,7 +97,11 @@ function onDocEvent(e: DocEvent, ctx: EventContext) {
       break
     case 'deck':
       dispatch({ type: 'deck', deck: e.deck, revision: e.revision })
+      dispatch({ type: 'check', report: e.check ?? null })
       ctx.load()
+      break
+    case 'check':
+      dispatch({ type: 'check', report: e.report })
       break
     case 'message':
       dispatch({ type: 'message', message: e.message })

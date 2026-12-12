@@ -24,7 +24,7 @@ from pg_core.text import plural
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import bus, disk, service
+from . import bus, checks, disk, service
 from .db import DeckOp, DeckRow, Export, Project, Run, Session
 
 log = logging.getLogger("api.results")
@@ -68,6 +68,10 @@ async def _generated(db: AsyncSession, res: JobResult, project: Project) -> list
             # Документ уже есть (повторная генерация успела раньше): заменяем.
             row.revision += 1
             row.document = deck.model_dump(mode="json")
+        # Индекс доклада для автопроверки; у старого generator его нет.
+        row.check_index = (
+            res.check_index.model_dump(mode="json") if res.check_index else None
+        )
         project.status, project.title, project.slide_count = (
             "ready",
             deck.title,
@@ -88,6 +92,7 @@ async def _generated(db: AsyncSession, res: JobResult, project: Project) -> list
                 "revision": row.revision,
                 "deck": deck.model_dump(mode="json"),
                 "project": service.project_brief(project),
+                "check": checks.report(row, deck),
             }
         ]
     else:
@@ -163,7 +168,7 @@ async def _edited(db: AsyncSession, res: JobResult, project: Project) -> list[Ev
     if merged > lost:
         reply += " Ваши правки, сделанные за это время, сохранены."
     try:
-        revision, _ = await service.apply_ops(db, project.id, ops, "assistant")
+        revision, edited = await service.apply_ops(db, project.id, ops, "assistant")
     except OpError:
         msg = await service.add_message(
             db,
@@ -191,6 +196,7 @@ async def _edited(db: AsyncSession, res: JobResult, project: Project) -> list[Ev
         reply,
         {"run_id": res.run_id, "revision": revision},
     )
+    check = checks.event(await db.get(DeckRow, project.id), edited)
     return [
         {
             "t": "ops",
@@ -198,6 +204,7 @@ async def _edited(db: AsyncSession, res: JobResult, project: Project) -> list[Ev
             "ops": [o.model_dump(mode="json") for o in ops],
             "author": "assistant",
         },
+        *([check] if check else []),
         {"t": "message", "message": service.message_view(msg)},
     ]
 
