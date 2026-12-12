@@ -9,8 +9,8 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
-from pg_core.models import Deck, EditJob, ExportJob, GenerateJob, SourceFile
-from pg_core.storage import PPTX_MIME, Storage
+from pg_core.models import Deck, EditJob, ExportFormat, ExportJob, GenerateJob, SourceFile
+from pg_core.storage import EXPORT_MIME, Storage
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -341,25 +341,38 @@ async def post_message(project_id: str, body: MessageIn, db: Db, principal: Me) 
 # --- Экспорт ---
 
 
+class ExportRequest(BaseModel):
+    format: ExportFormat = "pptx"
+
+
 @router.post("/projects/{project_id}/exports")
-async def request_export(project_id: str, db: Db, principal: Me) -> dict[str, Any]:
-    """Готовый PPTX для текущей ревизии или запуск сборки; о готовности сообщит WebSocket (событие export)."""
+async def request_export(project_id: str, db: Db, principal: Me, body: ExportRequest | None = None) -> dict[str, Any]:
+    """Готовый файл (PPTX или PDF) для текущей ревизии или запуск сборки; о готовности сообщит WebSocket (событие export)."""
+    fmt = (body or ExportRequest()).format
     project, _ = await _open(db, principal, project_id, "viewer")
     deck_row = await db.get(DeckRow, project.id)
     if deck_row is None:
         raise HTTPException(409, "Презентация ещё не готова")
     ready = (
-        await db.execute(select(Export).where(Export.project_id == project.id, Export.revision == deck_row.revision).limit(1))
+        await db.execute(
+            select(Export).where(Export.project_id == project.id, Export.revision == deck_row.revision, Export.format == fmt).limit(1)
+        )
     ).scalar_one_or_none()
     if ready:
-        return {"ready": True, "export_id": str(ready.id)}
+        return {"ready": True, "export_id": str(ready.id), "format": fmt}
     run = Run(project_id=project.id, kind="export", status="queued", revision=deck_row.revision)
     db.add(run)
     await db.commit()
     await bus.enqueue(
-        ExportJob(run_id=str(run.id), project_id=str(project.id), deck=Deck.model_validate(deck_row.document), revision=deck_row.revision)
+        ExportJob(
+            run_id=str(run.id),
+            project_id=str(project.id),
+            deck=Deck.model_validate(deck_row.document),
+            revision=deck_row.revision,
+            format=fmt,
+        )
     )
-    return {"ready": False, "run_id": str(run.id)}
+    return {"ready": False, "run_id": str(run.id), "format": fmt}
 
 
 @router.get("/exports/{export_id}/file")
@@ -375,8 +388,8 @@ async def download_export(export_id: str, db: Db, principal: Me) -> StreamingRes
     filename = _safe_name(project.title)[:80] or "Презентация"
     return StreamingResponse(
         iter([data]),
-        media_type=PPTX_MIME,
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}.pptx"},
+        media_type=EXPORT_MIME[export.format],
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}.{export.format}"},
     )
 
 

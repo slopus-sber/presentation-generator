@@ -1,0 +1,74 @@
+"""Конвертация собранного PPTX в другие форматы через LibreOffice (soffice --headless).
+
+PDF получается из того же PPTX, что отдаётся на скачивание, поэтому совпадает с ним
+по макетам, палитре и тексту. Шрифт Geologica должен быть установлен в системе
+(в образе generator он ставится из брендбука, см. services/generator/fonts/).
+"""
+
+import asyncio
+import logging
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
+# Сколько ждать одну конвертацию: soffice стартует 2–5 с, крупная презентация — до минуты.
+TIMEOUT_S = 180
+
+log = logging.getLogger(__name__)
+
+_MAC_SOFFICE = "/Applications/LibreOffice.app/Contents/MacOS/soffice"
+
+
+class ConvertError(ValueError):
+    """Конвертация не удалась; текст понятен пользователю."""
+
+
+def find_soffice() -> str | None:
+    """Путь к soffice: переменная SOFFICE_PATH, затем PATH, затем стандартная установка на macOS."""
+    explicit = os.environ.get("SOFFICE_PATH")
+    if explicit:
+        return explicit if Path(explicit).exists() else None
+    for name in ("soffice", "libreoffice"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return _MAC_SOFFICE if Path(_MAC_SOFFICE).exists() else None
+
+
+async def pptx_to_pdf(data: bytes, timeout: float = TIMEOUT_S) -> bytes:
+    soffice = find_soffice()
+    if soffice is None:
+        raise ConvertError("Экспорт в PDF недоступен: на сервере не установлен LibreOffice.")
+    with tempfile.TemporaryDirectory(prefix="pg-pdf-") as tmp:
+        work = Path(tmp)
+        src = work / "deck.pptx"
+        src.write_bytes(data)
+        # Свой профиль на каждый запуск: иначе параллельные soffice блокируют друг друга.
+        profile = (work / "profile").as_uri()
+        proc = await asyncio.create_subprocess_exec(
+            soffice,
+            f"-env:UserInstallation={profile}",
+            "--headless",
+            "--norestore",
+            "--nolockcheck",
+            "--convert-to",
+            "pdf:impress_pdf_Export",
+            "--outdir",
+            str(work),
+            str(src),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            env={**os.environ, "HOME": tmp},
+        )
+        try:
+            _, stderr = await asyncio.wait_for(proc.communicate(), timeout)
+        except TimeoutError:
+            proc.kill()
+            await proc.wait()
+            raise ConvertError("Не получилось собрать PDF: конвертация заняла слишком много времени.") from None
+        out = work / "deck.pdf"
+        if proc.returncode != 0 or not out.exists():
+            log.error("soffice завершился с кодом %s: %s", proc.returncode, stderr.decode(errors="replace").strip()[-2000:])
+            raise ConvertError("Не получилось собрать PDF. Попробуйте ещё раз.")
+        return out.read_bytes()

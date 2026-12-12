@@ -128,5 +128,6 @@ class Export(Base):
     id: Mapped[uuid.UUID] = _uuid()
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
     revision: Mapped[int] = mapped_column(Integer)
+    format: Mapped[str] = mapped_column(String(10), default="pptx")  # pptx | pdf
     s3_key: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = _created()

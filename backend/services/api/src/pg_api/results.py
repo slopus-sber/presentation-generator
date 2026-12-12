@@ -71,11 +71,12 @@ async def _edited(db: AsyncSession, res: JobResult, project: Project) -> list[di
 
 async def _exported(db: AsyncSession, res: JobResult, project: Project) -> list[dict]:
     if not res.ok or not res.export_key:
-        return [{"t": "export", "ok": False, "error": res.error}]
-    export = Export(project_id=project.id, revision=res.revision or 0, s3_key=res.export_key)
+        return [{"t": "export", "ok": False, "error": res.error, "format": res.export_format}]
+    fmt = res.export_format or "pptx"
+    export = Export(project_id=project.id, revision=res.revision or 0, format=fmt, s3_key=res.export_key)
     db.add(export)
     await db.flush()
-    return [{"t": "export", "ok": True, "export_id": str(export.id), "revision": export.revision}]
+    return [{"t": "export", "ok": True, "export_id": str(export.id), "revision": export.revision, "format": fmt}]
 
 
 async def handle(res: JobResult) -> None:

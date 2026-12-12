@@ -1,4 +1,4 @@
-import type { AccessMode, ChatMessage, Project, ProjectBrief, Role, Sharing, User } from './types'
+import type { AccessMode, ChatMessage, ExportFormat, Project, ProjectBrief, Role, Sharing, User } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -67,6 +67,7 @@ export const api = {
   openShared: (token: string) => call<{ id: string; role: Role }>(`/shared/${encodeURIComponent(token)}`, { method: 'POST' }),
   shareUrl: (token: string) => `${location.origin}/s/${token}`,
   sendMessage: (id: string, text: string, slide?: number) => call<ChatMessage>(`/projects/${id}/messages`, json({ text, slide })),
-  requestExport: (id: string) => call<{ ready: boolean; export_id?: string; run_id?: string }>(`/projects/${id}/exports`, { method: 'POST' }),
+  requestExport: (id: string, format: ExportFormat) =>
+    call<{ ready: boolean; export_id?: string; run_id?: string }>(`/projects/${id}/exports`, json({ format })),
   exportUrl: (exportId: string) => `/api/exports/${exportId}/file`,
 }

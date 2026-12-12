@@ -16,6 +16,13 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # --- runtime: только интерпретатор и готовое окружение ---
 FROM python:3.12-slim-bookworm AS runtime
 
+# LibreOffice без GUI — для экспорта в PDF (pg_generator.convert), шрифт Geologica — из брендбука.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libreoffice-impress-nogui fontconfig \
+    && rm -rf /var/lib/apt/lists/*
+COPY services/generator/fonts/*.ttf /usr/local/share/fonts/geologica/
+RUN fc-cache -f
+
 RUN useradd --create-home --uid 1000 app && mkdir /data && chown app:app /data
 WORKDIR /app
 COPY --from=build --chown=app:app /app/.venv /app/.venv
@@ -23,7 +30,8 @@ COPY --from=build --chown=app:app /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     TEMPLATE_PATH=/template/template.pptx \
-    DATA_DIR=/data
+    DATA_DIR=/data \
+    SOFFICE_PATH=/usr/bin/soffice
 
 USER app
 

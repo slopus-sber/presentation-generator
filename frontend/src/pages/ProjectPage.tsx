@@ -6,6 +6,7 @@ import { SlideView } from '../components/SlideView'
 import { ChatPanel } from '../editor/ChatPanel'
 import { Presence } from '../editor/Presence'
 import { ShareDialog } from '../editor/ShareDialog'
+import { ExportMenu } from '../editor/ExportMenu'
 import { Slideshow } from '../editor/Slideshow'
 import { Thumbs } from '../editor/Thumbs'
 import { Toolbar } from '../editor/Toolbar'
@@ -25,7 +26,7 @@ function readChatOpen() {
 
 export function ProjectPage() {
   const { id = '' } = useParams()
-  const { state, commit, undo, redo, send, exportPptx, setSharing, dismissNotice } = useEditor(id)
+  const { state, commit, undo, redo, send, exportDeck, setSharing, dismissNotice } = useEditor(id)
   const { deck, project, run } = state
   const role = project?.role ?? 'owner'
   const readOnly = role === 'viewer' || state.revoked
@@ -190,9 +191,7 @@ export function ProjectPage() {
           <button type="button" className={`btn ghost small${chatOpen ? ' on' : ''}`} onClick={() => setChatOpen(!chatOpen)} aria-pressed={chatOpen}>
             <span className="ico i-chat" aria-hidden="true" /> Чат
           </button>
-          <button type="button" className="btn primary small" onClick={exportPptx} disabled={!deck || state.revoked || state.exporting || state.pending.length > 0}>
-            {state.exporting ? 'Собираем PPTX…' : 'Скачать PPTX'}
-          </button>
+          <ExportMenu exporting={state.exporting} disabled={!deck || state.revoked || state.pending.length > 0} onExport={exportDeck} />
         </div>
       </header>
 

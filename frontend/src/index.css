@@ -657,6 +657,7 @@ textarea {
   overflow: hidden;
 }
 .etop {
+  z-index: 36; /* выше выезжающего чата (35): меню «Скачать» не должно прятаться под ним */
   gap: 14px;
 }
 .doc-title {
@@ -843,6 +844,26 @@ textarea {
 .menu button:hover,
 .menu button:focus-visible {
   background: var(--light);
+}
+.menu.right {
+  left: auto;
+  right: 0;
+}
+.menu-text {
+  display: grid;
+  gap: 2px;
+}
+.menu-hint {
+  font-size: 13px;
+  color: var(--muted);
+}
+.caret {
+  width: 0;
+  height: 0;
+  margin-left: 8px;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid currentColor;
 }
 .kind-ico {
   width: 30px;

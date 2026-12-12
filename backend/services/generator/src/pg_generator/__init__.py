@@ -51,8 +51,8 @@ async def _process(r: redis.Redis, raw: bytes, deps: pipeline.Deps) -> None:
             result.deck, result.reply = await pipeline.edit(job, deps, progress)
             result.revision = job.revision
         else:
+            result.export_format, result.revision = job.format, job.revision
             result.export_key = await pipeline.export(job, deps, progress)
-            result.revision = job.revision
     except (ValueError, LLMError) as e:
         result.ok, result.error = False, str(e)
     except Exception:

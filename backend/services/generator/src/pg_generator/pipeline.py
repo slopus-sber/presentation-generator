@@ -1,4 +1,4 @@
-"""Задания генератора: generate (материалы → документ), edit (правка словами), export (документ → PPTX)."""
+"""Задания генератора: generate (материалы → документ), edit (правка словами), export (документ → PPTX или PDF)."""
 
 import logging
 import tempfile
@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pg_core.models import Deck, EditJob, ExportJob, GenerateJob, Segment, Slide
-from pg_core.storage import PPTX_MIME, Storage
+from pg_core.storage import EXPORT_MIME, Storage
 
-from . import composer, context, facts, ingest, privacy, render_pptx
+from . import composer, context, convert, facts, ingest, privacy, render_pptx
 from .llm import LLMProvider
 
 log = logging.getLogger(__name__)
@@ -139,6 +139,9 @@ async def edit(job: EditJob, deps: Deps, progress: Progress) -> tuple[Deck, str]
 async def export(job: ExportJob, deps: Deps, progress: Progress) -> str:
     await progress(0, "Собираем PPTX по шаблону министерства")
     data = render_pptx.render(job.deck, deps.template)
-    key = f"projects/{job.project_id}/exports/{job.run_id}.pptx"
-    await deps.storage.put(key, data, PPTX_MIME)
+    if job.format == "pdf":
+        await progress(1, "Сохраняем в PDF")
+        data = await convert.pptx_to_pdf(data)
+    key = f"projects/{job.project_id}/exports/{job.run_id}.{job.format}"
+    await deps.storage.put(key, data, EXPORT_MIME[job.format])
     return key

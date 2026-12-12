@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef } from 'react'
 import { api } from '../api/http'
 import { ProjectSocket, type SocketStatus } from '../api/socket'
-import type { ChatMessage, Deck, Op, PresenceUser, Project, RunInfo, ServerEvent, Sharing } from '../api/types'
+import type { ChatMessage, Deck, ExportFormat, Op, PresenceUser, Project, RunInfo, ServerEvent, Sharing } from '../api/types'
 import { applyOp, inverseOp, newId } from '../lib/ops'
 
 // Состояние редактора: документ с ревизией сервера, неподтверждённые правки, стеки отмены и повтора,
@@ -24,7 +24,7 @@ export type EditorState = {
   socket: SocketStatus
   error: string | null
   notice: string | null
-  exporting: boolean
+  exporting: ExportFormat | null // формат файла, который сейчас собирается
   aiChange: { slideId: string | null; at: number } | null // последняя правка ассистента — к ней переходит редактор
   me: { conn: string; principal: string } | null // это соединение — чтобы не показывать себя среди соавторов
   presence: PresenceUser[]
@@ -43,7 +43,7 @@ type Action =
   | { type: 'socket'; status: SocketStatus }
   | { type: 'error'; error: string | null }
   | { type: 'notice'; notice: string | null }
-  | { type: 'exporting'; value: boolean }
+  | { type: 'exporting'; value: ExportFormat | null }
   | { type: 'me'; conn: string; principal: string }
   | { type: 'presence'; users: PresenceUser[] }
   | { type: 'sharing'; sharing: Sharing }
@@ -61,7 +61,7 @@ const initial: EditorState = {
   socket: 'connecting',
   error: null,
   notice: null,
-  exporting: false,
+  exporting: null,
   aiChange: null,
   me: null,
   presence: [],
@@ -161,7 +161,7 @@ export function useEditor(projectId: string) {
     stateRef.current = state
   }, [state])
   const myCids = useRef(new Set<string>())
-  const waitingExport = useRef(false)
+  const waitingExport = useRef<ExportFormat | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -207,7 +207,7 @@ export function useEditor(projectId: string) {
           break
         case 'run':
           if (e.kind === 'export') {
-            if (e.status === 'error') dispatch({ type: 'exporting', value: false })
+            if (e.status === 'error') dispatch({ type: 'exporting', value: null })
             break
           }
           dispatch({ type: 'run', run: e.status === 'done' || e.status === 'error' ? null : e })
@@ -223,11 +223,14 @@ export function useEditor(projectId: string) {
           else load() // роль или режим ссылки изменились — перечитываем проект с новыми правами
           break
         case 'export':
-          if (!waitingExport.current) break
-          waitingExport.current = false
-          dispatch({ type: 'exporting', value: false })
-          if (e.ok && e.export_id) download(e.export_id)
-          else dispatch({ type: 'notice', notice: `Не получилось собрать PPTX: ${e.error ?? 'попробуйте ещё раз'}` })
+          if (!waitingExport.current || (e.format && e.format !== waitingExport.current)) break
+          {
+            const format = waitingExport.current
+            waitingExport.current = null
+            dispatch({ type: 'exporting', value: null })
+            if (e.ok && e.export_id) download(e.export_id)
+            else dispatch({ type: 'notice', notice: `Не получилось собрать ${format.toUpperCase()}: ${e.error ?? 'попробуйте ещё раз'}` })
+          }
           break
       }
     }
@@ -273,23 +276,26 @@ export function useEditor(projectId: string) {
     [projectId],
   )
 
-  const exportPptx = useCallback(async () => {
-    dispatch({ type: 'exporting', value: true })
-    try {
-      const res = await api.requestExport(projectId)
-      if (res.ready && res.export_id) {
-        dispatch({ type: 'exporting', value: false })
-        download(res.export_id)
-      } else {
-        waitingExport.current = true
+  const exportDeck = useCallback(
+    async (format: ExportFormat) => {
+      dispatch({ type: 'exporting', value: format })
+      try {
+        const res = await api.requestExport(projectId, format)
+        if (res.ready && res.export_id) {
+          dispatch({ type: 'exporting', value: null })
+          download(res.export_id)
+        } else {
+          waitingExport.current = format
+        }
+      } catch (e) {
+        dispatch({ type: 'exporting', value: null })
+        dispatch({ type: 'notice', notice: (e as Error).message })
       }
-    } catch (e) {
-      dispatch({ type: 'exporting', value: false })
-      dispatch({ type: 'notice', notice: (e as Error).message })
-    }
-  }, [projectId, download])
+    },
+    [projectId, download],
+  )
 
   const setSharing = useCallback((sharing: Sharing) => dispatch({ type: 'sharing', sharing }), [])
 
-  return { state, commit, undo, redo, send, exportPptx, setSharing, dismissNotice: () => dispatch({ type: 'notice', notice: null }) }
+  return { state, commit, undo, redo, send, exportDeck, setSharing, dismissNotice: () => dispatch({ type: 'notice', notice: null }) }
 }
