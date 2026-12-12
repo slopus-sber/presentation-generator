@@ -11,6 +11,7 @@ LibreOffice рендерит в PDF, pypdfium2 — в картинку, и по�
 
 import asyncio
 import colorsys
+import contextlib
 import io
 import math
 import subprocess
@@ -24,9 +25,13 @@ from typing import TYPE_CHECKING, cast
 
 import pypdfium2 as pdfium  # type: ignore[import-untyped]
 from pptx import Presentation
+from pptx.chart.chart import Chart
+from pptx.enum.dml import MSO_COLOR_TYPE
 from pptx.enum.shapes import PP_PLACEHOLDER
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml import parse_xml
+from pptx.shapes.graphfrm import GraphicFrame
+from pptx.text.text import Font
 
 from pg_generator.convert import find_soffice, pptx_to_pdf
 
@@ -232,16 +237,56 @@ def _inscribed(box: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
     )
 
 
+def _font_color(font: Font, default: RGB) -> RGB:
+    if font.color.type == MSO_COLOR_TYPE.RGB and font.color.rgb is not None:
+        return hex_rgb(str(font.color.rgb))
+    return default
+
+
+def _chart_runs(
+    slide: int, box: tuple[int, int, int, int], chart: Chart, ink: RGB
+) -> Iterator[_Run]:
+    """Подписи диаграммы: общий шрифт, значения, оси, легенда.
+
+    Текст подписей берётся из данных при показе, поэтому в отчёте — вид подписи.
+    Фон — область диаграммы без самой диаграммы: подписи стоят снаружи столбцов
+    и секторов.
+    """
+    base = chart.font
+    color = _font_color(base, ink)
+    size = base.size.pt if base.size is not None else MIN_BODY_PT
+    fonts: list[tuple[str, Font]] = [("диаграмма: подписи", base)]
+    plot = chart.plots[0] if len(chart.plots) else None
+    if plot is not None and plot.has_data_labels:
+        fonts.append(("диаграмма: значения", plot.data_labels.font))
+    # У круговой диаграммы осей нет.
+    with contextlib.suppress(ValueError):
+        fonts.append(("диаграмма: ось категорий", chart.category_axis.tick_labels.font))
+    if chart.has_legend and chart.legend is not None:
+        fonts.append(("диаграмма: легенда", chart.legend.font))
+    for name, font in fonts:
+        yield _Run(
+            slide,
+            box,
+            name,
+            font.size.pt if font.size is not None else size,
+            bool(font.bold),
+            _font_color(font, color),
+            body=True,
+        )
+
+
 def _runs(prs: "PresentationType") -> Iterator[_Run]:
     theme = _theme(prs)
     ink = theme.get("dk1", (0, 0, 0))
     for n, slide in enumerate(prs.slides, start=1):
         for shape in slide.shapes:
-            if not shape.has_text_frame:
-                # shortcut: подписи диаграмм не проверяем — их цвета задаёт
-                # render_pptx (INK, DEEP на белом); проверять, если появятся другие.
-                continue
             box = (shape.left or 0, shape.top or 0, shape.width or 0, shape.height or 0)
+            if isinstance(shape, GraphicFrame) and shape.has_chart:
+                yield from _chart_runs(n, box, shape.chart, ink)
+                continue
+            if not shape.has_text_frame:
+                continue
             if _is_oval(shape):
                 box = _inscribed(box)
             service = shape.is_placeholder and shape.placeholder_format.type in _SERVICE
@@ -273,11 +318,14 @@ def _runs(prs: "PresentationType") -> Iterator[_Run]:
 
 
 def _strip_text(data: bytes) -> bytes:
-    """Копия презентации без текста: под ним остаётся только фон."""
+    """Копия презентации без текста и диаграмм: под ними остаётся только фон."""
     prs = Presentation(io.BytesIO(data))
     for slide in prs.slides:
         for t in slide.element.iter(f"{_A}t"):
             t.text = ""
+        for shape in list(slide.shapes):
+            if isinstance(shape, GraphicFrame) and shape.has_chart:
+                shape.element.getparent().remove(shape.element)
     out = io.BytesIO()
     prs.save(out)
     return out.getvalue()

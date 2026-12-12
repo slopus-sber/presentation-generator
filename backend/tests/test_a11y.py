@@ -5,6 +5,7 @@ import pytest
 from pg_core.models import Deck, Item, Segment, Slide, SlideKind
 from pg_generator import a11y, render_pptx
 from pptx import Presentation
+from pptx.util import Cm
 
 WHITE = (255, 255, 255)
 
@@ -24,6 +25,8 @@ def _deck() -> Deck:
         "cards": [item(f"Блок {k}", "описание блока") for k in range(4)],
         "focus": [item("3 200", "учителей"), item("", "45 семинаров")],
         "bullets": [item("", "первый пункт"), item("", "второй пункт")],
+        "chart": [item("72,6", "Русский"), item("64,8", "Математика")],
+        "pie": [item("60 %", "школы"), item("40 %", "колледжи")],
     }
     slides = [Slide(kind="title", title=_segs("Итоги года"))]
     slides += [Slide(kind=k, title=_segs(k), items=v) for k, v in kinds.items()]
@@ -77,7 +80,45 @@ def test_rendered_deck_passes_wcag_aa() -> None:
     data = render_pptx.render(_deck(), render_pptx.TEMPLATE)
     checks = asyncio.run(a11y.check(data))
     assert {c.slide for c in checks} == set(range(1, len(_deck().slides) + 1))
+    assert any(c.text.startswith("диаграмма") for c in checks)
     bad = [c for c in checks if not c.ok]
     assert not bad, a11y.report("deck", bad)
     # Запас: весь текст проходит и порог для обычного кегля.
     assert min(c.ratio for c in checks) >= a11y.NORMAL_RATIO
+
+
+def test_hyphenate_by_syllables() -> None:
+    shy = render_pptx.SHY
+    assert render_pptx.hyphenate("общеобразовательных").split(shy) == [
+        "об",
+        "щеоб",
+        "ра",
+        "зо",
+        "ва",
+        "тель",
+        "ных",
+    ]
+    assert render_pptx.hyphenate("район") == f"рай{shy}он"
+    assert shy not in render_pptx.hyphenate("мир")
+
+
+def test_long_words_hyphenated_not_shrunk() -> None:
+    word = "общеобразовательных"
+    narrow = Cm(4)
+    assert render_pptx.text_lines(word, narrow, 18) > 1
+    item = Item(value=_segs("1 200"), text=_segs(f"{word} организаций"))
+    deck = Deck(
+        title="Т", slides=[Slide(kind="kpi", title=_segs("т"), items=[item] * 4)]
+    )
+    prs = Presentation(io.BytesIO(render_pptx.render(deck, render_pptx.TEMPLATE)))
+    runs = [
+        r
+        for sh in prs.slides[0].shapes
+        if sh.has_text_frame
+        for p in sh.text_frame.paragraphs
+        for r in p.runs
+    ]
+    caption = next(r for r in runs if "организаций" in r.text)
+    assert render_pptx.SHY in caption.text
+    assert caption.font.size is not None
+    assert caption.font.size.pt >= a11y.MIN_BODY_PT

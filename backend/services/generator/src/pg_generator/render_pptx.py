@@ -108,6 +108,13 @@ LONG_VALUE_CHARS = 8
 LINE = 1.2
 
 NBSP = "\u00a0"
+# Мягкий перенос: невидим, пока слово не разорвано; PowerPoint и LibreOffice
+# переносят по нему с дефисом.
+SHY = "\u00ad"
+_LETTERS = re.compile(r"[^\W\d_]+")
+_VOWELS = frozenset("аеёиоуыэюяaeiouy")
+# После «й», «ь», «ъ» перенос можно, перед ними — нельзя.
+_SIGNS = frozenset("йьъ")
 _SHORT_WORD = re.compile(r"(?<![\w-])([\w«(]{1,2}) (?=\S)")
 # Управляющие символы (вставка из Word, PDF) python-pptx записал бы как «_x0001_».
 # Одиночные суррогаты и U+FFFE/U+FFFF недопустимы в XML и роняют сборку.
@@ -342,11 +349,68 @@ def text_lines(text: str, width: int, size: float) -> int:
         for word in re.split(r"[ \t]+", part.strip()):
             w = len(word)
             if used and used + 1 + w > per_line:
-                n, used = n + 1, float(w)
+                n, used = n + 1, 0.0
+            if w > per_line:
+                # Слово шире строки переносится по слогам (_hyphenate_long_words).
+                extra = math.ceil(w / per_line) - 1
+                n, used = n + extra, w - extra * per_line
             else:
                 used += (1 if used else 0) + w
         lines += n
     return lines
+
+
+def _can_break(low: str, i: int) -> bool:
+    """Можно ли перенести слово между low[i - 1] и low[i].
+
+    Упрощённые правила русского переноса: в каждой части не меньше двух букв
+    и есть гласная; «гласная-согласная+гласная», «гласная+согласная-согласная+гласная»,
+    после «й», «ь», «ъ».
+    """
+    left, right = low[:i], low[i:]
+    if len(left) < 2 or len(right) < 2 or right[0] in _SIGNS:  # noqa: PLR2004 — две буквы
+        return False
+    if not (_VOWELS & set(left) and _VOWELS & set(right)):
+        return False
+    if left[-1] in _SIGNS:
+        return True
+    consonant_vowel = right[0] not in _VOWELS and right[1] in _VOWELS
+    if left[-1] in _VOWELS:
+        return consonant_vowel
+    return consonant_vowel and left[-2] in _VOWELS
+
+
+def hyphenate(word: str) -> str:
+    """Слово с мягкими переносами между слогами."""
+    low = word.lower()
+    return "".join(
+        (SHY if i and _can_break(low, i) else "") + ch for i, ch in enumerate(word)
+    )
+
+
+def _hyphenate_long_words(slide: SlideType) -> None:
+    """Мягкие переносы в словах, которые не помещаются в ширину надписи.
+
+    Иначе PowerPoint рвёт такое слово на любой букве («общеобразовател/ьных»):
+    кегль основного текста ниже 18 pt не опускаем, а узкие колонки бывают.
+    """
+    for shape in slide.shapes:
+        if not shape.has_text_frame:
+            continue
+        tf = cast("Shape", shape).text_frame
+        margins = (tf.margin_left or 0) + (tf.margin_right or 0)
+        width = Emu((shape.width or 0) - margins).pt
+        for p in tf.paragraphs:
+            for r in p.runs:
+                if r.font.size is None:
+                    continue
+                limit = width / (r.font.size.pt * WORD_W)
+
+                def split(m: re.Match[str], limit: float = limit) -> str:
+                    word = m.group()
+                    return hyphenate(word) if len(word) > limit else word
+
+                r.text = _LETTERS.sub(split, r.text)
 
 
 def fit_size(
@@ -1254,6 +1318,7 @@ def _add(prs: PresentationType, s: Slide, *, number: bool) -> None:
     elif s.kind == "bullets":
         lines = [_text(i.text) for i in s.items if _text(i.text)]
         _fill_body(slide, BODY_IDX, lines, size=_bullets_size(lines))
+    _hyphenate_long_words(slide)
     if s.notes:
         slide.notes_slide.notes_text_frame.text = _clean(s.notes)
     if number:
