@@ -15,6 +15,8 @@ SlideKind = Literal[
     "kpi",
     "statement",
     "closing",
+    # Связный текст в двух-трёх колонках: value — подзаголовок, text — абзац.
+    "columns",
     # Визуальные слайды: схемы и диаграммы из фигур и нативных диаграмм
     # PowerPoint (что лежит в items[].value и text — см. slide-kinds.md).
     # Столбчатая диаграмма: value — число, text — подпись категории.

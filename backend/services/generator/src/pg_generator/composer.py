@@ -48,6 +48,7 @@ SPECS: dict[str, KindSpec] = {
     "process": KindSpec(3, 4, "label"),
     "cards": KindSpec(3, 5, "label"),
     "focus": KindSpec(2, 5, "focus"),
+    "columns": KindSpec(2, 3, "label"),
     "section": KindSpec(0, 0, "none"),
     "statement": KindSpec(0, 0, "none"),
 }

@@ -1062,7 +1062,7 @@ textarea {
 .kind-ico.k-compare {
   background:
     linear-gradient(var(--light), var(--light)) 2px 3px / 9px 10px no-repeat,
-    linear-gradient(120deg, var(--blue), var(--teal)) 17px 3px / 9px 10px no-repeat,
+    linear-gradient(var(--blue), var(--blue)) 17px 3px / 9px 10px no-repeat,
     linear-gradient(var(--sky), var(--sky)) 12px 7px / 4px 2px no-repeat,
     var(--white);
 }
@@ -1087,9 +1087,18 @@ textarea {
   border-color: var(--line);
 }
 
+.kind-ico.k-columns {
+  background:
+    linear-gradient(var(--blue), var(--blue)) 3px 3px / 7px 2px no-repeat,
+    linear-gradient(var(--teal), var(--teal)) 16px 3px / 7px 2px no-repeat,
+    repeating-linear-gradient(180deg, transparent 0 2px, var(--line) 2px 4px) 3px 7px / 10px 8px no-repeat,
+    repeating-linear-gradient(180deg, transparent 0 2px, var(--line) 2px 4px) 16px 7px / 10px 8px no-repeat,
+    var(--white);
+}
+
 .kind-ico.k-focus {
   background:
-    linear-gradient(120deg, var(--blue), var(--teal)) 2px 2px / 10px 11px no-repeat,
+    linear-gradient(var(--blue), var(--blue)) 2px 2px / 10px 11px no-repeat,
     repeating-linear-gradient(180deg, transparent 0 3px, var(--line) 3px 5px) 15px 0 / 12px 100% no-repeat,
     var(--white);
 }
@@ -1424,14 +1433,13 @@ textarea {
 .ghost-slides div {
   aspect-ratio: 16 / 9;
   border-radius: 10px;
-  background: linear-gradient(90deg, var(--white) 0%, var(--light) 50%, var(--white) 100%);
-  background-size: 200% 100%;
-  animation: shimmer 1.6s ease-in-out infinite;
+  background: var(--light);
+  animation: pulse 1.6s ease-in-out infinite;
 }
 
-@keyframes shimmer {
-  to {
-    background-position: -200% 0;
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
   }
 }
 

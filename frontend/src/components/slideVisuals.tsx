@@ -3,7 +3,8 @@ import type { Item, Segment, Slide } from '../api/types'
 import { chartHorizontal, parseNumber, plain } from '../lib/ops'
 import { field, plainLen, type Actions, type KindProps } from './slideParts'
 
-// Визуальные виды слайдов (диаграмма, доли, было → стало, шкала, этапы, блоки, главная цифра).
+// Виды слайдов, которые рисуются в области содержимого: диаграмма, доли, было → стало, шкала, этапы,
+// блоки, главная цифра и текст в колонках.
 // Вёрстка повторяет экспорт (backend render_pptx.py), чтобы в PowerPoint было то же, что в редакторе.
 
 /** Доля полосы прогресса: проценты — от 100, остальные числа — от наибольшего. */
@@ -168,7 +169,22 @@ function Focus({ slide, editing, actions }: KindProps) {
   )
 }
 
-/** Визуальные виды: рисуются в области содержимого контентного макета. */
+function Columns({ slide, editing, actions }: KindProps) {
+  const { value, caption } = itemFields(editing, actions)
+  return (
+    <div className={`scolumns c${Math.min(slide.items.length, 3)}`}>
+      {slide.items.slice(0, 3).map((it, i) => (
+        <div key={it.id} data-item={it.id} className="column">
+          <span className={`mark${i % 2 ? ' alt' : ''}`} aria-hidden="true" />
+          {(editing || plainLen(it.value) > 0) && value(it, i, 'Подзаголовок колонки', 'Подзаголовок', 'chead')}
+          {caption(it, i, 'Текст колонки', 'текст', 'ctext')}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** Виды, которые рисуются в области содержимого контентного макета. */
 const VISUALS: Partial<Record<Slide['kind'], (p: KindProps) => ReactNode>> = {
   chart: Chart,
   progress: Progress,
@@ -177,6 +193,7 @@ const VISUALS: Partial<Record<Slide['kind'], (p: KindProps) => ReactNode>> = {
   process: Process,
   cards: Cards,
   focus: Focus,
+  columns: Columns,
 }
 
 

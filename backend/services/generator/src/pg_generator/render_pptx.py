@@ -5,7 +5,7 @@
 скруглённые фигуры, стрелки и диаграммы с данными во встроенной таблице.
 Всё остаётся редактируемым.
 
-Оформление — по брендбуку: фирменная палитра, градиент синий → бирюзовый,
+Оформление — по брендбуку: сплошные цвета фирменной палитры без градиентов,
 одинаковое скругление у всех смысловых блоков, текст не мельче 16 pt
 (14 pt — только если иначе не помещается).
 """
@@ -138,8 +138,6 @@ class Look:
 
     fill: RGBColor | None = None
     radius: int | None = RADIUS
-    gradient: tuple[RGBColor, RGBColor] | None = None
-    angle: float = 0
     line: RGBColor | None = None
     line_width: float = 0
 
@@ -147,7 +145,6 @@ class Look:
 # Область содержимого макета «Заголовок и объект» (плейсхолдер idx 1),
 # если в макете его нет.
 AREA = Box(Cm(2.3), Cm(5.1), Cm(29.2), Cm(12.1))
-BRAND_GRADIENT = (BLUE, TEAL)
 
 
 def _clean(text: str) -> str:
@@ -409,17 +406,11 @@ def _textbox(slide: SlideType, box: Box, text: str, style: TextStyle) -> Shape:
 
 
 def _shape(slide: SlideType, kind: MSO_SHAPE, box: Box, look: Look) -> Shape:
-    """Фигура с заливкой или градиентом и без тени."""
+    """Фигура со сплошной заливкой и без тени."""
     shp = slide.shapes.add_shape(kind, Emu(box.x), Emu(box.y), Emu(box.w), Emu(box.h))
     if kind == MSO_SHAPE.ROUNDED_RECTANGLE and look.radius is not None:
         shp.adjustments[0] = min(0.5, look.radius / max(1, min(box.w, box.h)))
-    if look.gradient:
-        shp.fill.gradient()
-        shp.fill.gradient_angle = look.angle
-        stops = shp.fill.gradient_stops
-        stops[0].color.rgb, stops[0].position = look.gradient[0], 0
-        stops[1].color.rgb, stops[1].position = look.gradient[1], 1.0
-    elif look.fill is not None:
+    if look.fill is not None:
         shp.fill.solid()
         shp.fill.fore_color.rgb = look.fill
     else:
@@ -555,7 +546,7 @@ def _chart(slide: SlideType, s: Slide) -> None:
 def _style_chart(
     chart: Chart, number_fmt: str, values: list[float], *, horizontal: bool
 ) -> None:
-    """Оформление диаграммы по брендбуку: градиент, подписи значений, оси."""
+    """Оформление диаграммы по брендбуку: фирменный синий, подписи значений, оси."""
     count = len(values)
     many = count > CHART_MAX_COLUMNS
     chart.has_legend = False
@@ -568,10 +559,8 @@ def _style_chart(
     plot.vary_by_categories = False
     series = plot.series[0]
     fill = series.format.fill
-    fill.gradient()
-    fill.gradient_angle = 0 if horizontal else 90
-    fill.gradient_stops[0].color.rgb = BLUE
-    fill.gradient_stops[1].color.rgb = TEAL
+    fill.solid()
+    fill.fore_color.rgb = BLUE
     series.format.line.fill.background()
 
     # Подписи значений берутся из данных в формате источника
@@ -632,7 +621,7 @@ def _progress(slide: SlideType, s: Slide) -> None:
     value_size = common_size(
         [_text(i.value) for i in s.items], (value_w, value_box_h), 32, 20
     )
-    bar_look = Look(radius=bar_h // 2, gradient=BRAND_GRADIENT)
+    bar_look = Look(fill=BLUE, radius=bar_h // 2)
     for k, item in enumerate(s.items):
         y = y0 + k * row
         _textbox(
@@ -676,7 +665,7 @@ def _compare(slide: SlideType, s: Slide) -> None:
     for k, item in enumerate(s.items[:2]):
         x = left + k * (card_w + arrow_gap)
         after = k == 1
-        look = Look(gradient=BRAND_GRADIENT, angle=45) if after else Look(fill=CARD)
+        look = Look(fill=BLUE) if after else Look(fill=CARD)
         _block(slide, Box(x, y, card_w, card_h), look)
         _textbox(
             slide,
@@ -933,7 +922,7 @@ def _focus(slide: SlideType, s: Slide) -> None:
     _block(
         slide,
         Box(left, top, big_w, height),
-        Look(gradient=BRAND_GRADIENT, angle=45),
+        Look(fill=BLUE),
     )
     pad = Cm(1.0)
     mid = top + int(height * 0.55)
@@ -978,6 +967,53 @@ def _focus(slide: SlideType, s: Slide) -> None:
         )
 
 
+# Связный текст: не больше 3 колонок.
+COLUMNS_MAX = 3
+COLUMN_GAP = Cm(1.4)
+COLUMN_MARK = Box(0, 0, Cm(2.4), Cm(0.22))
+
+
+def _columns(slide: SlideType, s: Slide) -> None:
+    """Текст в колонках: цветная метка, подзаголовок и абзац.
+
+    Без подложек, чтобы вид читался как текст, а не как набор карточек.
+    """
+    area = _take_area(slide)
+    items = s.items[:COLUMNS_MAX]
+    n = len(items)
+    col_w = int((area.w - COLUMN_GAP * (n - 1)) / n)
+    heads = [_text(i.value) for i in items]
+    texts = [_text(i.text) for i in items]
+    wide = n < COLUMNS_MAX
+    head_size = common_size(heads, (col_w, Cm(2.8)), 26 if wide else 24, MIN_PT)
+    head_h = max((text_height(h, col_w, head_size) for h in heads if h), default=0)
+    head_off = COLUMN_MARK.h + Cm(0.6)
+    body_off = head_off + (head_h + Cm(0.5) if head_h else 0)
+    body_size = common_size(texts, (col_w, area.h - body_off), 24 if wide else 22)
+    # Блок колонок — по центру области, как сетка карточек.
+    need = max((text_height(t, col_w, body_size) for t in texts), default=0)
+    top = area.y + max(0, int((area.h - body_off - need - Cm(0.4)) / 2))
+    head_y, body_y = top + head_off, top + body_off
+    body_h = area.y + area.h - body_y
+    for k in range(n):
+        x = area.x + k * (col_w + COLUMN_GAP)
+        mark = Box(x, top, COLUMN_MARK.w, COLUMN_MARK.h)
+        _block(slide, mark, Look(fill=TEAL if k % 2 else BLUE, radius=mark.h // 2))
+        if heads[k]:
+            _textbox(
+                slide,
+                Box(x, head_y, col_w, head_h),
+                heads[k],
+                TextStyle(head_size, DEEP, bold=True, heading=True, min_size=LAST_PT),
+            )
+        _textbox(
+            slide,
+            Box(x, body_y, col_w, body_h),
+            texts[k],
+            TextStyle(body_size, min_size=LAST_PT),
+        )
+
+
 VISUALS: dict[str, Callable[[SlideType, Slide], None]] = {
     "kpi": _kpi_cards,
     "chart": _chart,
@@ -987,6 +1023,7 @@ VISUALS: dict[str, Callable[[SlideType, Slide], None]] = {
     "process": _process,
     "cards": _cards,
     "focus": _focus,
+    "columns": _columns,
 }
 MIN_ITEMS = {
     "chart": 2,
@@ -997,6 +1034,7 @@ MIN_ITEMS = {
     "cards": 1,
     "focus": 1,
     "kpi": 1,
+    "columns": 1,
 }
 
 

@@ -1,5 +1,7 @@
 """Генератор: обезличивание, реестр фактов, проверка ответа модели."""
 
+import re
+import zipfile
 from pathlib import Path
 
 from docx import Document
@@ -227,6 +229,11 @@ def test_render_all_kinds(tmp_path: Path) -> None:
             item("", "45 семинаров"),
             item("", "акцент на математике"),
         ],
+        "columns": [
+            item("Задача", "повысить качество подготовки к экзаменам в школах"),
+            item("Решение", "провести семинары для учителей математики и физики"),
+            item("", "колонка без подзаголовка"),
+        ],
     }
     slides = [Slide(kind="title", title=segs("Титул"))]
     slides += [Slide(kind=k, title=segs(k), items=v) for k, v in kinds.items()]
@@ -263,6 +270,13 @@ def test_render_all_kinds(tmp_path: Path) -> None:
                             sh.name,
                             r.text,
                         )
+    # брендбук: только сплошные фирменные цвета, без градиентов в фигурах и диаграммах
+    with zipfile.ZipFile(out) as z:
+        drawn = [
+            n for n in z.namelist() if re.match(r"ppt/(slides|charts)/\w+\.xml$", n)
+        ]
+        assert drawn
+        assert not [n for n in drawn if b"gradFill" in z.read(n)]
     # без чисел диаграмма не строится — содержимое уходит списком в плейсхолдер
     last = prs.slides[len(slides) - 1]
     assert not any(sh.has_chart for sh in last.shapes)
