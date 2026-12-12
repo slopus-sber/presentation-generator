@@ -68,6 +68,19 @@ export type ChatMessage = {
   created_at: string
 }
 
+// Черновик слайдов, пока модель пишет ответ (pg_core.models.DraftDeck): только для показа.
+export type DraftDeck = {
+  title: string
+  speaker: string
+  slides: Slide[]
+  // Модель пишет ещё один слайд, вид которого пока неизвестен.
+  writing: boolean
+  // Модель дописала ответ: слайды и название окончательны (до проверки).
+  complete: boolean
+  // Сколько содержательных слайдов просили.
+  total: number
+}
+
 export type RunInfo = {
   run_id: string
   kind: 'generate' | 'edit' | 'export'
@@ -75,6 +88,7 @@ export type RunInfo = {
   stage: number
   stages?: string[]
   message: string
+  draft?: DraftDeck | null
 }
 
 export type Project = ProjectBrief & Sharing & {

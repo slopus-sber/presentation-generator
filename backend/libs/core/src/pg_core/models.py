@@ -279,6 +279,27 @@ class JobResult(BaseModel):
     export_format: ExportFormat | None = None
 
 
+class DraftDeck(BaseModel):
+    """Черновик презентации, пока модель пишет ответ: слайды по мере готовности.
+
+    Только для показа: цифры уже подставлены из источника, но не проверены.
+    Итоговый документ приходит отдельно, после проверки.
+    """
+
+    # Название; пустое — модель его ещё не написала.
+    title: str = ""
+    # Докладчик для титульного слайда.
+    speaker: str = ""
+    # Содержательные слайды; последний может быть недописан.
+    slides: list[Slide] = Field(default_factory=list)
+    # Модель пишет ещё один слайд, вид которого пока неизвестен.
+    writing: bool = False
+    # Модель дописала ответ: все слайды и название окончательны (до проверки).
+    complete: bool = False
+    # Сколько содержательных слайдов просили.
+    total: int = 0
+
+
 class RunEvent(BaseModel):
     """Событие прогресса generator → браузер (через Redis pub/sub и WebSocket api)."""
 
@@ -289,3 +310,5 @@ class RunEvent(BaseModel):
     stages: list[str] = Field(default_factory=lambda: list(STAGES))
     message: str = ""
     status: RunStatus = "running"
+    # Генерация: черновик слайдов, пока модель пишет ответ.
+    draft: DraftDeck | None = None

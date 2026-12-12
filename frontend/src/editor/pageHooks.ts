@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { api } from '../api/http'
-import type { Slide, YandexStatus } from '../api/types'
+import type { DraftDeck, Slide, YandexStatus } from '../api/types'
+import type { EditorState } from './editorState'
+import { DEFAULT_STAGES } from './liveReveal'
 
 const CHAT_KEY = 'pg.chat.open'
 
@@ -171,4 +173,49 @@ export function useYandexDisk(id: string, exportToDisk: () => void, notify: (n: 
     })()
   }, [])
   return { disk, disconnect }
+}
+
+// Сколько слайдов просили при создании: заготовки миниатюр до первого черновика.
+const DEFAULT_PLANNED = 8
+const SERVICE_SLIDES = 2
+const ENTER_MS = 600
+
+// Живая отрисовка генерации. Показывается, пока документа нет, и ещё немного после его прихода —
+// пока не допечатается черновик; затем открывается редактор.
+export function useLiveGeneration(state: EditorState) {
+  const { deck, project, run, messages } = state
+  const genRun = run?.kind === 'generate' ? run : null
+  const [draft, setDraft] = useState<DraftDeck | null>(null)
+  const [live, setLive] = useState(false)
+  const [entered, setEntered] = useState(false)
+  const [runId, setRunId] = useState('')
+  // Новый запуск (повтор после ошибки) начинает с чистого листа: слайды прошлой попытки не показываем.
+  if (genRun && genRun.run_id !== '' && genRun.run_id !== runId) {
+    setRunId(genRun.run_id)
+    setDraft(genRun.draft ?? null)
+  } else if (genRun?.draft && genRun.draft !== draft) {
+    // Событие run без черновика (этап после него) не стирает уже показанные слайды.
+    setDraft(genRun.draft)
+  }
+  const generating = deck === null && project !== null && (genRun !== null || project.status === 'generating')
+  if (generating && !live) {
+    setLive(true)
+  }
+  // Генерация не удалась: документа нет и не будет.
+  if (!generating && live && deck === null) {
+    setLive(false)
+    setDraft(null)
+  }
+  const finish = useCallback(() => {
+    setLive(false)
+    setDraft(null)
+    setEntered(true)
+    // Плавное появление редактора — один раз, а не при каждой перерисовке холста.
+    window.setTimeout(() => {
+      setEntered(false)
+    }, ENTER_MS)
+  }, [])
+  const asked = messages.find((m) => m.role === 'user')?.meta.slides
+  const planned = Math.max(1, (asked ?? DEFAULT_PLANNED) - SERVICE_SLIDES)
+  return { show: generating || (live && deck !== null), draft, run: genRun, planned, stages: genRun?.stages ?? DEFAULT_STAGES, finished: deck !== null, finish, entered }
 }

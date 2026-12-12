@@ -14,6 +14,7 @@ from pathlib import Path
 import redis.asyncio as redis
 from pg_core.models import (
     CONTRACT_VERSION,
+    DraftDeck,
     JobEnvelope,
     JobResult,
     RunEvent,
@@ -84,6 +85,7 @@ async def _process(r: redis.Redis, raw: bytes | str, deps: pipeline.Deps) -> Non
         message: str,
         status: RunStatus = "running",
         stages: list[str] | None = None,
+        draft: DraftDeck | None = None,
     ) -> None:
         event = RunEvent(
             run_id=job.run_id,
@@ -94,6 +96,7 @@ async def _process(r: redis.Redis, raw: bytes | str, deps: pipeline.Deps) -> Non
         )
         if stages:
             event.stages = stages
+        event.draft = draft
         payload = event.model_dump_json()
         await r.set(run_key(job.run_id), payload, ex=RUN_TTL)
         await r.publish(project_channel(job.project_id), payload)
@@ -137,6 +140,7 @@ async def _serve() -> None:
         base_url=_env("LLM_BASE_URL"),
         api_key=_env("LLM_API_KEY"),
         model=_env("LLM_MODEL"),
+        stream=_env("LLM_STREAM", "1"),
     )
     template = Path(_env("TEMPLATE_PATH", str(render_pptx.TEMPLATE)))
     if not await asyncio.to_thread(template.exists):

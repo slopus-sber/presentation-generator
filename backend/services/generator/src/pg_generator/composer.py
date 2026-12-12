@@ -7,18 +7,32 @@
 """
 
 import json
+import logging
 import re
-from collections.abc import Callable
+import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from importlib import resources
-from typing import Any
+from typing import Any, cast
 
-from pg_core.models import Deck, DeckMode, Fact, Item, Segment, Slide, SlideKind
+from pg_core.models import (
+    Deck,
+    DeckMode,
+    DraftDeck,
+    Fact,
+    Item,
+    Segment,
+    Slide,
+    SlideKind,
+)
 from pg_core.numbers import DIGIT_RE, NUMBER_RE, parse_value, split_value, unit_key
 
+from . import partial_json
 from .facts import FACT_TOKEN_RE
-from .llm import LLMProvider, OutputLimitError
+from .llm import DEFAULT_MAX_TOKENS, LLMProvider, OutputLimitError, TextSink
 from .privacy import PiiMap, anonymize
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -771,6 +785,138 @@ def _merge_answers(
     if 0 not in bad:
         merged["title"] = first.get("title")
     return merged
+
+
+# Черновик разбирается не чаще раза в это число секунд.
+DRAFT_PARSE_INTERVAL = 0.25
+# Получает черновик для экрана: название, готовые слайды, «пишется ещё один».
+DraftSink = Callable[[DraftDeck], Awaitable[None]]
+# Недописанная ссылка на факт или метка ПДн в конце черновика.
+_TAIL_TOKEN_RE = re.compile(r"(?:\{[^}]*|\[[A-ZА-ЯЁ_\d]*)$")
+
+
+def _draft_text(value: object, source: Source) -> list[Segment]:
+    """Текст черновика: цифры из источника вместо ссылок, ПДн вместо меток.
+
+    Только для показа, без проверки: итоговые слайды проходит Checker.
+    """
+    text = _TAIL_TOKEN_RE.sub("", _s(value))
+
+    def fact(m: re.Match[str]) -> str:
+        found = source.facts.get(m.group(1))
+        return found.raw if found else ""
+
+    def person(m: re.Match[str]) -> str:
+        # Как в Checker: на слайд выносятся только ФИО, контакты — никогда.
+        label = m.group()
+        return source.pii.restore(label) if label.startswith("[ФИО_") else ""
+
+    text = PII_RE.sub(person, FACT_TOKEN_RE.sub(fact, text))
+    # Одиночные суррогаты (\ud83d без пары) не сериализуются в JSON события.
+    text = text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    return [Segment(text=text)] if text else []
+
+
+def draft_from(data: object, source: Source) -> DraftDeck:
+    """Название, слайды и признак «пишется ещё слайд» из недописанного ответа.
+
+    Слайд попадает в черновик, когда известен его вид: без вида его не
+    нарисовать. Идентификаторы постоянны (draft-N), чтобы экран не мигал.
+    """
+    if not isinstance(data, dict):
+        return DraftDeck()
+    title = "".join(seg.text for seg in _draft_text(data.get("title"), source))
+    slides: list[Slide] = []
+    raw_slides = data.get("slides")
+    for n, raw in enumerate(raw_slides if isinstance(raw_slides, list) else []):
+        if not isinstance(raw, dict):
+            continue
+        kind = raw.get("kind")
+        if kind not in SPECS:
+            return DraftDeck(title=title[:MAX_TITLE], slides=slides, writing=True)
+        raw_items = raw.get("items")
+        items = [
+            Item(
+                id=f"draft-{n}-{j}",
+                text=_draft_text(it.get("text"), source),
+                value=_draft_text(it.get("value"), source),
+            )
+            for j, it in enumerate(raw_items if isinstance(raw_items, list) else [])
+            if isinstance(it, dict)
+        ]
+        slides.append(
+            Slide(
+                id=f"draft-{n}",
+                kind=cast("SlideKind", kind),
+                title=_draft_text(raw.get("title"), source),
+                subtitle=_draft_text(raw.get("subtitle"), source),
+                items=items,
+                notes="".join(
+                    seg.text for seg in _draft_text(raw.get("notes"), source)
+                ),
+            )
+        )
+    return DraftDeck(title=title[:MAX_TITLE], slides=slides)
+
+
+class _Drafting:
+    """LLM, первый ответ которой идёт потоком и показывается черновиком.
+
+    Повтор с исправлениями не показывается: на экране остаётся первый
+    вариант, пока не придёт проверенный документ.
+    """
+
+    def __init__(self, llm: LLMProvider, source: Source, on_draft: DraftSink) -> None:
+        self.llm = llm
+        self.source = source
+        self.on_draft = on_draft
+        self.first = True
+        self.parsed_at = 0.0
+
+    async def _sink(self, text: str) -> None:
+        # Разбор идёт с начала текста: на каждый кусок потока он был бы
+        # квадратичным. Последний вариант всё равно приходит с complete.
+        now = time.monotonic()
+        if now - self.parsed_at < DRAFT_PARSE_INTERVAL:
+            return
+        self.parsed_at = now
+        await self.on_draft(draft_from(partial_json.parse(text), self.source))
+
+    async def complete_json(
+        self,
+        messages: list[dict[str, str]],
+        schema: dict[str, Any],
+        name: str,
+        max_tokens: int = DEFAULT_MAX_TOKENS,
+        on_text: TextSink | None = None,
+    ) -> dict[str, Any]:
+        if not self.first or on_text is not None:
+            return await self.llm.complete_json(
+                messages, schema, name, max_tokens, on_text=on_text
+            )
+        # Поток — до первого дописанного ответа: если ответ оборвался по длине,
+        # сжатый повтор тоже рисуется на экране.
+        data = await self.llm.complete_json(
+            messages, schema, name, max_tokens, on_text=self._sink
+        )
+        self.first = False
+        # Ответ дописан: черновик окончателен, даже если поток был выключен.
+        # Сбой показа не должен превращать готовый ответ в ошибку генерации.
+        try:
+            final = draft_from(data, self.source)
+            await self.on_draft(final.model_copy(update={"complete": True}))
+        # pylint: disable-next=broad-exception-caught
+        except Exception:
+            log.warning("Не удалось показать итоговый черновик", exc_info=True)
+        return data
+
+    async def blocked(self, text: str) -> bool:
+        return await self.llm.blocked(text)
+
+
+def drafting(llm: LLMProvider, source: Source, on_draft: DraftSink) -> LLMProvider:
+    """LLM для generate, показывающая черновик слайдов, пока пишется ответ."""
+    return _Drafting(llm, source, on_draft)
 
 
 async def _ask[T](

@@ -6,6 +6,7 @@ generate: материалы → документ, edit: правка слова
 import logging
 import re
 import tempfile
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +17,7 @@ from pg_core.models import (
     TOPIC_STAGES_THIRD,
     Deck,
     DeckMode,
+    DraftDeck,
     EditJob,
     ExportJob,
     GenerateJob,
@@ -31,8 +33,11 @@ from .llm import LLMProvider
 
 log = logging.getLogger(__name__)
 
-# (stage, message, *, stages=None)
+# (stage, message, *, stages=None, draft=None)
 Progress = Callable[..., Awaitable[None]]
+# Черновик слайдов отправляется на экран не чаще раза в это число секунд,
+# кроме появления нового слайда: тот показывается сразу.
+DRAFT_INTERVAL = 0.4
 
 # Содержательных слайдов: от 3 до 18 (плюс титульный и финальный).
 MIN_CONTENT_SLIDES = 3
@@ -162,14 +167,47 @@ async def _read_materials(job: GenerateJob, deps: Deps) -> Materials:
     return Materials(grounded=True, blocks=blocks, request=request, truncated=truncated)
 
 
+class _DraftFeed:
+    """Черновик слайдов в событиях прогресса, пока модель пишет ответ.
+
+    Последний черновик уходит и со следующими этапами: открывший страницу
+    позже увидит уже написанные слайды.
+    """
+
+    def __init__(self, progress: Progress, stages: list[str]) -> None:
+        self.progress = progress
+        self.stages = stages
+        self.draft: DraftDeck | None = None
+        self.stage = 0
+        self.message = ""
+        self.sent_at = 0.0
+        self.sent_count = -1
+
+    async def step(self, stage: int, message: str) -> None:
+        self.stage, self.message = stage, message
+        await self.progress(stage, message, stages=self.stages, draft=self.draft)
+
+    async def update(self, draft: DraftDeck) -> None:
+        self.draft = draft
+        count = len(draft.slides) + int(draft.writing)
+        now = time.monotonic()
+        if (
+            not draft.complete
+            and count == self.sent_count
+            and now - self.sent_at < DRAFT_INTERVAL
+        ):
+            return
+        self.sent_at, self.sent_count = now, count
+        await self.step(self.stage, self.message)
+
+
 async def generate(job: GenerateJob, deps: Deps, progress_raw: Progress) -> Deck:
     """Документ презентации из материалов или темы."""
     grounded_hint = bool(job.sources) or _long_prompt(job)
     # По теме третий этап — не поиск цифр, а продумывание структуры.
     stages = STAGES if grounded_hint else [*STAGES[:2], TOPIC_STAGES_THIRD, *STAGES[3:]]
-
-    async def progress(stage: int, message: str) -> None:
-        await progress_raw(stage, message, stages=stages)
+    feed = _DraftFeed(progress_raw, stages)
+    progress = feed.step
 
     await progress(0, "Читаем материалы")
     materials = await _read_materials(job, deps)
@@ -207,8 +245,23 @@ async def generate(job: GenerateJob, deps: Deps, progress_raw: Progress) -> Deck
     )
     await progress(3, where)
     n = max(MIN_CONTENT_SLIDES, min(job.slides - SERVICE_SLIDES, MAX_CONTENT_SLIDES))
+    source = composer.Source(text, registry, pii)
+
+    async def on_draft(draft: DraftDeck) -> None:
+        # Лишние слайды модели будут обрезаны: в черновике их тоже нет.
+        await feed.update(
+            draft.model_copy(
+                update={
+                    "speaker": speaker,
+                    "total": n,
+                    "slides": draft.slides[:n],
+                    "writing": draft.writing and len(draft.slides) < n,
+                }
+            )
+        )
+
     title, slides, warnings = await composer.generate(
-        deps.llm, mode, request_anon, n, composer.Source(text, registry, pii)
+        composer.drafting(deps.llm, source, on_draft), mode, request_anon, n, source
     )
     title = title or _fallback_title(job)
     if len(slides) < n:
