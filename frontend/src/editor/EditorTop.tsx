@@ -10,8 +10,12 @@ import { ShareDialog } from './ShareDialog'
 import type { CursorHub } from './cursorHub'
 import { Slideshow } from './Slideshow'
 
+// Enter сохраняет название, Esc возвращает прежнее; оба выходят из поля.
 const blurOnEnter = (e: KeyboardEvent<HTMLInputElement>) => {
-  if (e.key === 'Enter') {
+  if (e.key === 'Escape') {
+    e.currentTarget.value = e.currentTarget.defaultValue
+  }
+  if (e.key === 'Enter' || e.key === 'Escape') {
     e.currentTarget.blur()
   }
 }

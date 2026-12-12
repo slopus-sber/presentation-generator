@@ -1,5 +1,5 @@
 // Copyright (c) 2026 SLOPUS Team
-import { useState, type ComponentProps } from 'react'
+import { useRef, useState, type ComponentProps } from 'react'
 import type { CheckEntry, Slide } from '../api/types'
 import { SlideView } from '../components/SlideView'
 import { CheckMarks } from './CheckMarks'
@@ -8,6 +8,11 @@ export { CheckHint } from './CheckMarks'
 import { useCursorLayout, useLocalCursor } from './cursorHooks'
 import type { CursorHub } from './cursorHub'
 import { LiveCursors } from './LiveCursors'
+import { AgentCursor } from './liveParts'
+import { TargetLayer, type Targets } from './TargetLayer'
+
+export { PickHint } from './TargetLayer'
+export type { Targets } from './TargetLayer'
 import { useSlideWheel } from './useSlideWheel'
 
 export type { CursorHub } from './cursorHub'
@@ -22,23 +27,30 @@ type Props = {
   // Значения этого слайда, не подтверждённые докладом.
   unconfirmed: CheckEntry[]
   onOpenCheck: (e: CheckEntry) => void
+  // Выделение для ассистента; нет — только просмотр.
+  sel: Targets | undefined
+  // Курсор ассистента над слайдом: думает над правкой или печатает её.
+  agent: { label: string; typing: boolean } | null
 }
 
 // Открытый слайд с правкой на месте и курсорами других участников поверх него.
 // Курсоры лежат рядом со слайдом, а не внутри: их перерисовка не считается изменением текста.
-export function Stage({ cursors, slide, n, edit, count, onSelect, unconfirmed, onOpenCheck }: Props) {
+export function Stage({ cursors, slide, n, edit, count, onSelect, unconfirmed, onOpenCheck, sel, agent }: Props) {
   const stage = useSlideWheel(n - 1, count, onSelect)
   const [box, setBox] = useState<HTMLDivElement | null>(null)
   useLocalCursor(cursors, slide.id, box)
   const layout = useCursorLayout(cursors, slide.id, box)
+  const frame = useRef<HTMLDivElement | null>(null)
   return (
     <div ref={stage} className="stage-frame">
-      <div className="stage-slide">
+      <div ref={frame} className="stage-slide">
         <div ref={setBox}>
           <SlideView key={slide.id} slide={slide} n={n} edit={edit} />
         </div>
         <CheckMarks root={box} entries={unconfirmed} onOpen={onOpenCheck} />
         <LiveCursors layout={layout} />
+        {agent && <AgentCursor frame={frame} typing={agent.typing} label={agent.label} />}
+        {sel && <TargetLayer root={box} slide={slide} targets={sel.targets} picking={sel.picking} onToggle={sel.toggle} onRemove={sel.remove} />}
       </div>
     </div>
   )

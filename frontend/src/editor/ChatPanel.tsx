@@ -1,8 +1,10 @@
 // Copyright (c) 2026 SLOPUS Team
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
-import type { ChatMessage, RunInfo } from '../api/types'
+import type { ChatMessage, RunInfo, Slide } from '../api/types'
 import { VoiceButton } from '../components/VoiceButton'
 import { joinText, useVoice, voiceSupported, type Voice } from '../lib/useVoice'
+import { TargetChips } from './ChatTargets'
+import type { Targets } from './useTargets'
 
 const SUGGESTIONS = ['Сократи текст на слайдах', 'Добавь слайд с выводами', 'Сделай тон официальнее', 'Раздели самый длинный слайд на два']
 
@@ -21,6 +23,9 @@ type Props = {
   readOnly: boolean
   onSend: (text: string) => Promise<boolean>
   onClose: () => void
+  slides: Slide[]
+  // Элементы слайдов, выделенные для просьбы.
+  sel: Targets
 }
 
 type BubbleProps = { m: ChatMessage; actions: boolean } & Pick<Props, 'canUndoAi' | 'onUndoAi' | 'onShowAi'>
@@ -28,8 +33,16 @@ type BubbleProps = { m: ChatMessage; actions: boolean } & Pick<Props, 'canUndoAi
 function Bubble({ m, actions, canUndoAi, onUndoAi, onShowAi }: BubbleProps) {
   // одинаковые имена вложений показываем один раз (они же — ключи списка)
   const files = [...new Set(m.meta.files ?? [])]
+  const targets = m.meta.targets ?? []
   return (
     <li className={`bubble ${m.role}${m.meta.error === true ? ' err' : ''}`}>
+      {targets.length > 0 && (
+        <ul className="bubble-targets" aria-label="Выделено на слайдах">
+          {targets.map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ul>
+      )}
       {m.text !== '' && <p>{m.text}</p>}
       {actions && (
         <div className="bubble-actions">
@@ -92,9 +105,16 @@ function Suggestions({ userEdits, onPick }: { userEdits: boolean; onPick: (t: st
   )
 }
 
-type FormProps = { text: string; busy: boolean; hasDeck: boolean; voice: Voice; onText: (t: string) => void; onSubmit: () => void }
+type FormProps = { text: string; busy: boolean; hasDeck: boolean; targeted: boolean; voice: Voice; onText: (t: string) => void; onSubmit: () => void }
 
-function ChatForm({ text, busy, hasDeck, voice, onText, onSubmit }: FormProps) {
+function placeholder(hasDeck: boolean, targeted: boolean) {
+  if (targeted) {
+    return 'Что сделать с выделенным? Например: «сократи» или «сделай официальнее»'
+  }
+  return hasDeck ? 'Что изменить? Например: «сократи этот слайд»' : 'Опишите, что поправить в задании'
+}
+
+function ChatForm({ text, busy, hasDeck, targeted, voice, onText, onSubmit }: FormProps) {
   const submit = useCallback(
     (e: { preventDefault: () => void }) => {
       e.preventDefault()
@@ -128,7 +148,7 @@ function ChatForm({ text, busy, hasDeck, voice, onText, onSubmit }: FormProps) {
           value={text}
           onChange={change}
           onKeyDown={keyDown}
-          placeholder={hasDeck ? 'Что изменить? Например: «сократи этот слайд»' : 'Опишите, что поправить в задании'}
+          placeholder={placeholder(hasDeck, targeted)}
           rows={2}
           maxLength={4000}
         />
@@ -214,7 +234,7 @@ function useSend(onSend: Props['onSend'], blocked: boolean) {
 }
 
 // Чат с ассистентом: история запросов проекта и правки словами.
-export function ChatPanel({ messages, run, hasDeck, canUndoAi, onUndoAi, onShowAi, readOnly, onSend, onClose }: Props) {
+export function ChatPanel({ messages, run, hasDeck, canUndoAi, onUndoAi, onShowAi, readOnly, onSend, onClose, slides, sel }: Props) {
   const { text, setText, sending, send, submit } = useSend(onSend, run !== null)
   const lastAiEdit = messages.findLast((m) => m.role === 'assistant' && (m.meta.revision ?? 0) > 0)
   const userEdits = messages.filter((m) => m.role === 'user').length > 1
@@ -255,7 +275,10 @@ export function ChatPanel({ messages, run, hasDeck, canUndoAi, onUndoAi, onShowA
       {readOnly ? (
         <p className="chat-hint">Просить ассистента о правках могут владелец и те, у кого доступ на редактирование.</p>
       ) : (
-        <ChatForm text={text} busy={busy} hasDeck={hasDeck} voice={voice} onText={setText} onSubmit={submitText} />
+        <>
+          {hasDeck && <TargetChips slides={slides} sel={sel} />}
+          <ChatForm text={text} busy={busy} hasDeck={hasDeck} targeted={hasDeck && sel.targets.length > 0} voice={voice} onText={setText} onSubmit={submitText} />
+        </>
       )}
       {!readOnly && <ChatHint busy={busy} hasDeck={hasDeck} voice={voice} />}
     </aside>

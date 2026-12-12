@@ -4,7 +4,7 @@ import { EditorTop } from './EditorTop'
 import { NoDeck } from './GenerationProgress'
 import { LiveGeneration } from './LiveGeneration'
 import { Notice } from './Notices'
-import { useAiFlash, useChatOpen, useCheck, useDeleteUndo, useLeaveWarning, useLiveGeneration, useUndoKeys, useYandexDisk } from './pageHooks'
+import { useAgentView, useAiFlash, useChatOpen, useCheck, useDeleteUndo, useLeaveWarning, useLiveGeneration, useTargetedSend, useUndoKeys, useYandexDisk } from './pageHooks'
 import { SidePanel } from './SidePanel'
 import type { useEditor } from './useEditor'
 import { useSlideActions } from './useSlideActions'
@@ -27,7 +27,7 @@ function useChat(editor: Editor, index: number) {
     // Кнопка «Скрыть чат» пропадает вместе с панелью — фокус переводим на кнопку «Чат».
     document.querySelector<HTMLElement>('#chat-toggle')?.focus()
   }, [setChatOpen])
-  const sendText = useCallback((t: string) => send(t, hasDeck ? index + 1 : undefined), [send, hasDeck, index])
+  const sendText = useCallback((t: string, targets: Parameters<typeof send>[2] = []) => send(t, hasDeck ? index + 1 : undefined, targets), [send, hasDeck, index])
   return { chatOpen, toggleChat, openChat, closeChat, sendText, setChatOpen }
 }
 
@@ -41,7 +41,12 @@ function useSide(editor: Editor, index: number) {
     hide()
     toggleChat()
   }, [hide, toggleChat])
-  return { ...chat, toggleChatOnly, check }
+  const { setChatOpen } = chat
+  const showChat = useCallback(() => {
+    hide()
+    setChatOpen(true)
+  }, [hide, setChatOpen])
+  return { ...chat, toggleChatOnly, showChat, check }
 }
 
 // Документ, текущий слайд и действия над ним.
@@ -101,8 +106,10 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
   const { state, commit, undo, redo, exportDeck, exportToDisk, notify, setSharing, dismissNotice } = editor
   const { deck, project, run } = state
   const { slides, slide, index, setCurrent, actions, readOnly, deleted } = useWorkspace(editor)
-  const { chatOpen, toggleChatOnly, openChat, closeChat, sendText, check } = useSide(editor, index)
+  const { chatOpen, toggleChatOnly, openChat, closeChat, sendText, showChat, check } = useSide(editor, index)
+  const { sel, send } = useTargetedSend(slides, showChat, sendText)
   const { flash, showAi } = useAiFlash(state.aiChange, slides, setCurrent)
+  const agent = useAgentView(state, slides, setCurrent)
   const { disk, disconnect } = useYandexDisk(id, exportToDisk, notify)
   const gen = useLiveGeneration(state)
   const { showDeck, toolbar, idle, aiStrip, pageClass, bodyClass } = editorView(state, gen, readOnly, { chat: chatOpen, check: check.open })
@@ -117,10 +124,10 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
     <div className={pageClass}>
       <EditorTop state={state} cursors={editor.cursors} project={project} readOnly={readOnly} slides={slides} index={index} chatOpen={chatOpen} disk={disk} commit={commit} onSelect={setCurrent} onSharing={setSharing} onToggleChat={toggleChatOnly} onExport={exportDeck} onDisk={exportToDisk} onDiskDisconnect={disconnect} checkOpen={check.open} flagged={check.flagged} onToggleCheck={check.toggle} />
       {state.revoked && <RevokedNotice owner={project?.role === 'owner'} />}
-      {toolbar && <EditorToolbar state={state} slide={slide} index={index} count={slides.length} actions={actions} undo={undo} redo={redo} />}
+      {toolbar && <EditorToolbar state={state} slide={slide} index={index} count={slides.length} actions={actions} undo={undo} redo={redo} sel={sel} />}
       {state.notice !== null && <Notice notice={state.notice} link={state.noticeLink} onDismiss={dismissNotice} />}
       <div className={bodyClass}>
-        {showDeck && <Workspace slides={slides} slide={slide} index={index} readOnly={readOnly} deleted={deleted} cursors={editor.cursors} flash={flash} actions={actions} onSelect={setCurrent} unconfirmed={check.unconfirmed} onOpenCheck={check.show} />}
+        {showDeck && <Workspace slides={slides} slide={slide} index={index} readOnly={readOnly} deleted={deleted} cursors={editor.cursors} flash={flash} actions={actions} unconfirmed={check.unconfirmed} onOpenCheck={check.show} sel={sel} agent={agent} />}
         {gen.show && (
           <main className="live-main">
             <LiveGeneration draft={gen.draft} run={gen.run} planned={gen.planned} stages={gen.stages} finished={gen.finished} onDone={gen.finish} />
@@ -131,7 +138,7 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
             <NoDeck project={project} messages={state.messages} chatOpen={chatOpen} readOnly={readOnly} onOpenChat={openChat} onRetry={sendText} />
           </main>
         )}
-        <SidePanel chatOpen={chatOpen} check={check} showDeck={showDeck} messages={state.messages} run={run} hasDeck={deck !== null} canUndoAi={state.undo.at(-1)?.label === 'правка ассистента'} readOnly={readOnly} onUndoAi={undo} onShowAi={showAi} onSend={sendText} onCloseChat={closeChat} onSelect={setCurrent} />
+        <SidePanel chatOpen={chatOpen} check={check} showDeck={showDeck} messages={state.messages} run={run} hasDeck={deck !== null} canUndoAi={state.undo.at(-1)?.label === 'правка ассистента'} readOnly={readOnly} onUndoAi={undo} onShowAi={showAi} onSend={send} onCloseChat={closeChat} onSelect={setCurrent} slides={slides} sel={sel} />
       </div>
       {aiStrip && <output className="ai-strip">Ассистент вносит правки… можно продолжать работать, изменения появятся автоматически</output>}
     </div>

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type Dispatch, type RefObject } from 'react'
 import { ApiError, api, errorText } from '../api/http'
 import { ProjectSocket, type SocketStatus } from '../api/socket'
-import type { Op, ServerEvent, Sharing } from '../api/types'
+import type { Op, ServerEvent, Sharing, Target } from '../api/types'
 import { newId } from '../lib/ops'
 import { CursorHub } from './cursorHub'
 import { initial, reducer, rejectNotice, type Action, type EditorState } from './editorState'
@@ -239,13 +239,13 @@ function useHistory(dispatch: Dispatch<Action>, stateRef: RefObject<EditorState>
 // Сообщение ассистенту из чата.
 function useSend(projectId: string, dispatch: Dispatch<Action>, stateRef: RefObject<EditorState>, runEventsRef: RefObject<number>) {
   return useCallback(
-    async (text: string, slide?: number) => {
+    async (text: string, slide?: number, targets: Target[] = []) => {
       // Ставим «в очереди» до запроса: событие о завершении может прийти раньше ответа HTTP.
       const kind = stateRef.current.deck ? 'edit' : 'generate'
       dispatch({ type: 'run', run: { run_id: '', kind, status: 'queued', stage: 0, message: '' } })
       const before = runEventsRef.current
       try {
-        const msg = await api.sendMessage(projectId, text, slide)
+        const msg = await api.sendMessage(projectId, text, slide, targets)
         dispatch({ type: 'message', message: msg })
         return true
       } catch (e) {

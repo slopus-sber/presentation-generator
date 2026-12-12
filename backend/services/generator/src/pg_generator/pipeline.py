@@ -383,7 +383,7 @@ async def edit(job: EditJob, deps: Deps, progress: Progress) -> tuple[Deck, str]
         job.deck,
         instruction,
         composer.Source(text, registry, pii),
-        job.focus_slide,
+        composer.Focus(job.focus_slide, job.targets),
     )
     # Карта ПДн пополнилась: пользователь вписал новые ФИО или контакты —
     # их метки нужны и следующим правкам.

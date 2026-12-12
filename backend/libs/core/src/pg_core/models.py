@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from .source_index import SourceIndex
 
 # Версия контракта сообщений очереди. Меняется при несовместимых правках моделей ниже.
-CONTRACT_VERSION = 6
+CONTRACT_VERSION = 7
 
 SlideKind = Literal[
     "title",
@@ -259,6 +259,19 @@ class GenerateJob(BaseModel):
     topic: bool = False
 
 
+# Что выделено на слайде: весь слайд, заголовок, подзаголовок или пункт.
+TargetPart = Literal["slide", "title", "subtitle", "item"]
+
+
+class Target(BaseModel):
+    """Элемент слайда, выделенный пользователем мышью для просьбы в чате."""
+
+    slide_id: str = Field(min_length=1, max_length=64)
+    part: TargetPart = "slide"
+    # Только для part == "item".
+    item_id: str | None = Field(default=None, max_length=64)
+
+
 class EditJob(BaseModel):
     """Задание на правку презентации словами."""
 
@@ -273,6 +286,8 @@ class EditJob(BaseModel):
         # Номер слайда (с 1), открытого у пользователя в редакторе.
         None
     )
+    # Выделенные элементы: просьба относится к ним.
+    targets: list[Target] = Field(default_factory=list)
 
 
 class ExportJob(BaseModel):
