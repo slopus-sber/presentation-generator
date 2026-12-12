@@ -5,17 +5,29 @@ export const MAX_MB = 30
 // Лимит как на сервере (pg_api.routes.MAX_FILES).
 export const MAX_FILES = 10
 
+// Почему файл не подходит: формат или размер; null — подходит.
+function fileProblem(f: File): string | null {
+  const ext = f.name.slice(f.name.lastIndexOf('.')).toLowerCase()
+  if (!ACCEPT.split(',').includes(ext)) {
+    return `«${f.name}»: такие файлы пока не открываются — прикрепите документ Word, PDF, PowerPoint или текстовый файл`
+  }
+  if (f.size > MAX_MB * 1024 * 1024) {
+    return `«${f.name}» больше ${MAX_MB} МБ`
+  }
+  return null
+}
+
 // Проверка новых файлов: формат, размер, повторы и общий лимит.
 export function checkFiles(list: FileList, current: File[]) {
   const ok: File[] = []
   const bad: string[] = []
   for (const f of Array.from(list)) {
-    const ext = f.name.slice(f.name.lastIndexOf('.')).toLowerCase()
-    if (!ACCEPT.split(',').includes(ext)) {
-      bad.push(`«${f.name}»: такие файлы пока не открываются — прикрепите документ Word, PDF, PowerPoint или текстовый файл`)
-    } else if (f.size > MAX_MB * 1024 * 1024) {
-      bad.push(`«${f.name}» больше ${MAX_MB} МБ`)
-    } else if (!current.some((x) => x.name === f.name && x.size === f.size)) {
+    const problem = fileProblem(f)
+    if (problem !== null) {
+      bad.push(problem)
+    }
+    // Уже прикреплённый файл (то же имя и размер) повторно не добавляем.
+    if (problem === null && !current.some((x) => x.name === f.name && x.size === f.size)) {
       ok.push(f)
     }
   }

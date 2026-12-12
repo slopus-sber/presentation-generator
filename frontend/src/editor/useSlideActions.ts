@@ -29,7 +29,9 @@ function dragTo({ slide, slides, commit, setCurrent }: Ctx, sid: string, to: num
   commit([{ type: 'move_slide', id: sid, index: to }], 'перестановка слайда')
   if (openId === sid) {
     setCurrent(to)
-  } else if (openId !== undefined) {
+    return
+  }
+  if (openId !== undefined) {
     const order = slides.filter((x) => x.id !== sid).map((x) => x.id)
     order.splice(to, 0, sid)
     setCurrent(Math.max(0, order.indexOf(openId)))

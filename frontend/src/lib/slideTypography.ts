@@ -162,48 +162,48 @@ function templateSizes(slide: Slide, heads: string[], texts: string[]): Record<s
   return { head: kind === 'insights' ? 20 : MIN_PT, body: MIN_PT, point: 20 }
 }
 
-function sizes(slide: Slide): Record<string, number> {
+type Sizes = Record<string, number>
+type Sizer = (heads: string[], texts: string[], slide: Slide) => Sizes
+
+const fromTemplate: Sizer = (heads, texts, slide) => templateSizes(slide, heads, texts)
+
+// Кегли по виду слайда; у титульного, финального, раздела, фразы, круга и сравнения — из CSS.
+const SIZERS: Partial<Record<Slide['kind'], Sizer>> = {
+  columns: (heads, texts) => columns(heads.slice(0, 3), texts.slice(0, 3)),
+  kpi,
+  bullets: (_heads, texts) => bullets(texts),
+  cards,
+  process: (heads) => steps(heads),
+  chart: (heads) => ({ head: heads.length > 5 ? MIN_PT : 20, body: MIN_PT }),
+  progress: (heads, texts) => ({
+    head: fit(heads, cm(5), cm(2), 32, 20),
+    body: fit(texts, WIDTH - cm(5.6), Math.min(cm(3), HEIGHT / heads.length) - cm(1.45), 20),
+  }),
+  timeline: (heads, texts) => ({
+    head: fit(heads, WIDTH / heads.length - cm(0.5), HEIGHT * 0.42 - cm(0.9), 28, 18),
+    body: fit(texts, WIDTH / heads.length - cm(0.5), HEIGHT * 0.58 - cm(1), 20),
+  }),
+  focus: (heads, texts) => ({
+    head: fit(heads.slice(0, 1), cm(9.5), HEIGHT * 0.55 - cm(1), 72, 32),
+    body: fit(texts.slice(0, 1), cm(9.5), HEIGHT * 0.45 - cm(1), 22),
+    point: fit(texts.slice(1, 5), WIDTH - cm(13.6), HEIGHT / Math.max(1, Math.min(heads.length - 1, 4)) - cm(0.3), 22),
+  }),
+  table: fromTemplate,
+  line: fromTemplate,
+  checklist: fromTemplate,
+  chevrons: fromTemplate,
+  blocks: fromTemplate,
+  insights: fromTemplate,
+  quote: fromTemplate,
+}
+
+function sizes(slide: Slide): Sizes {
   const heads = slide.items.map((it) => slideText(it.value))
   const texts = slide.items.map((it) => slideText(it.text))
-  const n = heads.length
-  if (n === 0) {
+  if (heads.length === 0) {
     return {}
   }
-  switch (slide.kind) {
-    case 'columns': return columns(heads.slice(0, 3), texts.slice(0, 3))
-    case 'kpi': return kpi(heads, texts)
-    case 'bullets': return bullets(texts)
-    case 'cards': return cards(heads, texts)
-    case 'process': return steps(heads)
-    case 'chart': return { head: n > 5 ? MIN_PT : 20, body: MIN_PT }
-    case 'progress': return {
-      head: fit(heads, cm(5), cm(2), 32, 20),
-      body: fit(texts, WIDTH - cm(5.6), Math.min(cm(3), HEIGHT / n) - cm(1.45), 20),
-    }
-    case 'timeline': return {
-      head: fit(heads, WIDTH / n - cm(0.5), HEIGHT * 0.42 - cm(0.9), 28, 18),
-      body: fit(texts, WIDTH / n - cm(0.5), HEIGHT * 0.58 - cm(1), 20),
-    }
-    case 'focus': return {
-      head: fit(heads.slice(0, 1), cm(9.5), HEIGHT * 0.55 - cm(1), 72, 32),
-      body: fit(texts.slice(0, 1), cm(9.5), HEIGHT * 0.45 - cm(1), 22),
-      point: fit(texts.slice(1, 5), WIDTH - cm(13.6), HEIGHT / Math.max(1, Math.min(n - 1, 4)) - cm(0.3), 22),
-    }
-    case 'table':
-    case 'line':
-    case 'checklist':
-    case 'chevrons':
-    case 'blocks':
-    case 'insights':
-    case 'quote': return templateSizes(slide, heads, texts)
-    case 'title':
-    case 'closing':
-    case 'section':
-    case 'statement':
-    case 'pie':
-    case 'compare': break
-  }
-  return {}
+  return SIZERS[slide.kind]?.(heads, texts, slide) ?? {}
 }
 
 function variables(values: Record<string, number>): React.CSSProperties {

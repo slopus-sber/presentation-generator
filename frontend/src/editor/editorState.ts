@@ -181,7 +181,18 @@ function onReset(s: EditorState, a: Extract<Action, { type: 'reset' }>): EditorS
   return { ...s, deck: replay(a.deck, pending), revision: a.revision, pending, undo: [], redo: [], notice: a.notice, noticeLink: null }
 }
 
-export function reducer(s: EditorState, a: Action): EditorState {
+type DeckAction = Extract<Action, { type: 'loaded' | 'local' | 'ack' | 'remote' | 'reset' | 'dropPending' | 'deck' }>
+type StatusAction = Extract<Action, { type: 'run' | 'socket' | 'error' | 'notice' | 'exporting' }>
+type PeopleAction = Exclude<Action, DeckAction | StatusAction>
+
+// Record требует перечислить каждый вид действия группы: новый вид не потеряется при разборе.
+const DECK_TYPES: Record<DeckAction['type'], true> = { loaded: true, local: true, ack: true, remote: true, reset: true, dropPending: true, deck: true }
+const STATUS_TYPES: Record<StatusAction['type'], true> = { run: true, socket: true, error: true, notice: true, exporting: true }
+const isDeckAction = (a: Action): a is DeckAction => a.type in DECK_TYPES
+const isStatusAction = (a: Action): a is StatusAction => a.type in STATUS_TYPES
+
+// Документ и очередь неподтверждённых правок.
+function reduceDeck(s: EditorState, a: DeckAction): EditorState {
   switch (a.type) {
     case 'loaded':
       return onLoaded(s, a)
@@ -197,8 +208,14 @@ export function reducer(s: EditorState, a: Action): EditorState {
       return { ...s, pending: s.pending.filter((p) => p.cid !== a.cid) }
     case 'deck':
       return { ...s, deck: a.deck, revision: a.revision, pending: [], undo: [], redo: [] }
-    case 'message':
-      return s.messages.some((m) => m.id === a.message.id) ? s : { ...s, messages: [...s.messages, a.message] }
+    default:
+      return unreachable(a)
+  }
+}
+
+// Состояние связи, запуска и сообщения для пользователя.
+function reduceStatus(s: EditorState, a: StatusAction): EditorState {
+  switch (a.type) {
     case 'run':
       return { ...s, run: a.run }
     case 'socket':
@@ -209,6 +226,16 @@ export function reducer(s: EditorState, a: Action): EditorState {
       return { ...s, notice: a.notice, noticeLink: a.link ?? null }
     case 'exporting':
       return { ...s, exporting: a.value }
+    default:
+      return unreachable(a)
+  }
+}
+
+// Чат, участники и доступ к проекту.
+function reducePeople(s: EditorState, a: PeopleAction): EditorState {
+  switch (a.type) {
+    case 'message':
+      return s.messages.some((m) => m.id === a.message.id) ? s : { ...s, messages: [...s.messages, a.message] }
     case 'me':
       return { ...s, me: { conn: a.conn, principal: a.principal } }
     case 'presence':
@@ -220,4 +247,11 @@ export function reducer(s: EditorState, a: Action): EditorState {
     default:
       return unreachable(a)
   }
+}
+
+export function reducer(s: EditorState, a: Action): EditorState {
+  if (isDeckAction(a)) {
+    return reduceDeck(s, a)
+  }
+  return isStatusAction(a) ? reduceStatus(s, a) : reducePeople(s, a)
 }

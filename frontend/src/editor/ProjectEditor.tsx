@@ -56,6 +56,24 @@ function useWorkspace(editor: Editor) {
   return { slides, slide, index, setCurrent, actions, readOnly, deleted }
 }
 
+// Что показывать: документ, живую генерацию или заглушку; строка «Ассистент вносит правки».
+function editorView(state: Editor['state'], live: boolean, readOnly: boolean) {
+  const showDeck = state.deck !== null && !live
+  return { showDeck, toolbar: showDeck && !readOnly, idle: !showDeck && !live, aiStrip: state.run !== null && showDeck }
+}
+
+function RevokedNotice({ owner }: { owner: boolean }) {
+  return (
+    <div className="notice" role="alert">
+      <span>
+        {owner
+          ? 'Презентация недоступна: её удалили или вы вошли под другим аккаунтом. Правки не сохраняются — обновите страницу.'
+          : 'Владелец закрыл доступ к презентации. Правки больше не сохраняются.'}
+      </span>
+    </div>
+  )
+}
+
 export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
   const { state, commit, undo, redo, exportDeck, exportToDisk, notify, setSharing, dismissNotice } = editor
   const { deck, project, run } = state
@@ -64,7 +82,7 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
   const { flash, showAi } = useAiFlash(state.aiChange, slides, setCurrent)
   const { disk, disconnect } = useYandexDisk(id, exportToDisk, notify)
   const gen = useLiveGeneration(state)
-  const showDeck = deck !== null && !gen.show
+  const { showDeck, toolbar, idle, aiStrip } = editorView(state, gen.show, readOnly)
 
   useEffect(() => {
     if (project) {
@@ -75,16 +93,8 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
   return (
     <div className={`page editor${chatOpen ? ' with-chat' : ''}${gen.entered ? ' editor-enter' : ''}`}>
       <EditorTop state={state} cursors={editor.cursors} project={project} readOnly={readOnly} slides={slides} index={index} chatOpen={chatOpen} disk={disk} commit={commit} onSelect={setCurrent} onSharing={setSharing} onToggleChat={toggleChat} onExport={exportDeck} onDisk={exportToDisk} onDiskDisconnect={disconnect} />
-      {state.revoked && (
-        <div className="notice" role="alert">
-          <span>
-            {project?.role === 'owner'
-              ? 'Презентация недоступна: её удалили или вы вошли под другим аккаунтом. Правки не сохраняются — обновите страницу.'
-              : 'Владелец закрыл доступ к презентации. Правки больше не сохраняются.'}
-          </span>
-        </div>
-      )}
-      {showDeck && !readOnly && <EditorToolbar state={state} slide={slide} index={index} count={slides.length} actions={actions} undo={undo} redo={redo} />}
+      {state.revoked && <RevokedNotice owner={project?.role === 'owner'} />}
+      {toolbar && <EditorToolbar state={state} slide={slide} index={index} count={slides.length} actions={actions} undo={undo} redo={redo} />}
       {state.notice !== null && <Notice notice={state.notice} link={state.noticeLink} onDismiss={dismissNotice} />}
       <div className={`ebody${showDeck ? '' : ' no-deck'}`}>
         {showDeck && <Workspace slides={slides} slide={slide} index={index} readOnly={readOnly} deleted={deleted} cursors={editor.cursors} flash={flash} actions={actions} onSelect={setCurrent} />}
@@ -93,14 +103,14 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
             <LiveGeneration draft={gen.draft} run={gen.run} planned={gen.planned} stages={gen.stages} finished={gen.finished} onDone={gen.finish} />
           </main>
         )}
-        {!showDeck && !gen.show && (
+        {idle && (
           <main className="canvas generating">
             <NoDeck project={project} messages={state.messages} chatOpen={chatOpen} readOnly={readOnly} onOpenChat={openChat} onRetry={sendText} />
           </main>
         )}
         {chatOpen && <ChatPanel messages={state.messages} run={run} hasDeck={deck !== null} canUndoAi={state.undo.at(-1)?.label === 'правка ассистента'} onUndoAi={undo} onShowAi={showAi} readOnly={readOnly} onSend={sendText} onClose={closeChat} />}
       </div>
-      {run && showDeck && <output className="ai-strip">Ассистент вносит правки… можно продолжать работать, изменения появятся автоматически</output>}
+      {aiStrip && <output className="ai-strip">Ассистент вносит правки… можно продолжать работать, изменения появятся автоматически</output>}
     </div>
   )
 }

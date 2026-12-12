@@ -13,6 +13,49 @@ export class ApiError extends Error {
   }
 }
 
+// Стандартные английские ответы FastAPI пользователю не показываем.
+const isEnglish = (text: string): boolean => /^[\u0020-\u007E]*$/u.test(text)
+
+function errorMessage(status: number, detail: unknown): string {
+  if (typeof detail === 'string' && !isEnglish(detail)) {
+    return detail
+  }
+  if (status === 404) {
+    return 'Не найдено: возможно, её удалили или ссылка устарела'
+  }
+  if (typeof detail === 'string') {
+    return SOMETHING_WRONG
+  }
+  if (status === 413) {
+    return 'Файлы слишком большие. Прикрепите файлы поменьше или вставьте текст доклада в поле.'
+  }
+  if (Array.isArray(detail)) {
+    return 'Проверьте заполнение полей: слишком длинный текст или неверное значение'
+  }
+  if (status >= 500) {
+    return 'Сервис временно недоступен. Попробуйте через минуту.'
+  }
+  if (status === 401 || status === 403) {
+    return 'Нет доступа. Войдите в аккаунт или попросите автора открыть доступ.'
+  }
+  return SOMETHING_WRONG
+}
+
+async function readBody(resp: Response): Promise<unknown> {
+  if (resp.status === 204) {
+    return undefined
+  }
+  try {
+    return await resp.json()
+  } catch {
+    // пустой ответ
+    return undefined
+  }
+}
+
+const detailOf = (body: unknown): unknown =>
+  typeof body === 'object' && body !== null && 'detail' in body ? body.detail : undefined
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let resp: Response
   try {
@@ -20,34 +63,9 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new ApiError(0, 'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.')
   }
-  let body: unknown
-  if (resp.status !== 204) {
-    try {
-      body = await resp.json()
-    } catch {
-      // пустой ответ
-    }
-  }
+  const body = await readBody(resp)
   if (!resp.ok) {
-    const detail = typeof body === 'object' && body !== null && 'detail' in body ? body.detail : undefined
-    const text =
-      // Стандартные английские ответы FastAPI пользователю не показываем
-      typeof detail === 'string' && !/^[\u0020-\u007E]*$/u.test(detail)
-        ? detail
-        : resp.status === 404
-          ? 'Не найдено: возможно, её удалили или ссылка устарела'
-        : typeof detail === 'string'
-          ? SOMETHING_WRONG
-        : resp.status === 413
-          ? 'Файлы слишком большие. Прикрепите файлы поменьше или вставьте текст доклада в поле.'
-          : Array.isArray(detail)
-            ? 'Проверьте заполнение полей: слишком длинный текст или неверное значение'
-            : resp.status >= 500
-              ? 'Сервис временно недоступен. Попробуйте через минуту.'
-              : resp.status === 401 || resp.status === 403
-                ? 'Нет доступа. Войдите в аккаунт или попросите автора открыть доступ.'
-                : SOMETHING_WRONG
-    throw new ApiError(resp.status, text)
+    throw new ApiError(resp.status, errorMessage(resp.status, detailOf(body)))
   }
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- граница доверия API: форму ответа задаёт сервер, T описан в api ниже
   return body as T

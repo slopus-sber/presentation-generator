@@ -43,6 +43,21 @@ function usePresentationScreen() {
   return { dialog, screen, trigger, playing, start, stop, close }
 }
 
+type ShowAction = 'advance' | 'back' | 'home' | 'end' | 'close'
+// Клавиши показа: вперёд, назад, в начало, в конец, выход.
+const SHOW_KEYS: Partial<Record<string, ShowAction>> = {
+  ArrowRight: 'advance',
+  ArrowDown: 'advance',
+  PageDown: 'advance',
+  ' ': 'advance',
+  ArrowLeft: 'back',
+  ArrowUp: 'back',
+  PageUp: 'back',
+  Home: 'home',
+  End: 'end',
+  Escape: 'close',
+}
+
 function useNavigation({ slides, index, onSelect }: Props, close: () => void) {
   const [previous, setPrevious] = useState<number | null>(null)
   const last = slides.length - 1
@@ -56,30 +71,10 @@ function useNavigation({ slides, index, onSelect }: Props, close: () => void) {
   const forward = useCallback(() => { goTo(index + 1) }, [index, goTo])
   const advance = index === last ? close : forward
   const handleKey = useCallback((event: KeyboardEvent) => {
-    switch (event.key) {
-      case 'ArrowRight':
-      case 'ArrowDown':
-      case 'PageDown':
-      case ' ':
-        advance()
-        break
-      case 'ArrowLeft':
-      case 'ArrowUp':
-      case 'PageUp':
-        back()
-        break
-      case 'Home':
-        goTo(0)
-        break
-      case 'End':
-        goTo(last)
-        break
-      case 'Escape':
-        close()
-        break
-      default:
-        return
-    }
+    const action = SHOW_KEYS[event.key]
+    if (action === undefined) { return }
+    const run: Record<ShowAction, () => void> = { advance, back, home: () => { goTo(0) }, end: () => { goTo(last) }, close }
+    run[action]()
     event.preventDefault()
   }, [advance, back, close, goTo, last])
   useEffect(() => {

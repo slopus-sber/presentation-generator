@@ -59,16 +59,21 @@ export function useUndoKeys(undo: () => void, redo: () => void, readOnly: boolea
       if (readOnly || inField(e.target) || !(e.ctrlKey || e.metaKey)) {
         return
       }
-      if (e.code === 'KeyZ') {
-        e.preventDefault()
-        if (e.shiftKey) {
+      switch (e.code) {
+        case 'KeyZ':
+          e.preventDefault()
+          if (e.shiftKey) {
+            redo()
+          } else {
+            undo()
+          }
+          break
+        case 'KeyY':
+          e.preventDefault()
           redo()
-        } else {
-          undo()
-        }
-      } else if (e.code === 'KeyY') {
-        e.preventDefault()
-        redo()
+          break
+        default:
+          break
       }
     }
     window.addEventListener('keydown', onKey)
@@ -144,12 +149,20 @@ export function useYandexDisk(id: string, exportToDisk: () => void, notify: (n: 
     }
     handled.current = result
     void navigate(`/p/${id}`, { replace: true })
-    if (result === 'connected' && thenDisk) {
-      exportToDisk()
-    } else if (result === 'denied') {
-      notify('Доступ к Яндекс Диску не выдан — файл не сохранён.')
-    } else if (result === 'error') {
-      notify('Не получилось подключить Яндекс Диск. Попробуйте ещё раз.')
+    switch (result) {
+      case 'connected':
+        if (thenDisk) {
+          exportToDisk()
+        }
+        break
+      case 'denied':
+        notify('Доступ к Яндекс Диску не выдан — файл не сохранён.')
+        break
+      case 'error':
+        notify('Не получилось подключить Яндекс Диск. Попробуйте ещё раз.')
+        break
+      default:
+        break
     }
   }, [id, result, thenDisk, navigate, exportToDisk, notify])
   const disconnect = useCallback(() => {
@@ -167,24 +180,45 @@ const DEFAULT_PLANNED = 10
 const SERVICE_SLIDES = 2
 const ENTER_MS = 600
 
+const generateRun = (run: EditorState['run']) => (run?.kind === 'generate' ? run : null)
+type GenerateRun = ReturnType<typeof generateRun>
+
+// Черновик текущего запуска генерации.
+function useRunDraft(genRun: GenerateRun) {
+  const [draft, setDraft] = useState<DraftDeck | null>(null)
+  const [runId, setRunId] = useState('')
+  // Новый запуск (повтор после ошибки) начинает с чистого листа: слайды прошлой попытки не показываем.
+  const restarted = genRun !== null && genRun.run_id !== '' && genRun.run_id !== runId
+  if (restarted) {
+    setRunId(genRun.run_id)
+    setDraft(genRun.draft ?? null)
+  }
+  // Событие run без черновика (этап после него) не стирает уже показанные слайды.
+  const next = genRun?.draft
+  if (!restarted && next && next !== draft) {
+    setDraft(next)
+  }
+  return [draft, setDraft] as const
+}
+
+const isGenerating = ({ deck, project }: EditorState, genRun: GenerateRun) =>
+  deck === null && project !== null && (genRun !== null || project.status === 'generating')
+
+// 0 — «Авто»: сколько выйдет, решает нейросеть, до черновика рисуем обычное число заготовок.
+function plannedSlides(messages: EditorState['messages']) {
+  const asked = messages.find((m) => m.role === 'user')?.meta.slides ?? 0
+  return Math.max(1, (asked === 0 ? DEFAULT_PLANNED : asked) - SERVICE_SLIDES)
+}
+
 // Живая отрисовка генерации. Показывается, пока документа нет, и ещё немного после его прихода —
 // пока не допечатается черновик; затем открывается редактор.
 export function useLiveGeneration(state: EditorState) {
-  const { deck, project, run, messages } = state
-  const genRun = run?.kind === 'generate' ? run : null
-  const [draft, setDraft] = useState<DraftDeck | null>(null)
+  const { deck, messages } = state
+  const genRun = generateRun(state.run)
+  const [draft, setDraft] = useRunDraft(genRun)
   const [live, setLive] = useState(false)
   const [entered, setEntered] = useState(false)
-  const [runId, setRunId] = useState('')
-  // Новый запуск (повтор после ошибки) начинает с чистого листа: слайды прошлой попытки не показываем.
-  if (genRun && genRun.run_id !== '' && genRun.run_id !== runId) {
-    setRunId(genRun.run_id)
-    setDraft(genRun.draft ?? null)
-  } else if (genRun?.draft && genRun.draft !== draft) {
-    // Событие run без черновика (этап после него) не стирает уже показанные слайды.
-    setDraft(genRun.draft)
-  }
-  const generating = deck === null && project !== null && (genRun !== null || project.status === 'generating')
+  const generating = isGenerating(state, genRun)
   if (generating && !live) {
     setLive(true)
   }
@@ -201,11 +235,8 @@ export function useLiveGeneration(state: EditorState) {
     window.setTimeout(() => {
       setEntered(false)
     }, ENTER_MS)
-  }, [])
-  // 0 — «Авто»: сколько выйдет, решает нейросеть, до черновика рисуем обычное число заготовок.
-  const asked = messages.find((m) => m.role === 'user')?.meta.slides ?? 0
-  const planned = Math.max(1, (asked === 0 ? DEFAULT_PLANNED : asked) - SERVICE_SLIDES)
-  return { show: generating || (live && deck !== null), draft, run: genRun, planned, stages: genRun?.stages ?? DEFAULT_STAGES, finished: deck !== null, finish, entered }
+  }, [setDraft])
+  return { show: generating || (live && deck !== null), draft, run: genRun, planned: plannedSlides(messages), stages: genRun?.stages ?? DEFAULT_STAGES, finished: deck !== null, finish, entered }
 }
 
 const SHOW_MS = 8000

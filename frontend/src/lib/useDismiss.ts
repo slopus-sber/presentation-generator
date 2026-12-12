@@ -16,6 +16,15 @@ function nextItem(key: string, current: number, count: number): number | null {
   }
 }
 
+// Фокус пропал (ушёл на body) или остался внутри root: его пора вернуть на кнопку меню.
+function focusInOrLost(root: HTMLElement | null): boolean {
+  const active = document.activeElement
+  if (active === null || active === document.body) {
+    return true
+  }
+  return root?.contains(active) ?? false
+}
+
 /**
  * Всплывающее меню (кнопка с aria-haspopup и пункты role="menuitem" внутри ref):
  * закрывается по Escape и по щелчку вне его; с клавиатуры — фокус на первый пункт,
@@ -52,8 +61,7 @@ export function useDismiss(open: boolean, ref: RefObject<HTMLElement | null>, cl
       document.removeEventListener('mousedown', onMouse)
       document.removeEventListener('keydown', onKey)
       // Фокус был в меню или пропал вместе с пунктом — возвращаем на кнопку меню.
-      const active = document.activeElement
-      if (open && (active === null || active === document.body || (root?.contains(active) ?? false))) {
+      if (open && focusInOrLost(root)) {
         root?.querySelector<HTMLElement>('[aria-haspopup]')?.focus()
       }
     }

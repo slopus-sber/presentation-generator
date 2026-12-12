@@ -75,19 +75,27 @@ function useKeys(segs: Segment[], skipBlurRef: RefObject<boolean>, onEnter: Prop
       if (e.nativeEvent.isComposing) {
         return
       }
-      if (e.key === 'Enter') {
-        e.preventDefault()
-        if (onEnter) {
-          skipBlurRef.current = true
-          onEnter(nextSegments(e.currentTarget, segs) ?? segs)
-        }
-        e.currentTarget.blur()
-      } else if (e.key === 'Escape') {
-        e.currentTarget.textContent = slideText(segs)
-        e.currentTarget.blur()
-      } else if (e.key === 'Backspace' && (e.currentTarget.textContent ?? '') === '' && onBackspaceEmpty) {
-        e.preventDefault()
-        onBackspaceEmpty()
+      switch (e.key) {
+        case 'Enter':
+          e.preventDefault()
+          if (onEnter) {
+            skipBlurRef.current = true
+            onEnter(nextSegments(e.currentTarget, segs) ?? segs)
+          }
+          e.currentTarget.blur()
+          break
+        case 'Escape':
+          e.currentTarget.textContent = slideText(segs)
+          e.currentTarget.blur()
+          break
+        case 'Backspace':
+          if ((e.currentTarget.textContent ?? '') === '' && onBackspaceEmpty) {
+            e.preventDefault()
+            onBackspaceEmpty()
+          }
+          break
+        default:
+          break
       }
     },
     [segs, skipBlurRef, onEnter, onBackspaceEmpty],
