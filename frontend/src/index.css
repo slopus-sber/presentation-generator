@@ -1988,9 +1988,3 @@ textarea {
   outline: none;
   border-color: var(--blue);
 }
-
-.slides-pop .slides-done {
-  justify-self: end;
-  margin: 6px 6px 2px;
-  min-height: 36px;
-}
