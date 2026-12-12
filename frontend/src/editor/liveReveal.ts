@@ -127,11 +127,13 @@ export function reveal(draft: DraftDeck | null, planned: number, budget: number)
       cursor = i
     }
   }
-  // Печатать нечего: курсор «думает» над первым недописанным слайдом.
+  // Печатать нечего: курсор «думает» над первым недописанным слайдом. Пока не готов ни один
+  // слайд — над титульным (первым), хотя печатается он последним: иначе в начале выделен второй.
   if (cursor === null) {
+    const started = states.some((st) => st === 'done')
     const next = states.findIndex((st, i) => (st === 'pending' || st === 'hidden') && i > 0)
     const first = states.findIndex((st) => st === 'pending' || st === 'hidden')
-    cursor = next === -1 ? (first === -1 ? null : first) : next
+    cursor = next === -1 || !started ? (first === -1 ? null : first) : next
   }
   return { slides: view, states, cursor, target }
 }

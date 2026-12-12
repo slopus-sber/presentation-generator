@@ -24,8 +24,18 @@
   --radius: 14px;
   --header-height: 64px;
 
+  /* Поверхности и тени: фон приложения, карточки, всплывающие окна */
+  --bg: #f4f7fb;
+  --surface: #fff;
+  --border: #dde6ee;
+  --success: #12807f;
+  --warn-bg: #fff8ec;
+  --sh-1: 0 1px 2px rgb(19 55 91 / 6%), 0 1px 3px rgb(19 55 91 / 6%);
+  --sh-2: 0 2px 6px rgb(19 55 91 / 6%), 0 10px 24px rgb(19 55 91 / 8%);
+  --sh-3: 0 6px 16px rgb(19 55 91 / 10%), 0 24px 56px rgb(19 55 91 / 14%);
+
   color: var(--ink);
-  background: var(--soft);
+  background: var(--bg);
   font: 400 16px/1.5 Geologica, 'Segoe UI', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
@@ -120,7 +130,11 @@ a {
   cursor: pointer;
   text-decoration: none;
   white-space: nowrap;
-  transition: background 0.15s, border-color 0.15s;
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.1s;
+}
+
+.btn:active {
+  transform: translateY(1px);
 }
 
 .btn.small {
@@ -132,6 +146,7 @@ a {
 .btn.primary {
   background: var(--blue-dark);
   color: var(--white);
+  box-shadow: 0 1px 2px rgb(0 90 137 / 25%), 0 4px 12px rgb(0 90 137 / 18%);
 }
 
 .btn.primary:disabled {
@@ -146,8 +161,9 @@ a {
 
 .btn.ghost {
   background: var(--white);
-  border-color: var(--line);
+  border-color: var(--border);
   color: var(--blue-dark);
+  box-shadow: var(--sh-1);
 }
 
 .btn.ghost:disabled {
@@ -248,11 +264,19 @@ input[type='email'],
 input[type='password'],
 select {
   width: 100%;
-  border: 1.5px solid var(--line);
+  border: 1.5px solid var(--border);
   border-radius: 12px;
   padding: 11px 14px;
   background: var(--white);
   font-size: 16px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+input[type='text']:focus,
+input[type='email']:focus,
+input[type='password']:focus {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 4px rgb(0 131 199 / 12%);
 }
 
 textarea {
@@ -350,7 +374,7 @@ textarea {
   margin: 0;
   padding: 12px 14px;
   border-radius: 12px;
-  background: #fff8ec;
+  background: var(--warn-bg);
   color: var(--ink);
   border: 1.5px solid var(--orange);
 }
@@ -373,8 +397,9 @@ textarea {
   align-items: center;
   gap: 16px;
   padding: 8px 24px;
-  background: var(--white);
-  border-bottom: 1px solid var(--line);
+  background: rgb(255 255 255 / 92%);
+  backdrop-filter: saturate(1.4) blur(10px);
+  border-bottom: 1px solid var(--border);
   min-height: var(--header-height);
   flex-shrink: 0;
   position: sticky;
@@ -399,7 +424,7 @@ textarea {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -411,12 +436,20 @@ textarea {
   color: var(--ink);
   text-decoration: none;
   font-weight: 500;
-  padding: 8px 4px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s;
 }
 
-.navlink:hover,
+.navlink:hover {
+  color: var(--blue-dark);
+  background: var(--soft);
+}
+
 .navlink.active {
   color: var(--blue-dark);
+  background: var(--light);
 }
 
 .who {
@@ -543,51 +576,167 @@ textarea {
   flex: 1;
 }
 
+.landing {
+  background:
+    radial-gradient(1100px 520px at 50% -120px, var(--light), transparent 70%),
+    var(--bg);
+}
+
 .hero {
-  max-width: 860px;
+  max-width: 1000px;
   margin: 0 auto;
-  padding: 8vh 24px 40px;
+  padding: 5vh 24px 48px;
   text-align: center;
 }
 
 .hero h1 {
-  font-size: clamp(32px, 4.4vw, 50px);
+  font-size: clamp(30px, 4vw, 46px);
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+  color: var(--navy);
 }
 
 .hero .lead {
-  max-width: 640px;
-  margin: 16px auto 28px;
+  max-width: 600px;
+  margin: 16px auto 32px;
+}
+
+/* Три шага над формой: первый подсвечен — «вы здесь» */
+.guide {
+  list-style: none;
+  margin: 0 0 20px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  counter-reset: g;
+  text-align: left;
+}
+
+.guide li {
+  counter-increment: g;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 14px;
+  color: var(--muted);
+}
+
+.guide li::before {
+  content: counter(g);
+  grid-row: span 2;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 600;
+  background: var(--white);
+  border: 1.5px solid var(--border);
+}
+
+.guide b {
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 15.5px;
+}
+
+.guide span {
+  font-size: 13.5px;
+  line-height: 1.35;
+}
+
+.guide li.now {
+  background: var(--white);
+  box-shadow: var(--sh-1);
+}
+
+.guide li.now::before {
+  background: var(--blue-dark);
+  border-color: var(--blue-dark);
+  color: var(--white);
+}
+
+@media (width <= 720px) {
+  .guide {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .guide span {
+    display: none;
+  }
+
+  .guide li::before {
+    grid-row: auto;
+  }
+
+  .navlink {
+    padding-inline: 6px;
+    font-size: 14px;
+  }
+
+  .top:not(.etop) .account {
+    width: 100%;
+    margin-left: 0;
+    gap: 0;
+    justify-content: space-between;
+  }
 }
 
 .composer {
+  position: relative;
   text-align: left;
   background: var(--white);
-  border: 1.5px solid var(--line);
-  border-radius: 20px;
-  padding: 16px;
-  box-shadow: 0 10px 40px rgb(19 55 91 / 10%);
+  border: 1.5px solid var(--border);
+  border-radius: 22px;
+  padding: 18px 20px 16px;
+  box-shadow: var(--sh-3);
   display: grid;
   gap: 12px;
-  transition: border-color 0.15s;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
 
 .composer:focus-within {
   border-color: var(--blue);
+  box-shadow: var(--sh-3), 0 0 0 4px rgb(0 131 199 / 10%);
 }
 
+/* Файл тащат на форму: показываем, что его можно отпустить */
 .composer.over {
   border-color: var(--blue);
-  background: var(--light);
+  border-style: dashed;
+}
+
+.composer.over::after {
+  content: 'Отпустите файлы, чтобы прикрепить';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: rgb(225 237 255 / 92%);
+  color: var(--blue-dark);
+  font-size: 18px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.composer-label {
+  font-weight: 600;
+  font-size: 17px;
+  color: var(--navy);
 }
 
 .composer textarea {
   border: 0;
-  padding: 6px 4px;
+  padding: 2px 0;
   font-size: 18px;
   resize: none;
-  min-height: 96px;
+  min-height: 84px;
   outline: none;
 }
 
@@ -596,6 +745,8 @@ textarea {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 
 /* Запас ширины, чтобы микрофон и «Создать» оставались в одной строке с остальными кнопками */
@@ -613,6 +764,9 @@ textarea {
 
 .composer .send {
   min-width: 110px;
+  min-height: 48px;
+  padding-inline: 22px;
+  font-size: 16.5px;
 }
 
 .select {
@@ -698,79 +852,61 @@ textarea {
 
 .features {
   max-width: 1100px;
-  margin: 24px auto 0;
+  margin: 8px auto 72px;
   padding: 0 24px;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-  gap: 16px;
+  gap: 20px;
 }
 
 .features div {
-  background: var(--white);
-  border-radius: var(--radius);
-  padding: 22px 24px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 24px;
+  box-shadow: var(--sh-1);
 }
 
 .features h2 {
-  font-size: 19px;
+  font-size: 18px;
   font-weight: 600;
-  margin-bottom: 8px;
+  margin: 16px 0 8px;
+  color: var(--navy);
 }
 
 .features p {
   margin: 0;
   color: var(--muted);
+  font-size: 15.5px;
 }
 
-.steps-row {
-  max-width: 1100px;
-  margin: 40px auto 56px;
-  padding: 0 24px;
-}
-
-.steps-row ol {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.feat-ico {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: 16px;
-  counter-reset: s;
-}
-
-.steps-row li {
-  counter-increment: s;
-  display: grid;
-  gap: 2px;
-  padding-left: 56px;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--light);
   position: relative;
 }
 
-.steps-row li::before {
-  content: counter(s);
+.feat-ico::after {
+  content: '';
   position: absolute;
-  left: 0;
-  top: 0;
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
+  inset: 12px;
   background: var(--blue-dark);
-  color: var(--white);
-  font-weight: 700;
-  display: grid;
-  place-items: center;
+  mask: var(--i) center / contain no-repeat;
 }
 
-.steps-row span {
-  color: var(--muted);
-}
+.f-doc { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z'/%3E%3Cpath d='M14 3v5h5M9 13h6M9 17h4'/%3E%3C/svg%3E"); }
+.f-brand { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='13' rx='2'/%3E%3Cpath d='M8 21h8M12 17v4M7 9h6M7 12h4'/%3E%3C/svg%3E"); }
+.f-lock { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='10' width='16' height='11' rx='2'/%3E%3Cpath d='M8 10V7a4 4 0 0 1 8 0v3'/%3E%3C/svg%3E"); }
 
 .foot {
   text-align: center;
   color: var(--muted);
   font-size: 14px;
   padding: 24px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--border);
   background: var(--white);
 }
 
@@ -787,57 +923,111 @@ textarea {
 /* Кабинет */
 .cabinet-head {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 16px;
-  margin-bottom: 20px;
+  margin-bottom: 24px;
 }
 
 .cabinet-head h1 {
   font-size: 30px;
+  color: var(--navy);
+  margin-bottom: 6px;
 }
 
 .note-box {
   background: var(--light);
-  border-radius: 12px;
+  border: 1px solid rgb(0 131 199 / 18%);
+  border-radius: 14px;
   padding: 14px 16px;
-  margin: 0 0 20px;
+  margin: 0 0 24px;
 }
 
 .empty-list {
   text-align: center;
-  padding: 60px 0;
+  padding: 56px 24px;
   color: var(--muted);
+  background: var(--surface);
+  border: 1.5px dashed var(--line);
+  border-radius: 20px;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.empty-list h2 {
+  font-size: 20px;
+  color: var(--navy);
+}
+
+.empty-list p {
+  margin: 0 0 12px;
+  max-width: 420px;
+}
+
+.empty-ico {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  background: var(--light);
+  position: relative;
+  margin-bottom: 8px;
+}
+
+.empty-ico::after {
+  content: '';
+  position: absolute;
+  inset: 14px;
+  background: var(--blue-dark);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='12' rx='2'/%3E%3Cpath d='M12 16v4M8 20h8M7 8h6M7 11h10'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 .grid {
   list-style: none;
-  margin: 0;
+  margin: 0 0 32px;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
   gap: 20px;
 }
 
 /* Вся карточка открывает проект: ссылка заголовка растянута на карточку. */
 .pcard {
   position: relative;
-  background: var(--white);
-  border-radius: var(--radius);
-  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 10px 10px 14px;
   display: grid;
-  gap: 10px;
-  grid-template-rows: auto 1fr auto;
+  gap: 12px;
+  align-content: start;
+  box-shadow: var(--sh-1);
+  transition: box-shadow 0.18s, transform 0.18s, border-color 0.18s;
+}
+
+.pcard:hover {
+  box-shadow: var(--sh-2);
+  border-color: var(--line);
+  transform: translateY(-2px);
+}
+
+.pcard:has(:focus-visible) {
+  border-color: var(--blue);
 }
 
 .pcover {
   display: block;
-  border-radius: 8px;
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
 }
 
 .pcover .slide {
   box-shadow: none;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
+  border-radius: 10px;
 }
 
 .slide.placeholder {
@@ -845,13 +1035,37 @@ textarea {
   place-items: center;
   color: var(--muted);
   font-size: 15px;
+  background: var(--soft);
+}
+
+.pstatus {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  background: var(--white);
+  box-shadow: var(--sh-1);
+}
+
+.pstatus.busy {
+  color: var(--blue-dark);
+}
+
+.pstatus.bad {
+  color: var(--ink);
+  background: var(--warn-bg);
+  box-shadow: inset 0 0 0 1px var(--orange);
 }
 
 .pmeta {
   display: grid;
   align-content: start;
   overflow-wrap: anywhere;
-  gap: 2px;
+  gap: 4px;
+  padding: 0 6px;
 }
 
 .ptitle {
@@ -859,14 +1073,15 @@ textarea {
   color: var(--ink);
   text-decoration: none;
   line-height: 1.3;
+  padding-right: 36px;
 }
 
-.ptitle:hover {
-  color: var(--blue-dark);
+.ptitle:focus-visible {
+  outline: none;
 }
 
 .pdate {
-  font-size: 14px;
+  font-size: 13.5px;
   color: var(--muted);
 }
 
@@ -874,29 +1089,92 @@ textarea {
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: var(--radius);
+  border-radius: 16px;
 }
 
-.pcard:hover {
-  box-shadow: 0 0 0 2px var(--sky);
-}
-
-.pactions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  position: relative;
+/* Удаление — над растянутой ссылкой, в углу под обложкой */
+.pdelete {
+  position: absolute;
+  right: 8px;
+  bottom: 10px;
   z-index: 1;
+  width: 36px;
+  height: 36px;
+}
+
+/* Плитка «Новая презентация» */
+.pnew {
+  padding: 0;
+  border: 1.5px dashed var(--line);
+  background: rgb(255 255 255 / 60%);
+  box-shadow: none;
+}
+
+.pnew:hover {
+  border-color: var(--blue);
+  background: var(--white);
+}
+
+.pnew-link {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 4px;
+  height: 100%;
+  min-height: 200px;
+  padding: 20px;
+  border-radius: 16px;
+  text-decoration: none;
+  color: var(--ink);
+  text-align: center;
+}
+
+.pnew-plus {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 8px;
+  border-radius: 50%;
+  background: var(--blue-dark);
+  color: var(--white);
+  box-shadow: 0 4px 12px rgb(0 90 137 / 25%);
+}
+
+.pnew-plus .ico {
+  width: 24px;
+  height: 24px;
+}
+
+/* На телефоне хватает кнопки «Новая презентация» в шапке страницы */
+@media (width <= 720px) {
+  .pnew {
+    display: none;
+  }
 }
 
 /* Вход */
+.auth {
+  background:
+    radial-gradient(900px 420px at 50% -80px, var(--light), transparent 70%),
+    var(--bg);
+}
+
 .auth-card {
   background: var(--white);
-  border-radius: 18px;
-  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  padding: 32px;
   display: grid;
   gap: 16px;
-  margin-top: 6vh;
+  margin-top: 5vh;
+  box-shadow: var(--sh-3);
+}
+
+.auth-title {
+  font-size: 24px;
+  color: var(--navy);
+  text-align: center;
 }
 
 .social-login {
@@ -947,22 +1225,27 @@ textarea {
 .tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  border: 1.5px solid var(--line);
-  border-radius: 12px;
-  overflow: hidden;
+  gap: 4px;
+  padding: 4px;
+  background: var(--soft);
+  border-radius: 14px;
 }
 
 .tabs button {
   border: 0;
-  background: var(--white);
-  padding: 11px;
+  background: none;
+  padding: 10px;
+  border-radius: 10px;
   font-weight: 500;
+  color: var(--muted);
   cursor: pointer;
+  transition: background 0.15s, color 0.15s;
 }
 
 .tabs button.on {
-  background: var(--blue-dark);
-  color: var(--white);
+  background: var(--white);
+  color: var(--blue-dark);
+  box-shadow: var(--sh-1);
 }
 
 /* Редактор: шапка, панель инструментов, три колонки */
@@ -1076,9 +1359,10 @@ textarea {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 14px;
-  padding: 8px 20px;
+  padding: 6px 20px;
   background: var(--white);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 1px 0 rgb(19 55 91 / 3%);
 }
 
 .tgroup {
@@ -1086,7 +1370,7 @@ textarea {
   align-items: center;
   gap: 4px;
   padding-right: 14px;
-  border-right: 1px solid var(--line);
+  border-right: 1px solid var(--border);
 }
 
 .tgroup:last-child {
@@ -1106,6 +1390,7 @@ textarea {
   color: var(--ink);
   font-size: 15px;
   cursor: pointer;
+  transition: background 0.15s, color 0.15s;
 }
 
 .tool:disabled {
@@ -1118,13 +1403,15 @@ textarea {
 }
 
 .tool.primary {
-  color: var(--blue-dark);
-  background: var(--light);
-  font-weight: 600;
+  color: var(--white);
+  background: var(--blue-dark);
+  font-weight: 500;
+  padding: 0 14px 0 10px;
+  box-shadow: 0 1px 2px rgb(0 90 137 / 25%);
 }
 
 .tool.primary:hover:not(:disabled) {
-  background: var(--sky);
+  background: var(--navy);
 }
 
 /* Номер открытого слайда: к нему относятся кнопки группы */
@@ -1219,9 +1506,9 @@ textarea {
   left: 0;
   z-index: 40;
   background: var(--white);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  box-shadow: 0 12px 30px rgb(19 55 91 / 16%);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--sh-3);
   padding: 6px;
   min-width: 220px;
   display: grid;
@@ -1438,9 +1725,13 @@ textarea {
   border-color: var(--blue);
 }
 
+/* Меню длиннее окна: прокручивается само, страница под ним не едет */
 .menu.kinds {
   min-width: 250px;
   gap: 4px;
+  max-height: calc(100dvh - 190px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .menu-group {
@@ -1469,12 +1760,13 @@ textarea {
 .ebody {
   flex: 1;
   display: grid;
-  grid-template-columns: 196px minmax(0, 1fr);
+  grid-template-columns: 208px minmax(0, 1fr);
   min-height: 0;
+  background: var(--bg);
 }
 
 .with-chat .ebody {
-  grid-template-columns: 196px minmax(0, 1fr) 380px;
+  grid-template-columns: 208px minmax(0, 1fr) 380px;
 }
 
 .ebody.no-deck {
@@ -1511,22 +1803,27 @@ textarea {
 .thumbs {
   list-style: none;
   margin: 0;
-  padding: 16px 12px 40px 8px;
+  padding: 14px 12px 40px 6px;
   overflow-y: auto;
   display: grid;
   align-content: start;
-  gap: 12px;
+  gap: 6px;
   background: var(--white);
-  border-right: 1px solid var(--line);
+  border-right: 1px solid var(--border);
 }
 
 .thumbs > li {
   position: relative;
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
+  grid-template-columns: 22px minmax(0, 1fr);
   align-items: start;
   gap: 4px;
-  border-radius: 8px;
+  padding: 5px 0;
+  border-radius: 10px;
+}
+
+.thumbs > li.on {
+  background: var(--light);
 }
 
 .thumbs > li.drop-target {
@@ -1541,13 +1838,19 @@ textarea {
   padding-top: 2px;
 }
 
+.thumbs > li.on .tnum {
+  color: var(--blue-dark);
+}
+
 .thumb {
   position: relative;
   padding: 0;
+  margin-right: 5px;
   border: 2px solid transparent;
   border-radius: 8px;
   background: none;
   cursor: pointer;
+  transition: border-color 0.15s;
 }
 
 .thumb[draggable='true'] {
@@ -1555,7 +1858,8 @@ textarea {
 }
 
 .thumb .slide {
-  box-shadow: 0 0 0 1px var(--line);
+  box-shadow: 0 0 0 1px var(--border), var(--sh-1);
+  border-radius: 5px;
   pointer-events: none;
 }
 
@@ -1593,7 +1897,7 @@ textarea {
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px clamp(16px, 3vw, 40px);
+  padding: 16px clamp(12px, 1.6vw, 24px) 24px;
 }
 
 .canvas > :is(.edit-hint, .notes-field) {
@@ -1601,18 +1905,22 @@ textarea {
   width: 100%;
 }
 
-/* Оставляем место под заметки и подсказки, слайд вписываем по обеим осям. */
+/* Размер слайда зависит только от окна: слайд занимает почти всю высоту холста,
+   заметки и подсказки идут под ним — до них холст прокручивается.
+   --below — шапка, панель инструментов, отступы холста и заголовок заметок. */
 .stage-frame {
+  --below: calc(var(--header-height) + 150px);
+
   container-type: size;
-  width: min(100%, 1100px);
+  flex: none;
+  width: min(100%, 1400px, max(480px, (100dvh - var(--below)) * 16 / 9));
   aspect-ratio: 16 / 9;
-  min-height: 120px;
   margin: 0 auto;
 }
 
 .stage-slide {
   position: relative;
-  max-width: min(1100px, max(560px, (100vh - 330px) * 16 / 9));
+  max-width: min(1100px, max(480px, (100dvh - var(--header-height) - 150px) * 16 / 9));
   margin: 0 auto;
 }
 
@@ -1749,30 +2057,67 @@ textarea {
 }
 
 .edit-hint {
-  max-width: min(1100px, max(560px, (100vh - 330px) * 16 / 9));
-  margin: 10px auto 0;
+  max-width: min(1400px, max(480px, (100dvh - var(--header-height) - 150px) * 16 / 9));
+  margin: 12px auto 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   color: var(--muted);
   font-size: 14px;
+}
+
+/* Значок «i» перед подсказкой */
+.edit-hint::before {
+  content: 'i';
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--light);
+  color: var(--blue-dark);
+  font: italic 700 12px/1 Georgia, serif;
 }
 
 .edit-hint.warn {
   color: #8a4b00;
 }
 
+.edit-hint.warn::before {
+  content: '!';
+  background: var(--warn-bg);
+  color: #8a4b00;
+  font-style: normal;
+  font-family: inherit;
+}
+
 .notes-field {
-  max-width: min(1100px, max(560px, (100vh - 330px) * 16 / 9));
-  margin: 16px auto 0;
+  max-width: min(1400px, max(480px, (100dvh - var(--header-height) - 150px) * 16 / 9));
+  margin: 18px auto 0;
   display: grid;
-  gap: 6px;
-  font-weight: 500;
-  font-size: 15px;
+  gap: 8px;
+  padding: 14px 16px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--sh-1);
+  font-weight: 600;
+  font-size: 14.5px;
+  color: var(--navy);
 }
 
 .notes-field textarea {
   font-weight: 400;
+  color: var(--ink);
+
+  /* Поле растёт под текст, длинные заметки прокручиваются вместе с холстом */
   field-sizing: content;
   min-height: 4.5lh;
-  max-height: min(14lh, 25vh);
+  resize: none;
+  background: var(--soft);
+  border-color: transparent;
 }
 
 .bubble-actions {
@@ -2024,7 +2369,7 @@ textarea {
   display: flex;
   flex-direction: column;
   background: var(--white);
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--border);
   min-height: 0;
 }
 
@@ -2033,12 +2378,25 @@ textarea {
   align-items: center;
   justify-content: space-between;
   padding: 10px 10px 10px 18px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border);
 }
 
 .chat-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-size: 17px;
   font-weight: 600;
+  color: var(--navy);
+}
+
+/* Значок ассистента в заголовке чата */
+.chat-head h2::before {
+  content: '';
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: var(--blue-dark) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v11H9l-5 4z'/%3E%3C/svg%3E") center / 16px no-repeat;
 }
 
 .chat-list {
@@ -2084,6 +2442,7 @@ textarea {
 .bubble.assistant {
   align-self: flex-start;
   background: var(--soft);
+  border: 1px solid var(--border);
   border-bottom-left-radius: 4px;
 }
 
@@ -2127,8 +2486,8 @@ textarea {
 }
 
 .chat-form {
-  padding: 10px 16px 14px;
-  border-top: 1px solid var(--line);
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--border);
 }
 
 /* Рамка поля на обёртке: кнопка стоит рядом с textarea, а не поверх её прокрутки */
@@ -2137,9 +2496,10 @@ textarea {
   align-items: flex-end;
   gap: 4px;
   padding: 6px 6px 6px 0;
-  border: 1.5px solid var(--line);
-  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
   background: var(--white);
+  box-shadow: var(--sh-1);
 }
 
 .chat-field:has(textarea:focus-visible) {
@@ -2354,8 +2714,12 @@ button.avatar:focus-visible {
 }
 
 .section-title {
-  margin: 36px 0 16px;
-  font-size: 22px;
+  margin: 8px 0 14px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 
 /* Число слайдов: кнопка с выпадающим окном «Автоматически / Задать вручную» */

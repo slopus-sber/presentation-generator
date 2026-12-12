@@ -26,9 +26,8 @@ from pg_core.models import (
 )
 from pg_core.numbers import find_numbers
 from pg_core.storage import EXPORT_MIME, Storage, export_suffix
-from pg_core.text import plural
 
-from . import composer, context, convert, facts, ingest, privacy, render_pptx, screen
+from . import composer, context, convert, facts, ingest, privacy, render_pptx
 from .llm import LLMProvider
 from .render_docx import render as render_speech
 
@@ -48,8 +47,6 @@ MAX_TITLE_CHARS = 80
 # Меньше этого в файлах — не доклад, а заготовка: генерировать не из чего.
 MIN_SOURCE_CHARS = 200
 MIN_NUMBERS_FOR_DOCUMENT = 3
-# Сколько символов убранного фрагмента показать в предупреждении.
-SAMPLE_CHARS = 80
 
 
 @dataclass
@@ -59,11 +56,6 @@ class Deps:
     llm: LLMProvider
     storage: Storage
     template: Path
-
-
-def _n(n: int, one: str, few: str, many: str) -> str:
-    """Число со словом в нужной форме: 3 упоминания, 5 упоминаний."""
-    return f"{n} {plural(n, one, few, many)}"
 
 
 _SPEAKER_RE = re.compile(
@@ -219,22 +211,13 @@ async def generate(job: GenerateJob, deps: Deps, progress_raw: Progress) -> Deck
     # Тексты этапов — только о том, что происходит, без устройства сервиса:
     # пользователь не технический (решение 2026-12-12).
     await progress(1, "Разбираем содержание")
-    anon_blocks = [(b, privacy.anonymize(b.text, pii)) for b in blocks]
-    request_anon = privacy.anonymize(request, pii)
+    # Докладчик из формы в LLM не уходит, но его ФИО и фамилию скрываем и в тексте.
+    *anon_texts, request_anon = privacy.anonymize_all(
+        [b.text for b in blocks] + [request], pii, [speaker] if speaker else []
+    )
+    anon_blocks = list(zip(blocks, anon_texts, strict=True))
 
     await progress(2, "Продумываем структуру презентации")
-    skipped: list[str] = []
-    if grounded:
-        anon_blocks, dropped = await screen.drop_blocked(deps.llm, anon_blocks)
-        if dropped:
-            sample = dropped[0][:SAMPLE_CHARS].rstrip()
-            parts = _n(len(dropped), "фрагмент", "фрагмента", "фрагментов")
-            skipped = [
-                (
-                    f"Ассистент не смог обработать часть доклада ({parts}): "
-                    f"этот текст не учтён в слайдах. Например: «{sample}…»"
-                )
-            ]
     registry, text = facts.extract(anon_blocks) if grounded else ({}, "")
 
     mode: DeckMode = "grounded" if grounded else "topic"
@@ -280,7 +263,6 @@ async def generate(job: GenerateJob, deps: Deps, progress_raw: Progress) -> Deck
             ),
             *warnings,
         ]
-    warnings = [*skipped, *warnings]
     if materials.truncated:
         warnings = [
             f"Материалы длиннее {ingest.MAX_CHARS:,} символов: ".replace(",", " ")

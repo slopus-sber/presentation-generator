@@ -98,7 +98,7 @@ function ThumbItem({ slide, index, count, on, flash, drag, dropTarget, draggable
     onSelect(index)
   }, [onSelect, index])
   return (
-    <li className={dropTarget ? 'drop-target' : ''}>
+    <li className={`${on ? 'on' : ''}${dropTarget ? ' drop-target' : ''}`.trim()}>
       <span className="tnum">{index + 1}</span>
       <button
         type="button"

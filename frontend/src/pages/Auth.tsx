@@ -117,6 +117,8 @@ function useAuthSubmit(mode: Mode, form: { email: string; password: string; name
   return { error, busy, submit }
 }
 
+const movedLabel = (moved: number) => (moved > 0 ? ` (${moved} ${plural(moved, ['презентация', 'презентации', 'презентаций'])})` : '')
+
 export function Auth() {
   const [params] = useSearchParams()
   const [mode, setMode] = useState<Mode>('login')
@@ -125,14 +127,14 @@ export function Auth() {
   const [name, setName] = useState('')
   const next = nextPath(params.get('next') ?? '')
   const { error, busy, submit } = useAuthSubmit(mode, { email, password, name }, next)
-  const moved = Number(params.get('moved') ?? 0)
-  const movedText = moved > 0 ? ` (${moved} ${plural(moved, ['презентация', 'презентации', 'презентаций'])})` : ''
+  const movedText = movedLabel(Number(params.get('moved') ?? 0))
   const register = mode === 'register'
   return (
     <div className="page auth">
       <Header />
       <main className="wrap narrow">
         <div className="auth-card">
+          <h1 className="auth-title">{register ? 'Создайте аккаунт' : 'Вход в генератор презентаций'}</h1>
           <div className="tabs" role="tablist">
             <Tab mode="login" current={mode} label="Вход" onPick={setMode} />
             <Tab mode="register" current={mode} label="Регистрация" onPick={setMode} />
