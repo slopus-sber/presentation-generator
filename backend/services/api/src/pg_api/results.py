@@ -10,7 +10,7 @@ from pg_core.ops import OpError
 from pg_core.queue import RESULTS_KEY
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import bus, service
+from . import bus, disk, service
 from .db import DeckRow, Export, Project, Run, Session
 
 log = logging.getLogger("api.results")
@@ -71,11 +71,17 @@ async def _edited(db: AsyncSession, res: JobResult, project: Project) -> list[di
 
 async def _exported(db: AsyncSession, res: JobResult, project: Project) -> list[dict]:
     if not res.ok or not res.export_key:
+        if await disk.recall(res.run_id) is not None:
+            return [{"t": "disk", "ok": False, "error": res.error}]
         return [{"t": "export", "ok": False, "error": res.error, "format": res.export_format}]
     fmt = res.export_format or "pptx"
     export = Export(project_id=project.id, revision=res.revision or 0, format=fmt, s3_key=res.export_key)
     db.add(export)
     await db.flush()
+    to_disk = await disk.recall(res.run_id)
+    if to_disk is not None:  # экспорт заказан на Яндекс Диск: загрузим после сохранения строки exports
+        db.info.setdefault("after_commit", []).append(lambda: disk.spawn(project.id, export.id, to_disk))
+        return []
     return [{"t": "export", "ok": True, "export_id": str(export.id), "revision": export.revision, "format": fmt}]
 
 
@@ -89,6 +95,8 @@ async def handle(res: JobResult) -> None:
         handler = {"generate": _generated, "edit": _edited, "export": _exported}[res.kind]
         events = await handler(db, res, project)
         await db.commit()
+        for callback in db.info.pop("after_commit", []):
+            callback()
     if run is not None:
         events.append({"t": "run", "run_id": res.run_id, "kind": res.kind, "status": run.status, "stage": 99, "message": ""})
     for event in events:

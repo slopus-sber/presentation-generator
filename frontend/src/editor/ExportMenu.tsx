@@ -1,18 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ExportFormat } from '../api/types'
+import type { ExportFormat, ExportTarget, YandexStatus } from '../api/types'
 
 const FORMATS: { format: ExportFormat; label: string; hint: string }[] = [
   { format: 'pptx', label: 'PowerPoint (PPTX)', hint: 'Можно редактировать' },
   { format: 'pdf', label: 'PDF', hint: 'Для печати и рассылки' },
 ]
 
+const BUSY: Record<ExportTarget, string> = { pptx: 'Собираем PPTX…', pdf: 'Собираем PDF…', disk: 'Сохраняем на Диск…' }
+
 type Props = {
-  exporting: ExportFormat | null
+  exporting: ExportTarget | null
   disabled: boolean
+  disk: YandexStatus | null
   onExport: (format: ExportFormat) => void
+  onDisk: () => void
+  onDiskDisconnect: () => void
 }
 
-export function ExportMenu({ exporting, disabled, onExport }: Props) {
+export function ExportMenu({ exporting, disabled, disk, onExport, onDisk, onDiskDisconnect }: Props) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -37,7 +42,7 @@ export function ExportMenu({ exporting, disabled, onExport }: Props) {
         onClick={() => setOpen(!open)}
         disabled={disabled || exporting !== null}
       >
-        {exporting ? `Собираем ${exporting.toUpperCase()}…` : 'Скачать'}
+        {exporting ? BUSY[exporting] : 'Скачать'}
         {!exporting && <span className="caret" aria-hidden="true" />}
       </button>
       {open && (
@@ -58,6 +63,39 @@ export function ExportMenu({ exporting, disabled, onExport }: Props) {
               </span>
             </button>
           ))}
+          {disk?.available && (
+            <>
+              <div className="menu-sep" role="separator" />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false)
+                  onDisk()
+                }}
+              >
+                <span className="menu-text">
+                  <span>На Яндекс Диск</span>
+                  <span className="menu-hint">
+                    {disk.connected ? `PPTX в папку приложения${disk.login ? ` · ${disk.login}` : ''}` : 'Войти через Яндекс и сохранить PPTX'}
+                  </span>
+                </span>
+              </button>
+              {disk.connected && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="menu-minor"
+                  onClick={() => {
+                    setOpen(false)
+                    onDiskDisconnect()
+                  }}
+                >
+                  Отключить Яндекс Диск
+                </button>
+              )}
+            </>
+          )}
         </div>
       )}
     </div>

@@ -15,7 +15,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import access
-from .db import Principal, Project, User
+from .db import Principal, Project, User, YandexDisk
 
 COOKIE = "pg_sid"
 COOKIE_MAX_AGE = 60 * 60 * 24 * 90
@@ -77,6 +77,9 @@ async def claim(db: AsyncSession, guest: Principal | None, owner: Principal) -> 
         return 0
     result = await db.execute(update(Project).where(Project.owner_id == guest.id).values(owner_id=owner.id))
     await access.claim_memberships(db, guest.id, owner.id)
+    # Подключённый гостем Яндекс Диск переходит к пользователю, если у того Диска ещё нет.
+    if await db.get(YandexDisk, owner.id) is None:
+        await db.execute(update(YandexDisk).where(YandexDisk.principal_id == guest.id).values(principal_id=owner.id))
     return result.rowcount or 0
 
 

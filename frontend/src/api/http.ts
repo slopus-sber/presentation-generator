@@ -1,4 +1,4 @@
-import type { AccessMode, ChatMessage, ExportFormat, Project, ProjectBrief, Role, Sharing, User } from './types'
+import type { AccessMode, ChatMessage, ExportFormat, Project, ProjectBrief, Role, Sharing, User, YandexStatus } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -67,7 +67,12 @@ export const api = {
   openShared: (token: string) => call<{ id: string; role: Role }>(`/shared/${encodeURIComponent(token)}`, { method: 'POST' }),
   shareUrl: (token: string) => `${location.origin}/s/${token}`,
   sendMessage: (id: string, text: string, slide?: number) => call<ChatMessage>(`/projects/${id}/messages`, json({ text, slide })),
-  requestExport: (id: string, format: ExportFormat) =>
-    call<{ ready: boolean; export_id?: string; run_id?: string }>(`/projects/${id}/exports`, json({ format })),
+  requestExport: (id: string, format: ExportFormat, destination: 'download' | 'yandex_disk' = 'download') =>
+    call<{ ready: boolean; export_id?: string; run_id?: string }>(`/projects/${id}/exports`, json({ format, destination })),
   exportUrl: (exportId: string) => `/api/exports/${exportId}/file`,
+
+  yandexStatus: () => call<YandexStatus>('/integrations/yandex'),
+  // Вход через Яндекс ID: полная навигация, после согласия Яндекс вернёт на next с ?yandex=connected|denied|error
+  yandexLoginUrl: (next: string) => `/api/integrations/yandex/login?next=${encodeURIComponent(next)}`,
+  yandexDisconnect: () => call<void>('/integrations/yandex', { method: 'DELETE' }),
 }

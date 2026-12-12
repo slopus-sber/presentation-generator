@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef } from 'react'
-import { api } from '../api/http'
+import { ApiError, api } from '../api/http'
 import { ProjectSocket, type SocketStatus } from '../api/socket'
-import type { ChatMessage, Deck, ExportFormat, Op, PresenceUser, Project, RunInfo, ServerEvent, Sharing } from '../api/types'
+import type { ChatMessage, Deck, ExportFormat, ExportTarget, Op, PresenceUser, Project, RunInfo, ServerEvent, Sharing } from '../api/types'
 import { applyOp, inverseOp, newId } from '../lib/ops'
 
 // Состояние редактора: документ с ревизией сервера, неподтверждённые правки, стеки отмены и повтора,
@@ -11,6 +11,7 @@ import { applyOp, inverseOp, newId } from '../lib/ops'
 
 type Step = { ops: Op[]; inverse: Op[]; label: string }
 type Pending = { cid: string; ops: Op[] }
+export type NoticeLink = { href: string; label: string; external?: boolean }
 
 export type EditorState = {
   project: Project | null
@@ -24,7 +25,8 @@ export type EditorState = {
   socket: SocketStatus
   error: string | null
   notice: string | null
-  exporting: ExportFormat | null // формат файла, который сейчас собирается
+  noticeLink: NoticeLink | null // ссылка в уведомлении, например «Открыть на Диске»
+  exporting: ExportTarget | null // что сейчас собирается
   aiChange: { slideId: string | null; at: number } | null // последняя правка ассистента — к ней переходит редактор
   me: { conn: string; principal: string } | null // это соединение — чтобы не показывать себя среди соавторов
   presence: PresenceUser[]
@@ -42,8 +44,8 @@ type Action =
   | { type: 'run'; run: RunInfo | null }
   | { type: 'socket'; status: SocketStatus }
   | { type: 'error'; error: string | null }
-  | { type: 'notice'; notice: string | null }
-  | { type: 'exporting'; value: ExportFormat | null }
+  | { type: 'notice'; notice: string | null; link?: NoticeLink | undefined }
+  | { type: 'exporting'; value: ExportTarget | null }
   | { type: 'me'; conn: string; principal: string }
   | { type: 'presence'; users: PresenceUser[] }
   | { type: 'sharing'; sharing: Sharing }
@@ -61,6 +63,7 @@ const initial: EditorState = {
   socket: 'connecting',
   error: null,
   notice: null,
+  noticeLink: null,
   exporting: null,
   aiChange: null,
   me: null,
@@ -127,7 +130,7 @@ function reducer(s: EditorState, a: Action): EditorState {
       }
     }
     case 'reset':
-      return { ...s, deck: a.deck, revision: a.revision, pending: [], undo: [], redo: [], notice: a.notice }
+      return { ...s, deck: a.deck, revision: a.revision, pending: [], undo: [], redo: [], notice: a.notice, noticeLink: null }
     case 'deck':
       return { ...s, deck: a.deck, revision: a.revision, pending: [], undo: [], redo: [] }
     case 'message':
@@ -139,7 +142,7 @@ function reducer(s: EditorState, a: Action): EditorState {
     case 'error':
       return { ...s, error: a.error }
     case 'notice':
-      return { ...s, notice: a.notice }
+      return { ...s, notice: a.notice, noticeLink: a.link ?? null }
     case 'exporting':
       return { ...s, exporting: a.value }
     case 'me':
@@ -162,6 +165,7 @@ export function useEditor(projectId: string) {
   }, [state])
   const myCids = useRef(new Set<string>())
   const waitingExport = useRef<ExportFormat | null>(null)
+  const waitingDisk = useRef(false)
 
   const load = useCallback(async () => {
     try {
@@ -207,7 +211,7 @@ export function useEditor(projectId: string) {
           break
         case 'run':
           if (e.kind === 'export') {
-            if (e.status === 'error') dispatch({ type: 'exporting', value: null })
+            if (e.status === 'error' && !waitingDisk.current) dispatch({ type: 'exporting', value: null })
             break
           }
           dispatch({ type: 'run', run: e.status === 'done' || e.status === 'error' ? null : e })
@@ -221,6 +225,15 @@ export function useEditor(projectId: string) {
         case 'access':
           if (e.role === null) dispatch({ type: 'revoked' })
           else load() // роль или режим ссылки изменились — перечитываем проект с новыми правами
+          break
+        case 'disk':
+          if (!waitingDisk.current) break
+          waitingDisk.current = false
+          dispatch({ type: 'exporting', value: null })
+          if (e.ok) dispatch({ type: 'notice', notice: `Сохранено на Яндекс Диск: «${e.name}»`, link: e.url ? { href: e.url, label: 'Открыть в Яндекс Документах', external: true } : undefined })
+          else if (e.reconnect)
+            dispatch({ type: 'notice', notice: e.error ?? 'Подключите Яндекс Диск заново.', link: { href: api.yandexLoginUrl(`/p/${projectId}?then=disk`), label: 'Подключить заново' } })
+          else dispatch({ type: 'notice', notice: e.error ?? 'Не получилось сохранить на Яндекс Диск.' })
           break
         case 'export':
           if (!waitingExport.current || (e.format && e.format !== waitingExport.current)) break
@@ -295,7 +308,25 @@ export function useEditor(projectId: string) {
     [projectId, download],
   )
 
-  const setSharing = useCallback((sharing: Sharing) => dispatch({ type: 'sharing', sharing }), [])
+  // PPTX — в папку приложения на Яндекс Диске; без подключённого Диска — сначала вход через Яндекс ID
+  const exportToDisk = useCallback(async () => {
+    const login = () => window.location.assign(api.yandexLoginUrl(`/p/${projectId}?then=disk`))
+    dispatch({ type: 'exporting', value: 'disk' })
+    try {
+      const status = await api.yandexStatus()
+      if (!status.connected) return login()
+      waitingDisk.current = true
+      await api.requestExport(projectId, 'pptx', 'yandex_disk')
+    } catch (e) {
+      waitingDisk.current = false
+      if (e instanceof ApiError && e.status === 409 && e.message.includes('Яндекс')) return login()
+      dispatch({ type: 'exporting', value: null })
+      dispatch({ type: 'notice', notice: (e as Error).message })
+    }
+  }, [projectId])
 
-  return { state, commit, undo, redo, send, exportDeck, setSharing, dismissNotice: () => dispatch({ type: 'notice', notice: null }) }
+  const setSharing = useCallback((sharing: Sharing) => dispatch({ type: 'sharing', sharing }), [])
+  const notify = useCallback((notice: string) => dispatch({ type: 'notice', notice }), [])
+
+  return { state, commit, undo, redo, send, exportDeck, exportToDisk, notify, setSharing, dismissNotice: () => dispatch({ type: 'notice', notice: null }) }
 }

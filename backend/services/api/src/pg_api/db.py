@@ -131,3 +131,15 @@ class Export(Base):
     format: Mapped[str] = mapped_column(String(10), default="pptx")  # pptx | pdf
     s3_key: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = _created()
+
+
+class YandexDisk(Base):
+    """Подключённый Яндекс Диск владельца: OAuth-токены (зашифрованы) с доступом только к папке приложения."""
+
+    __tablename__ = "yandex_disk"
+    principal_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("principals.id", ondelete="CASCADE"), primary_key=True)
+    login: Mapped[str] = mapped_column(String(200), default="")
+    access_token: Mapped[str] = mapped_column(Text)
+    refresh_token: Mapped[str] = mapped_column(Text)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created()

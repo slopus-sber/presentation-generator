@@ -857,6 +857,20 @@ textarea {
   font-size: 13px;
   color: var(--muted);
 }
+.menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
+}
+.menu button.menu-minor {
+  min-height: 36px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.notice a {
+  font-weight: 600;
+  margin-left: 8px;
+}
 .caret {
   width: 0;
   height: 0;

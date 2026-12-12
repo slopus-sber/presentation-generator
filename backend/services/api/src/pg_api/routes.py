@@ -4,19 +4,19 @@ import re
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import RedirectResponse, StreamingResponse
 from pg_core.models import Deck, EditJob, ExportFormat, ExportJob, GenerateJob, SourceFile
 from pg_core.storage import EXPORT_MIME, Storage
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import access, auth, bus, service
-from .db import DeckRow, Export, Message, Principal, Project, ProjectMember, Run, Session, Source, User
+from . import access, auth, bus, disk, service, yandex
+from .db import DeckRow, Export, Message, Principal, Project, ProjectMember, Run, Session, Source, User, YandexDisk
 
 ALLOWED = {".docx", ".pdf", ".pptx", ".txt", ".md"}
 MAX_FILE_MB = 30
@@ -343,13 +343,17 @@ async def post_message(project_id: str, body: MessageIn, db: Db, principal: Me) 
 
 class ExportRequest(BaseModel):
     format: ExportFormat = "pptx"
+    destination: Literal["download", "yandex_disk"] = "download"
 
 
 @router.post("/projects/{project_id}/exports")
 async def request_export(project_id: str, db: Db, principal: Me, body: ExportRequest | None = None) -> dict[str, Any]:
     """Готовый файл (PPTX или PDF) для текущей ревизии или запуск сборки; о готовности сообщит WebSocket (событие export)."""
-    fmt = (body or ExportRequest()).format
+    body = body or ExportRequest()
+    fmt, to_disk = body.format, body.destination == "yandex_disk"
     project, _ = await _open(db, principal, project_id, "viewer")
+    if to_disk and await db.get(YandexDisk, principal.id) is None:
+        raise HTTPException(409, "Подключите Яндекс Диск")
     deck_row = await db.get(DeckRow, project.id)
     if deck_row is None:
         raise HTTPException(409, "Презентация ещё не готова")
@@ -359,10 +363,15 @@ async def request_export(project_id: str, db: Db, principal: Me, body: ExportReq
         )
     ).scalar_one_or_none()
     if ready:
+        if to_disk:
+            disk.spawn(project.id, ready.id, principal.id)
+            return {"ready": False, "uploading": True, "format": fmt}
         return {"ready": True, "export_id": str(ready.id), "format": fmt}
     run = Run(project_id=project.id, kind="export", status="queued", revision=deck_row.revision)
     db.add(run)
     await db.commit()
+    if to_disk:
+        await disk.remember(str(run.id), principal.id)
     await bus.enqueue(
         ExportJob(
             run_id=str(run.id),
@@ -391,6 +400,69 @@ async def download_export(export_id: str, db: Db, principal: Me) -> StreamingRes
         media_type=EXPORT_MIME[export.format],
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}.{export.format}"},
     )
+
+
+# --- Яндекс Диск ---
+
+
+def _with_param(path: str, key: str, value: str) -> str:
+    return f"{path}{'&' if '?' in path else '?'}{key}={value}"
+
+
+@router.get("/integrations/yandex")
+async def yandex_status(db: Db, principal: Me) -> dict[str, Any]:
+    link = await db.get(YandexDisk, principal.id)
+    return {"available": yandex.configured(), "connected": link is not None, "login": link.login if link else ""}
+
+
+@router.get("/integrations/yandex/login")
+async def yandex_login(request: Request, principal: Me, next: str = "/") -> RedirectResponse:
+    """Уводит на страницу входа Яндекса; после согласия Яндекс вернёт пользователя в callback."""
+    if not yandex.configured():
+        raise HTTPException(503, "Яндекс Диск не настроен на сервере")
+    if not next.startswith("/") or next.startswith("//"):
+        next = "/"
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host", "localhost")
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+    url = await yandex.start(principal.id, next, yandex.redirect_uri(host, proto))
+    return RedirectResponse(url, status_code=302)
+
+
+@router.get("/integrations/yandex/callback")
+async def yandex_callback(db: Db, state: str = "", code: str = "", error: str = "") -> RedirectResponse:
+    # Владелец берётся из state, а не из cookie: state одноразовый, случайный и живёт 10 минут,
+    # поэтому токены попадают к тому, кто начал вход. Cookie на возврате с Яндекса может не прийти
+    # (так ведут себя некоторые встроенные браузеры), а новую cookie callback не ставит.
+    saved = await yandex.take_state(state) if state else None
+    principal = await db.get(Principal, uuid.UUID(saved["principal"])) if saved else None
+    if saved is None or principal is None:
+        return RedirectResponse("/?yandex=error", status_code=302)
+    next_path = saved["next"]
+    if error or not code:  # пользователь нажал «Отмена» или Яндекс вернул ошибку
+        return RedirectResponse(_with_param(next_path, "yandex", "denied"), status_code=302)
+    try:
+        tokens = await yandex.exchange(code, saved["verifier"])
+        try:
+            login = await yandex.login(tokens.access)
+        except yandex.DiskError:
+            login = ""
+    except yandex.DiskError:
+        return RedirectResponse(_with_param(next_path, "yandex", "error"), status_code=302)
+    link = await db.get(YandexDisk, principal.id) or YandexDisk(principal_id=principal.id)
+    link.login, link.expires_at = login, tokens.expires_at
+    link.access_token, link.refresh_token = yandex.seal(tokens.access), yandex.seal(tokens.refresh)
+    db.add(link)
+    await db.commit()
+    return RedirectResponse(_with_param(next_path, "yandex", "connected"), status_code=302)
+
+
+@router.delete("/integrations/yandex", status_code=204)
+async def yandex_disconnect(db: Db, principal: Me) -> Response:
+    link = await db.get(YandexDisk, principal.id)
+    if link is not None:
+        await db.delete(link)
+        await db.commit()
+    return Response(status_code=204)
 
 
 @router.get("/health")
