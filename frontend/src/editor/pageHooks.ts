@@ -283,3 +283,4 @@ export function useDeleteUndo(lastLabel: string | undefined, undo: () => void, s
 
 export { useCheck } from './useCheck'
 export { useTargetedSend } from './useTargets'
+export { useAgentView } from './useEditReveal'

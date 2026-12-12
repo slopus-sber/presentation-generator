@@ -219,3 +219,4 @@ export function TargetLayer({ root, slide, targets, picking, onToggle, onRemove 
     </div>
   )
 }
+export type { Targets } from './useTargets'

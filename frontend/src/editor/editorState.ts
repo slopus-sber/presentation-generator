@@ -31,7 +31,8 @@ export type EditorState = {
   // Что сейчас собирается.
   exporting: ExportTarget | null
   // Последняя правка ассистента — к ней переходит редактор.
-  aiChange: { slideId: string | null; at: number } | null
+  // before — документ до правки: по нему редактор показывает, что изменилось.
+  aiChange: { slideId: string | null; at: number; before: Deck } | null
   // Это соединение — чтобы не показывать себя среди соавторов.
   me: { conn: string; principal: string } | null
   presence: PresenceUser[]
@@ -175,7 +176,7 @@ function onRemote(s: EditorState, a: Extract<Action, { type: 'remote' }>): Edito
     revision: Math.max(s.revision, a.revision),
     undo: [...s.undo.slice(-99), { ops: a.ops, inverse, label: 'правка ассистента' }],
     redo: [],
-    aiChange: { slideId: changed?.id ?? null, at: Date.now() },
+    aiChange: { slideId: changed?.id ?? null, at: Date.now(), before: s.deck },
   }
 }
 

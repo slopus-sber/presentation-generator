@@ -4,7 +4,7 @@ import { EditorTop } from './EditorTop'
 import { NoDeck } from './GenerationProgress'
 import { LiveGeneration } from './LiveGeneration'
 import { Notice } from './Notices'
-import { useAiFlash, useChatOpen, useCheck, useDeleteUndo, useLeaveWarning, useLiveGeneration, useTargetedSend, useUndoKeys, useYandexDisk } from './pageHooks'
+import { useAgentView, useAiFlash, useChatOpen, useCheck, useDeleteUndo, useLeaveWarning, useLiveGeneration, useTargetedSend, useUndoKeys, useYandexDisk } from './pageHooks'
 import { SidePanel } from './SidePanel'
 import type { useEditor } from './useEditor'
 import { useSlideActions } from './useSlideActions'
@@ -109,6 +109,7 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
   const { chatOpen, toggleChatOnly, openChat, closeChat, sendText, showChat, check } = useSide(editor, index)
   const { sel, send } = useTargetedSend(slides, showChat, sendText)
   const { flash, showAi } = useAiFlash(state.aiChange, slides, setCurrent)
+  const agent = useAgentView(state, slides, setCurrent)
   const { disk, disconnect } = useYandexDisk(id, exportToDisk, notify)
   const gen = useLiveGeneration(state)
   const { showDeck, toolbar, idle, aiStrip, pageClass, bodyClass } = editorView(state, gen, readOnly, { chat: chatOpen, check: check.open })
@@ -126,7 +127,7 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
       {toolbar && <EditorToolbar state={state} slide={slide} index={index} count={slides.length} actions={actions} undo={undo} redo={redo} sel={sel} />}
       {state.notice !== null && <Notice notice={state.notice} link={state.noticeLink} onDismiss={dismissNotice} />}
       <div className={bodyClass}>
-        {showDeck && <Workspace slides={slides} slide={slide} index={index} readOnly={readOnly} deleted={deleted} cursors={editor.cursors} flash={flash} actions={actions} onSelect={setCurrent} unconfirmed={check.unconfirmed} onOpenCheck={check.show} sel={sel} />}
+        {showDeck && <Workspace slides={slides} slide={slide} index={index} readOnly={readOnly} deleted={deleted} cursors={editor.cursors} flash={flash} actions={actions} unconfirmed={check.unconfirmed} onOpenCheck={check.show} sel={sel} agent={agent} />}
         {gen.show && (
           <main className="live-main">
             <LiveGeneration draft={gen.draft} run={gen.run} planned={gen.planned} stages={gen.stages} finished={gen.finished} onDone={gen.finish} />
