@@ -1438,9 +1438,13 @@ textarea {
   border-color: var(--blue);
 }
 
+/* Меню длиннее окна: прокручивается само, страница под ним не едет */
 .menu.kinds {
   min-width: 250px;
   gap: 4px;
+  max-height: calc(100dvh - 190px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .menu-group {
