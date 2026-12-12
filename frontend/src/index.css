@@ -94,6 +94,8 @@ a {
 .ico.i-share { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='18' cy='5' r='3'/%3E%3Ccircle cx='6' cy='12' r='3'/%3E%3Ccircle cx='18' cy='19' r='3'/%3E%3Cpath d='m8.6 13.5 6.8 4M15.4 6.5l-6.8 4'/%3E%3C/svg%3E"); }
 .ico.close { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E"); }
 .ico.send { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V5M5 12l7-7 7 7'/%3E%3C/svg%3E"); }
+.ico.mic { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='2' width='6' height='12' rx='3'/%3E%3Cpath d='M19 10v1a7 7 0 0 1-14 0v-1M12 18v4'/%3E%3C/svg%3E"); }
+.ico.stop { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='6' y='6' width='12' height='12' rx='2.5' fill='black'/%3E%3C/svg%3E"); }
 
 .clip {
   display: inline-block;
@@ -590,11 +592,23 @@ textarea {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 10px 8px;
+}
+
+/* Запас ширины, чтобы микрофон и «Создать» оставались в одной строке с остальными кнопками */
+.composer-bar .linkbtn {
+  padding-inline: 0;
+}
+
+/* Микрофон и «Создать» — одна группа справа: при переносе строки не разъезжаются */
+.composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .composer .send {
-  margin-left: auto;
   min-width: 110px;
 }
 
@@ -1920,6 +1934,58 @@ textarea {
   select::picker-icon {
     transition: none;
   }
+}
+
+/* Голосовой ввод: круглая кнопка микрофона; во время записи она оранжевая и «дышит» кольцом */
+.icon-btn.voice {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  color: var(--blue-dark);
+}
+
+.composer .icon-btn.voice {
+  width: 44px;
+  height: 44px;
+  border-color: var(--line);
+}
+
+.icon-btn.voice:disabled {
+  cursor: progress;
+}
+
+.icon-btn.voice:hover:not(:disabled) {
+  border-color: var(--blue);
+  background: var(--light);
+}
+
+.icon-btn.voice.recording,
+.icon-btn.voice.recording:hover:not(:disabled) {
+  border-color: var(--orange);
+  background: #fff3e6;
+  color: #c2410c;
+  animation: rec-ring 1.6s ease-out infinite;
+}
+
+@keyframes rec-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgb(249 151 70 / 55%);
+  }
+
+  100% {
+    box-shadow: 0 0 0 10px rgb(249 151 70 / 0%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice.recording {
+    animation: none;
+  }
+}
+
+.chat-hint.err {
+  color: #9a3412;
 }
 
 /* Чат */

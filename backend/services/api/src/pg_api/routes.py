@@ -36,7 +36,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import access, auth, bus, disk, service, yandex
+from . import access, auth, bus, disk, service, speech, yandex
 from .db import (
     DeckRow,
     Export,
@@ -55,6 +55,8 @@ ALLOWED = {".docx", ".pdf", ".pptx", ".txt", ".md"}
 MAX_FILE_MB = 30
 MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024
 MAX_FILES = 10
+# Запись голоса: лимит Whisper — 25 МБ, это десятки минут речи в Opus.
+MAX_VOICE_BYTES = 25 * 1024 * 1024
 MIN_PASSWORD = 8
 
 router = APIRouter(prefix="/api")
@@ -511,6 +513,34 @@ async def reset_link(project_id: str, db: Db, principal: Me) -> dict[str, Any]:
     await db.commit()
     await access.notify(project.id)
     return _sharing_view(project, role)
+
+
+@router.post(
+    "/speech",
+    responses={
+        413: {"description": "Запись больше допустимого размера"},
+        502: {"description": "Сервис распознавания не ответил"},
+        503: {"description": "Голосовой ввод не настроен"},
+    },
+)
+async def transcribe_speech(
+    _: Me, audio: Annotated[UploadFile, File()]
+) -> dict[str, str]:
+    """Запись голоса из браузера в текст."""
+    if not speech.configured():
+        raise HTTPException(503, "Голосовой ввод сейчас недоступен. Напечатайте текст.")
+    data = await audio.read(MAX_VOICE_BYTES + 1)
+    if len(data) > MAX_VOICE_BYTES:
+        raise HTTPException(
+            413, "Запись слишком длинная. Надиктуйте текст частями, по несколько минут."
+        )
+    try:
+        text = await speech.transcribe(
+            data, audio.filename or "voice.webm", audio.content_type or "audio/webm"
+        )
+    except speech.SpeechError as e:
+        raise HTTPException(502, str(e)) from e
+    return {"text": text}
 
 
 @router.post(
