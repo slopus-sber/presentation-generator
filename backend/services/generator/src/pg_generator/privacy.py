@@ -1,12 +1,15 @@
 """Обезличивание: персональные данные заменяются метками до любого обращения к LLM.
 
 Детекторы — регулярные выражения для ФИО в форме «Фамилия И. О.», «И. О. Фамилия»,
-«Фамилия Имя Отчество», телефонов, email, СНИЛС. Карта замен хранится в контексте
-проекта в зашифрованном виде и применяется в обратную сторону перед показом
-пользователю.
+«Фамилия Имя Отчество», «Имя Отчество Фамилия», «Имя Фамилия», телефонов, email,
+СНИЛС, паспорта, ИНН, даты рождения и домашнего адреса. Фамилия человека, уже
+найденного в полной форме, скрывается и там, где она написана одна. Карта замен
+хранится в контексте проекта в зашифрованном виде и применяется в обратную сторону
+перед показом пользователю.
 """
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
@@ -19,9 +22,10 @@ _SURNAME = rf"[{_UP}][{_LO}]+(?:-[{_UP}][{_LO}]+)?"
 _NAME = rf"[{_UP}][{_LO}]+"
 _INIT = rf"[{_UP}]\.\s?[{_UP}]\."
 # Отчество в любом падеже: Иванович(а, у, ем), Ивановна(ы, е, ой), Ильич,
-# Кузьминична; «оглы», «кызы» — отдельным словом.
+# Кузьминична; «оглы», «кызы» — отдельным словом. Женское — только -овн/-евн/-ичн:
+# с любым «вн» отчеством считались «Главное», «Основная».
 _PATRONYMIC = (
-    rf"(?:[{_UP}][{_LO}]*(?:вич|ич|вн|чн)[{_LO}]{{0,3}}"
+    rf"(?:[{_UP}][{_LO}]*(?:вич|ич|овн|евн|ичн)[{_LO}]{{0,3}}"
     rf"|[{_UP}][{_LO}]+\s(?:оглы|кызы))"
 )
 # Фамилия с типичным окончанием — для форм без отчества («Иван Петров»,
@@ -41,12 +45,26 @@ _FIRST_NAMES = (
     "Валентин|Вер|Виктори|Галин|Дарь|Ев|Евгени|Екатерин|Елен|Елизавет|Жанн|"
     "Зо|Ирин|Кристин|Ксени|Лари|Лиди|Любов|Людмил|Мари|Марин|Маргарит|"
     "Надежд|Натали|Нин|Оксан|Ольг|Полин|Светлан|Софь|Софи|Тамар|Татьян|"
-    "Ульян|Юли|Яна|Ян"
+    "Ульян|Юли|Яна|Ян|"
+    # Имена, частые в Свердловской области, и формы с мягким знаком
+    "Наталь|Аксинь|Агат|Аделин|Айгул|Алевтин|Алён|Ален|Алис|Алсу|"
+    "Альбин|Амин|Анжел|Антонин|Арин|Асел|Варвар|Василис|Венер|Вероник|"
+    "Владислав|Гульнар|Гузел|Диан|Дарин|Злат|Зарин|Зульфи|Инн|Карин|Кира|Лейл|"
+    "Лиан|Лили|Луиз|Майя|Милан|Милен|Мирослав|Нелли|Регин|Рената|Рит|Роз|"
+    "Сабин|Снежан|Стефани|Таиси|Фатим|Эвелин|Элеонор|Элин|Эльвир|Эльмир|Эмили|"
+    "Ясмин|Айдар|Азат|Айрат|Альберт|Арсени|Арслан|Богдан|Булат|Глеб|Давид|Данил|"
+    "Динар|Захар|Ильдар|Ильнур|Ильяс|Камил|Лев|Льв|Марат|Марк|Матве|Назар|Платон|"
+    "Радик|Рамил|Ренат|Ринат|Рустам|Савели|Святослав|Семён|Семен|Тимофе|Филипп|"
+    "Эдуард|Эльдар|Эмил|Яков|Всеволод|Герман|Ефим|Игнат|Мирон|Прохор|Тагир|Фарид|"
+    "Шамил|Рафаэл|Рашид|Салават|Эрик|Ахмед|Магомед|Алишер"
 )
 _FIRST = rf"(?:{_FIRST_NAMES})[{_LO}]{{0,3}}"
 
-# Метка места в PATTERNS, где выполняется проход по упоминаниям с инициалами.
-_INITIALS_PASS = re.compile(r"(?!)")
+# Метки мест в PATTERNS, где выполняются особые проходы: полные ФИО с отчеством
+# и упоминания с инициалами. Выражения разные: re кэширует одинаковые, и проверка
+# «is» перепутала бы метки.
+_FULL_NAMES_PASS = re.compile(r"(?!)full-names")
+_INITIALS_PASS = re.compile(r"(?!)initials")
 
 PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("EMAIL", re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")),
@@ -56,6 +74,24 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         re.compile(r"(?i)СНИЛС[:\s№]*\d{3}[\s-]?\d{3}[\s-]?\d{3}[\s-]?\d{2}(?!\d)"),
     ),
     ("СНИЛС", re.compile(r"(?<![\d\w])\d{3}-\d{3}-\d{3}[\s-]\d{2}(?!\d)")),
+    # Дата рождения — только со словом-ключом; само слово остаётся (группа v).
+    (
+        "РОЖДЕНИЕ",
+        re.compile(
+            r"(?i)(?:дат[аеыу]\s+рождения|д\.\s?р\.|родил(?:ся|ась))[:\s]*"
+            r"(?P<v>\d{1,2}\.\d{1,2}\.\d{2,4}|\d{1,2}\s+[а-яё]+\s+\d{4}(?:\s?г\.)?)"
+        ),
+    ),
+    ("РОЖДЕНИЕ", re.compile(r"(?<![\d\w])\d{4}\s?г\.\s?р\.")),
+    # Домашний адрес: улица, дом и квартира. Адреса школ без квартиры не трогаем.
+    (
+        "АДРЕС",
+        re.compile(
+            r"(?i)(?:ул\.|улиц[аеы]|пр-т|просп\.|проспект|пер\.|переул[оке]к|"
+            r"б-р|бульвар|ш\.|шоссе)\s*[А-ЯЁ0-9][^,\n]{1,40},\s*(?:д\.|дом)\s*"
+            r"\d+[а-яё]?(?:\s*[/к]\s*\d+)?,?\s*(?:кв\.|квартира)\s*\d+"
+        ),
+    ),
     (
         "ПАСПОРТ",
         re.compile(r"(?i)паспорт\w*[^\d\n]{0,20}\d{2}\s?\d{2}\s?№?\s?\d{6}(?!\d)"),
@@ -71,8 +107,9 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ),
     ("ТЕЛЕФОН", re.compile(r"(?<![\d\w])\(\d{3,5}\)\s*\d{1,3}(?:-?\d{2}){2}(?!\d)")),
     ("ТЕЛЕФОН", re.compile(r"(?<![\d\w.,])\d{3}-\d{2}-\d{2}(?![\d-])")),
-    ("ФИО", re.compile(rf"{_NB}{_SURNAME}\s+{_NAME}\s+{_PATRONYMIC}{_NE}")),
-    ("ФИО", re.compile(rf"{_NB}{_NAME}\s+{_PATRONYMIC}\s+{_SURNAME_TYPED}{_NE}")),
+    # «Фамилия Имя Отчество», «Имя Отчество Фамилия», «Имя Отчество» — особым
+    # проходом, см. _full_name_spans.
+    ("ФИО", _FULL_NAMES_PASS),
     # ФИО заглавными буквами
     (
         "ФИО",
@@ -147,7 +184,8 @@ class PiiMap:
         Нужно для текста, который вернулся из документа.
         """
         for label, value in sorted(self.by_label.items(), key=lambda kv: -len(kv[1])):
-            text = text.replace(value, label)
+            # Только целым словом: «Ким» не должен задеть «Кимберли».
+            text = re.sub(rf"(?<!\w){re.escape(value)}(?!\w)", label, text)
         return text
 
     def restore(self, text: str) -> str:
@@ -160,8 +198,107 @@ class PiiMap:
 
 
 def _label(pii: PiiMap, kind: str, m: re.Match[str]) -> str:
-    """Метка для найденного значения вида kind."""
-    return pii.label_for(kind, m.group())
+    """Метка для найденного значения вида kind.
+
+    Есть группа v — скрывается только она, слово-ключ остаётся в тексте.
+    """
+    if "v" not in m.re.groupindex:
+        return pii.label_for(kind, m.group())
+    whole, (start, end) = m.group(), m.span("v")
+    head, tail = whole[: start - m.start()], whole[end - m.start() :]
+    return head + pii.label_for(kind, m.group("v")) + tail
+
+
+# Слова перед «Имя Отчество», которые не фамилия: обращения, должности.
+_NOT_SURNAME = frozenset(
+    [
+        "уважаемый",
+        "уважаемая",
+        "уважаемые",
+        "глубокоуважаемый",
+        "глубокоуважаемая",
+        "дорогой",
+        "дорогая",
+        "дорогие",
+        "директор",
+        "директора",
+        "министр",
+        "министра",
+        "учитель",
+        "учителя",
+        "педагог",
+        "заместитель",
+        "председатель",
+        "руководитель",
+        "начальник",
+        "ректор",
+        "губернатор",
+        "глава",
+        "победитель",
+        "победительница",
+        "призёр",
+        "призер",
+        "ученик",
+        "ученица",
+        "студент",
+        "студентка",
+        "выпускник",
+        "выпускница",
+        "наставник",
+        "куратор",
+        "методист",
+        "автор",
+        "докладчик",
+        "спикер",
+        "эксперт",
+        "господин",
+        "госпожа",
+        "коллега",
+        "коллеги",
+        "спасибо",
+        "слово",
+    ]
+)
+# Глагол в начале фразы: «Выступила», «Поздравляем», «Отметил».
+_VERB_END = re.compile(r"(?:ла|ли|ло|ал|ил|ел|ял|ем|им|ет|ит|ют|ят|ут)$")
+_VERB_MIN = 5
+_NAME_PATR = re.compile(rf"{_NB}{_NAME}\s+{_PATRONYMIC}{_NE}")
+_WORD_BEFORE = re.compile(rf"{_NB}({_SURNAME})\s+$")
+_WORD_AFTER = re.compile(rf"\s+({_SURNAME}){_NE}")
+
+
+def _surname_like(word: str) -> bool:
+    """Слово рядом с «Имя Отчество» может быть фамилией."""
+    low = word.lower()
+    if low in _NOT_SURNAME:
+        return False
+    return len(word) < _VERB_MIN or not _VERB_END.search(low)
+
+
+def _full_name_spans(text: str) -> list[tuple[int, int]]:
+    """Полные ФИО с отчеством: ядро «Имя Отчество» и фамилия рядом.
+
+    Фамилия с типичным окончанием перед ядром или после него выигрывает: в
+    «Выступила Елена Викторовна Смирнова» фамилия — «Смирнова», а не первое
+    слово фразы. Глагол или обращение перед ядром остаются в тексте.
+    """
+    spans: list[tuple[int, int]] = []
+    for m in _NAME_PATR.finditer(text):
+        start, end = m.span()
+        if spans and start < spans[-1][1]:
+            continue
+        before = _WORD_BEFORE.search(text, max(0, start - 40), start)
+        after = _WORD_AFTER.match(text, end)
+        prev = before.group(1) if before else ""
+        nxt = after.group(1) if after else ""
+        if before and _SURNAME_LIKE.fullmatch(prev):
+            start = before.start(1)
+        elif after and _surname_like(nxt):
+            end = after.end(1)
+        elif before and _surname_like(prev):
+            start = before.start(1)
+        spans.append((start, end))
+    return spans
 
 
 # «Фамилия И. О.» и «И. О. Фамилия». Ищутся вместе: в «Директор И. В. Смирнов»
@@ -190,21 +327,97 @@ def _initials_spans(text: str) -> list[tuple[int, int]]:
 
 
 def anonymize(text: str, pii: PiiMap) -> str:
-    """Текст с метками вместо ФИО и контактов; карта пополняется."""
+    """Текст с метками вместо ФИО и контактов; карта пополняется.
+
+    Повторный вызов на уже обезличенном тексте безопасен: так скрываются фамилии,
+    которые встретились раньше полного ФИО (например, в другом файле).
+    """
     text = pii.hide_known(text)
     for kind, pattern in PATTERNS:
         if pattern is _INITIALS_PASS:
-            text = _hide_initials(text, pii)
+            text = _hide_spans(text, pii, _initials_spans(text))
+        elif pattern is _FULL_NAMES_PASS:
+            text = _hide_spans(text, pii, _full_name_spans(text))
         else:
             text = pattern.sub(partial(_label, pii, kind), text)
-    return text
+    return _hide_surnames(text, pii)
 
 
-def _hide_initials(text: str, pii: PiiMap) -> str:
-    """Заменяет упоминания с инициалами метками по порядку в тексте."""
+def anonymize_all(
+    texts: Sequence[str], pii: PiiMap, known: Sequence[str] = ()
+) -> list[str]:
+    """Обезличивает несколько текстов одного проекта.
+
+    known — имена, известные заранее (докладчик из формы): их фамилии скрываются
+    во всех текстах. Второй проход скрывает фамилию, написанную в первом тексте
+    одной, если полностью человек назван только в следующем.
+    """
+    for name in known:
+        anonymize(name, pii)
+    first = [anonymize(t, pii) for t in texts]
+    return [anonymize(t, pii) for t in first]
+
+
+def _hide_spans(text: str, pii: PiiMap, spans: list[tuple[int, int]]) -> str:
+    """Заменяет найденные упоминания ФИО метками по порядку в тексте."""
     parts: list[str] = []
     pos = 0
-    for start, end in _initials_spans(text):
+    for start, end in spans:
         parts += [text[pos:start], pii.label_for("ФИО", text[start:end])]
         pos = end
     return "".join([*parts, text[pos:]])
+
+
+# Основа фамилии: «Иванов», «Иванова», «Ивановой» → «Иванов».
+_STEM = re.compile(r"^(.+?(?:ов|ев|ёв|ин|ын|ск|цк))[а-яё]{0,3}$")
+# «Ким», «Пак» — короче трёх букв фамилию со словом не различить.
+_MIN_SURNAME = 3
+# Фамилия и ещё хотя бы имя или инициал: одно слово — не полная форма.
+_MIN_PARTS = 2
+_GIVEN = re.compile(rf"(?:{_FIRST_NAMES})[{_LO}]{{0,3}}")
+_PATRONYMIC_RE = re.compile(_PATRONYMIC)
+
+
+def _surnames(pii: PiiMap) -> set[str]:
+    """Фамилии людей, найденных в полной форме: с именем, отчеством или инициалами."""
+    out: set[str] = set()
+    for label, value in pii.by_label.items():
+        if not label.startswith("[ФИО_"):
+            continue
+        words = re.findall(rf"[{_UP}][{_LO}]+(?:-[{_UP}][{_LO}]+)?", value)
+        inits = re.findall(rf"[{_UP}]\.", value)
+        if len(words) + len(inits) < _MIN_PARTS:
+            continue
+        surname = _pick_surname([w for w in words if not _PATRONYMIC_RE.fullmatch(w)])
+        if surname and len(surname) >= _MIN_SURNAME:
+            out.add(surname)
+    return out
+
+
+def _pick_surname(words: list[str]) -> str | None:
+    """Какое слово полного ФИО — фамилия; None, если не понять.
+
+    «Иванова» похожа и на имя («Иван…»), поэтому сначала смотрим на окончание
+    фамилии, а словарь имён лишь отсеивает спорные слова.
+    """
+    if len(words) == 1:
+        return words[0]
+    typed = [w for w in words if _SURNAME_LIKE.fullmatch(w)]
+    not_given = [w for w in words if not _GIVEN.fullmatch(w)]
+    for group in ([w for w in typed if w in not_given], not_given, typed):
+        if len(group) == 1:
+            return group[0]
+    return None
+
+
+def _hide_surnames(text: str, pii: PiiMap) -> str:
+    """Фамилия уже найденного человека, написанная одна: «Иванова отметила…».
+
+    Каждая форма получает свою метку и при показе возвращается как была написана.
+    """
+    stems = {m.group(1) if (m := _STEM.match(s)) else s for s in _surnames(pii)}
+    if not stems:
+        return text
+    words = "|".join(re.escape(s) for s in sorted(stems, key=len, reverse=True))
+    pattern = re.compile(rf"{_NB}(?:{words})[{_LO}]{{0,3}}{_NE}")
+    return pattern.sub(partial(_label, pii, "ФИО"), text)

@@ -219,8 +219,11 @@ async def generate(job: GenerateJob, deps: Deps, progress_raw: Progress) -> Deck
     # Тексты этапов — только о том, что происходит, без устройства сервиса:
     # пользователь не технический (решение 2026-12-12).
     await progress(1, "Разбираем содержание")
-    anon_blocks = [(b, privacy.anonymize(b.text, pii)) for b in blocks]
-    request_anon = privacy.anonymize(request, pii)
+    # Докладчик из формы в LLM не уходит, но его ФИО и фамилию скрываем и в тексте.
+    *anon_texts, request_anon = privacy.anonymize_all(
+        [b.text for b in blocks] + [request], pii, [speaker] if speaker else []
+    )
+    anon_blocks = list(zip(blocks, anon_texts, strict=True))
 
     await progress(2, "Продумываем структуру презентации")
     skipped: list[str] = []
