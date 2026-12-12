@@ -1092,6 +1092,13 @@ textarea {
     var(--white);
 }
 
+.kind-ico.k-pie {
+  background:
+    radial-gradient(circle at 50% 50%, transparent 0 6px, var(--white) 6.5px) center / 100% 100% no-repeat,
+    conic-gradient(var(--blue) 0 45%, var(--teal) 45% 75%, var(--sky) 75%) center / 13px 13px no-repeat,
+    var(--white);
+}
+
 .kind-ico.k-progress {
   background:
     linear-gradient(90deg, var(--blue) 0 75%, var(--light) 75%) 3px 4px / 22px 3px no-repeat,

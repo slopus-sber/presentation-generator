@@ -28,6 +28,7 @@ from pptx.dml.color import RGBColor
 from pptx.enum.chart import (
     XL_CHART_TYPE,
     XL_LABEL_POSITION,
+    XL_LEGEND_POSITION,
     XL_TICK_LABEL_POSITION,
     XL_TICK_MARK,
 )
@@ -291,8 +292,12 @@ def _fill_body(
 
 
 def _bullets_size(lines: list[str]) -> int:
-    """Исходный кегль списка до подгонки под область."""
-    return 24 if len(lines) <= FEW_ITEMS else 20
+    """Исходный кегль списка до подгонки под область.
+
+    Пункты короткие (тезисы, не пересказ речи): по шаблону — 24 pt,
+    у трёх и меньше — крупнее.
+    """
+    return 28 if len(lines) <= FEW_ITEMS else 24
 
 
 def _take_area(slide: SlideType) -> Box:
@@ -640,6 +645,72 @@ def _style_chart(
     if horizontal:
         # Первая категория сверху, как в списке.
         cat.reverse_order = True
+
+
+# Цвета секторов круговой диаграммы: соседние заметно различаются,
+# все из фирменной палитры.
+PIE_COLORS = (BLUE, TEAL, NAVY, SOFT_BLUE, TEAL_BLUE, DEEP)
+PIE_LINE_PT = 2
+PIE_LEGEND_PT = 20
+
+
+def _pie(slide: SlideType, s: Slide) -> None:
+    """Круговая диаграмма: части одного целого, легенда справа.
+
+    Нативная диаграмма: данные во встроенной таблице, подписи долей
+    привязаны к ним так же, как у столбцов.
+    """
+    area = _take_area(slide)
+    items = [(i, v) for i in s.items if (v := _number(i.value)) is not None]
+    # У CategoryChartData в python-pptx нет аннотаций типов.
+    data = CategoryChartData(  # type: ignore[no-untyped-call]
+        number_format=number_format([_text(i.value) for i, _ in items])
+    )
+    data.categories = [_text(i.text) or _text(i.value) for i, _ in items]
+    data.add_series(  # type: ignore[no-untyped-call]
+        _text(s.title) or "Доля", [v for _, v in items]
+    )
+    frame = slide.shapes.add_chart(
+        XL_CHART_TYPE.PIE,
+        Emu(area.x),
+        Emu(area.y),
+        Emu(area.w),
+        Emu(area.h),
+        cast("ChartData", data),
+    )
+    # Аннотация python-pptx неверна: add_chart возвращает рамку с диаграммой.
+    chart = cast("GraphicFrame", frame).chart
+    chart.has_title = False
+    chart.font.size = Pt(MIN_PT)
+    chart.font.color.rgb = INK
+    chart.has_legend = True
+    chart.legend.position = XL_LEGEND_POSITION.RIGHT
+    chart.legend.include_in_layout = False
+    chart.legend.font.size = Pt(PIE_LEGEND_PT)
+
+    plot = chart.plots[0]
+    plot.vary_by_categories = True
+    for k, point in enumerate(plot.series[0].points):
+        if k >= len(items):
+            break
+        point.format.fill.solid()
+        point.format.fill.fore_color.rgb = PIE_COLORS[k % len(PIE_COLORS)]
+        point.format.line.color.rgb = WHITE
+        point.format.line.width = Pt(PIE_LINE_PT)
+
+    plot.has_data_labels = True
+    labels_fmt = plot.data_labels
+    labels_fmt.number_format = data.number_format
+    labels_fmt.number_format_is_linked = False
+    labels_fmt.show_value = True
+    labels_fmt.position = XL_LABEL_POSITION.OUTSIDE_END
+    labels_fmt.font.size = Pt(CHART_VALUE_PT)
+    labels_fmt.font.bold = True
+    labels_fmt.font.color.rgb = DEEP
+    # Подпись доли не переносится на вторую строку (см. _style_chart).
+    body = labels_fmt._element.get_or_add_txPr().find(qn("a:bodyPr"))  # noqa: SLF001
+    if body is not None:
+        body.set("wrap", "none")
 
 
 PERCENT_MAX = 100
@@ -1080,6 +1151,7 @@ def _columns(slide: SlideType, s: Slide) -> None:
 VISUALS: dict[str, Callable[[SlideType, Slide], None]] = {
     "kpi": _kpi_cards,
     "chart": _chart,
+    "pie": _pie,
     "progress": _progress,
     "compare": _compare,
     "timeline": _timeline,
@@ -1090,6 +1162,7 @@ VISUALS: dict[str, Callable[[SlideType, Slide], None]] = {
 }
 MIN_ITEMS = {
     "chart": 2,
+    "pie": 2,
     "progress": 1,
     "compare": 2,
     "timeline": 2,
@@ -1106,10 +1179,15 @@ def _visual_ok(s: Slide) -> bool:
     items = [i for i in s.items if _text(i.value) or _text(i.text)]
     if len(items) < MIN_ITEMS[s.kind]:
         return False
-    if s.kind in {"chart", "progress"} and any(_number(i.value) is None for i in items):
+    numbers = [_number(i.value) for i in items]
+    if s.kind in {"chart", "pie", "progress"} and None in numbers:
         return False
-    if s.kind == "chart" and len({unit_key(_text(i.value)) for i in items}) > 1:
-        # Разные единицы на одной оси.
+    units = {unit_key(_text(i.value)) for i in items}
+    if s.kind in {"chart", "pie"} and len(units) > 1:
+        # Разные единицы на одной оси или в одном круге.
+        return False
+    if s.kind == "pie" and any(v is not None and v <= 0 for v in numbers):
+        # Отрицательную или нулевую часть целого в круге не нарисовать.
         return False
     # Главной цифры нет — показывать нечего.
     return not (s.kind == "focus" and not _text(items[0].value))

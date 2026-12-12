@@ -39,7 +39,7 @@ function bulletsSizeClass(items: Item[]): string {
   if (lines.reduce((sum, line) => sum + line.length, 0) > BULLETS_DENSE_CHARS) {
     return 'size-18'
   }
-  return lines.length <= FEW_ITEMS ? 'size-24' : 'size-20'
+  return lines.length <= FEW_ITEMS ? 'size-28' : 'size-24'
 }
 
 /**

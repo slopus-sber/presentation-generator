@@ -60,6 +60,45 @@ function Chart({ slide, editing, actions }: KindProps) {
   )
 }
 
+/** Цвета секторов, как PIE_COLORS в render_pptx.py. */
+const PIE_COLORS = ['#0083c7', '#2cb6b8', '#005a89', '#81b2fc', '#179dc1', '#006ca2']
+
+/** Сектора круга сплошными цветами: conic-gradient с жёсткими границами, без переходов. */
+function pieStyle(values: number[]): React.CSSProperties {
+  const total = values.reduce((sum, v) => sum + Math.max(0, v), 0)
+  if (total <= 0) {
+    return { background: 'var(--light)' }
+  }
+  let start = 0
+  const stops = values.map((v, i) => {
+    const end = start + (Math.max(0, v) / total) * 100
+    const color = PIE_COLORS[i % PIE_COLORS.length] ?? '#0083c7'
+    const stop = `${color} ${start}% ${end}%`
+    start = end
+    return stop
+  })
+  return { background: `conic-gradient(${stops.join(', ')})` }
+}
+
+function Pie({ slide, editing, actions }: KindProps) {
+  const { value, caption } = itemFields(editing, actions)
+  const numbers = slide.items.map((it) => parseNumber(plain(it.value)) ?? 0)
+  return (
+    <div className="spie">
+      <div className="disc" aria-hidden="true" style={pieStyle(numbers)} />
+      <ul className="legend">
+        {slide.items.map((it, i) => (
+          <li key={it.id} data-item={it.id} className="part">
+            <span className={`mark c${i % PIE_COLORS.length}`} aria-hidden="true" />
+            {value(it, i, 'Доля', '0 %', 'pval')}
+            {caption(it, i, 'Название части', 'часть целого', 'plabel', true)}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 function Progress({ slide, editing, actions }: KindProps) {
   const { value, caption } = itemFields(editing, actions)
   const top = Math.max(0, ...slide.items.map((it) => parseNumber(plain(it.value)) ?? 0))
@@ -187,6 +226,7 @@ function Columns({ slide, editing, actions }: KindProps) {
 /** Виды, которые рисуются в области содержимого контентного макета. */
 const VISUALS: Partial<Record<Slide['kind'], (p: KindProps) => ReactNode>> = {
   chart: Chart,
+  pie: Pie,
   progress: Progress,
   compare: Compare,
   timeline: Timeline,
