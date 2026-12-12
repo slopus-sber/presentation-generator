@@ -4,7 +4,8 @@
 # --- build: ставим сервис и библиотеку core в .venv через uv ---
 # База — с Docker Hub, а не ghcr.io: в CI её отдаёт зеркало dh-mirror.gitverse.ru,
 # ghcr.io из облака GitVerse качается очень медленно. uv ставим из PyPI.
-FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS build
+# python:3.12-slim-bookworm
+FROM python@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS build
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -27,7 +28,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-build --no-dev --no-editable --package pg-generator
 
 # --- runtime: только интерпретатор и готовое окружение ---
-FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS runtime
+# python:3.12-slim-bookworm
+FROM python@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS runtime
 
 # LibreOffice без GUI — для экспорта в PDF (pg_generator.convert), шрифт Geologica — из брендбука.
 RUN apt-get update \
@@ -45,5 +47,9 @@ ENV PATH="/app/.venv/bin:$PATH" \
     SOFFICE_PATH=/usr/bin/soffice
 
 USER app
+
+# HTTP у воркера нет: проверяем, что доступен Redis, из которого он берёт задания.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
+    CMD ["python", "-c", "import os, redis; redis.from_url(os.environ.get('REDIS_URL', 'redis://localhost:6379/0'), socket_timeout=4).ping()"]
 
 CMD ["generator"]
