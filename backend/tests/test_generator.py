@@ -118,3 +118,30 @@ def test_deck_to_llm_numbers_slides_as_user_sees() -> None:
     )
     out = deck_to_llm(deck, privacy.PiiMap())
     assert [s["number"] for s in out["slides"]] == [2]
+
+
+def test_llm_strings_instead_of_objects_do_not_crash() -> None:
+    # GigaChat иногда присылает пункты строками и слайды текстом вопреки схеме.
+    data = {
+        "title": "Итоги",
+        "slides": [
+            {
+                "id": "",
+                "kind": "bullets",
+                "title": "Пункты",
+                "subtitle": "",
+                "items": ["Первый пункт", {"value": "", "text": "Второй"}],
+                "notes": "",
+            },
+            "просто текст",
+        ],
+    }
+    ch = Checker({}, privacy.PiiMap(), "topic")
+    title, slides = _slides_from(data, ch, set())
+    assert title == "Итоги"
+    assert len(slides) == 1
+    assert ["".join(s.text for s in i.text) for i in slides[0].items] == [
+        "Первый пункт",
+        "Второй",
+    ]
+    assert ch.errors == ["слайд 2: ожидался объект слайда, а не текст"]

@@ -265,6 +265,13 @@ def _bullet_item(it: dict[str, Any], where: str, k: int, ch: Checker) -> Item | 
     return Item(text=text) if text else None
 
 
+def _as_item(it: object) -> dict[str, Any]:
+    """Пункт из ответа LLM; модель иногда присылает строку вместо объекта."""
+    if isinstance(it, dict):
+        return it
+    return {"text": str(it), "value": ""}
+
+
 def _items(
     raw: dict[str, Any], kind: SlideKind, where: str, ch: Checker
 ) -> tuple[SlideKind, list[Item]]:
@@ -275,7 +282,7 @@ def _items(
     items = [
         item
         for k, it in enumerate(raw.get("items", []), 1)
-        if (item := make(it, where, k, ch)) is not None
+        if (item := make(_as_item(it), where, k, ch)) is not None
     ]
     if kind == "bullets":
         return kind, items[:_BULLETS_MAX]
@@ -312,10 +319,13 @@ def _slides_from(
     """Название и слайды из ответа LLM."""
     title_segs = ch.segments(data.get("title", ""), "название") or []
     title = _joined(title_segs).strip() or "Презентация"
-    slides = [
-        _slide_from(raw, n, ch, keep_ids)
-        for n, raw in enumerate(data.get("slides", []), 1)
-    ]
+    slides: list[Slide] = []
+    for n, raw in enumerate(data.get("slides", []), 1):
+        if isinstance(raw, dict):
+            slides.append(_slide_from(raw, n, ch, keep_ids))
+        else:
+            # Слайд не по схеме: пропускаем, при повторе модель увидит ошибку.
+            ch.errors.append(f"слайд {n}: ожидался объект слайда, а не текст")
     return title, slides
 
 
