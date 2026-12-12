@@ -107,6 +107,7 @@ export const KIND_LABEL: Record<SlideKind, string> = {
   process: 'Схема этапов',
   cards: 'Смысловые блоки',
   focus: 'Главная цифра',
+  columns: 'Текст в колонках',
 }
 
 /**
@@ -123,6 +124,7 @@ export const KIND_ITEMS: Partial<Record<SlideKind, { min: number; max: number; a
   process: { min: 3, max: 4, add: 'Добавить этап' },
   cards: { min: 3, max: 6, add: 'Добавить блок' },
   focus: { min: 2, max: 5, add: 'Добавить пояснение' },
+  columns: { min: 2, max: 3, add: 'Добавить колонку' },
 }
 
 /** Новый пустой пункт: поля показывают подсказки, заглушек вроде «0» нет. */
@@ -144,7 +146,7 @@ export function parseNumber(raw: string): number | null {
 }
 
 // Сколько заполненных пунктов нужно, чтобы экспорт нарисовал вид, а не список (render_pptx.MIN_ITEMS).
-const EXPORT_MIN: Partial<Record<SlideKind, number>> = { chart: 2, progress: 1, compare: 2, timeline: 2, process: 2, cards: 1, focus: 1, kpi: 1 }
+const EXPORT_MIN: Partial<Record<SlideKind, number>> = { chart: 2, progress: 1, compare: 2, timeline: 2, process: 2, cards: 1, focus: 1, kpi: 1, columns: 1 }
 
 /** Почему слайд в PPTX выйдет обычным списком (как решает render_pptx._visual_ok); null — выйдет как в редакторе. */
 export function exportFallback(slide: Slide): string | null {

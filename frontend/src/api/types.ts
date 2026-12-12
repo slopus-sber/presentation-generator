@@ -16,6 +16,7 @@ export type SlideKind =
   | 'process'
   | 'cards'
   | 'focus'
+  | 'columns'
 export type Transition = 'none' | 'fade' | 'cover' | 'wipe'
 export type Slide = { id: string; kind: SlideKind; title: Segment[]; subtitle: Segment[]; items: Item[]; notes: string; transition?: Transition }
 export type Fact = { id: string; raw: string; value: number | null; ref: { source: string; block: number }; context: string }
