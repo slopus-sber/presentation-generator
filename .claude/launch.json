@@ -2,6 +2,24 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "api",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd backend && set -a && . ../.env && set +a && uv run api"
+      ],
+      "port": 8000
+    },
+    {
+      "name": "generator",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd backend && set -a && . ../.env && set +a && uv run generator"
+      ],
+      "port": 8002
+    },
+    {
       "name": "frontend",
       "runtimeExecutable": "npm",
       "runtimeArgs": [
