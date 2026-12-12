@@ -93,11 +93,17 @@ function reducer(s: EditorState, a: Action): EditorState {
       const pending = [...s.pending, { cid: a.cid, ops: a.ops }]
       if (a.history === 'undo') {
         // отменённый шаг уходит в стек повтора
-        const top = s.undo[s.undo.length - 1]
+        const top = s.undo.at(-1)
+        if (!top) {
+          return { ...s, deck, pending }
+        }
         return { ...s, deck, pending, undo: s.undo.slice(0, -1), redo: [...s.redo, { ops: top.ops, inverse: a.ops, label: top.label }] }
       }
       if (a.history === 'redo') {
-        const top = s.redo[s.redo.length - 1]
+        const top = s.redo.at(-1)
+        if (!top) {
+          return { ...s, deck, pending }
+        }
         return { ...s, deck, pending, redo: s.redo.slice(0, -1), undo: [...s.undo, { ops: a.ops, inverse, label: top.label }] }
       }
       return { ...s, deck, pending, undo: [...s.undo.slice(-99), { ops: a.ops, inverse, label: a.label }], redo: [] }

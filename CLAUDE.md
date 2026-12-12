@@ -46,12 +46,14 @@ set -a; . ../.env; set +a                 # переменные из .env
 uv run api                                # сервис api на :8000
 uv run generator                          # сервис generator (в отдельном терминале)
 uv run pytest                             # тесты
+uv run ruff check . && uv run ruff format --check .   # линтер и формат
+uv run mypy                               # типы (strict)
 uv add --package pg-generator <pkg>       # зависимость в конкретный пакет
 ```
 
 ## Frontend (`frontend/`)
 
-- React 19 + TypeScript, сборщик Vite, линтер oxlint.
+- React 19 + TypeScript (strict), сборщик Vite, линтеры oxlint (с учётом типов) и stylelint.
 - npm-реестр задан в `frontend/.npmrc` (`registry=https://registry.npmjs.org/`). Не удаляй его: без него `npm install` уходит в реестр по умолчанию и зависает.
 
 ```bash
@@ -59,8 +61,24 @@ cd frontend
 npm install
 npm run dev          # dev-сервер
 npm run build        # tsc + сборка в dist/
-npm run lint         # oxlint
+npm run lint         # oxlint + stylelint
+npm run check        # tsc + lint
 ```
+
+## Проверки кода
+
+Профили strict, конфиги лежат рядом с кодом, а не в корне:
+
+| Язык | Инструмент | Конфиг |
+|---|---|---|
+| Python | ruff (все правила), ruff format, mypy `strict`, pytest (strict) | `backend/pyproject.toml` |
+| TypeScript/TSX | `tsc` (`strict` + доп. флаги), oxlint: correctness, suspicious, pedantic, perf, type-aware | `frontend/tsconfig.*.json`, `frontend/.oxlintrc.json` |
+| CSS | stylelint `config-standard` | `frontend/stylelint.config.mjs` |
+
+- После изменения кода запусти проверки своей части и исправь замечания **в коде, который трогал**: бэкенд — `uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest`, фронтенд — `npm run check && npm run build`.
+- Правила не ослабляй: без отключения правил и `# noqa` / `# type: ignore` / `oxlint-disable` без кода правила и причины в комментарии.
+- В старом коде замечаний много — массово чинить их отдельной задачей, а не попутно.
+- SonarQube настроен только у одного участника команды, остальным он не нужен: он берёт те же конфиги, что и команды выше. `sonar-project.properties` в корне не трогай.
 
 ## Docker
 
@@ -87,4 +105,4 @@ docker compose up
   3. `git push --force-with-lease origin master`. Если push отклонён — снова с шага 1, а не `--force`.
 - Изменения бэкенда и фронтенда держи в своих папках; общие договорённости (API-контракты, архитектура) описывай в `.claude/docs/`.
 - Узнал о проекте что-то важное для будущих агентов (решение, договорённость, неочевидная особенность)? Запиши в `.claude/docs/` отдельным файлом и добавь ссылку в [`.claude/docs/README.md`](.claude/docs/README.md). В этот файл добавляй только то, что нужно при каждом запуске.
-- Перед завершением задачи проверь: тесты проходят (`uv run pytest`), сервисы запускаются (`uv run api`, `uv run generator`), фронтенд собирается (`npm run build`).
+- Перед завершением задачи проверь: проверки кода (раздел выше) не дают новых замечаний, тесты проходят (`uv run pytest`), сервисы запускаются (`uv run api`, `uv run generator`), фронтенд собирается (`npm run build`).
