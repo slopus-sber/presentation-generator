@@ -21,6 +21,17 @@ const LOG_SIZE = 5
 const FRAME_MS = 33
 // Шаг часов не больше секунды: после долгой паузы (вкладка в фоне) текст не выпрыгивает целиком.
 const MAX_STEP_SECONDS = 1
+// Этапы до этого номера — чтение материалов, дальше модель продумывает слайды.
+const READING_STAGES = 3
+
+/** Класс, если условие выполнено, иначе пусто. */
+function classIf(on: boolean, name: string): string {
+  if (on) {
+    return name
+  }
+  return ''
+}
+
 // Сколько символов напечатано: догоняет target с переменной скоростью.
 function useTypingBudget(target: number, finishing: boolean) {
   const [budget, setBudget] = useState(0)
@@ -46,7 +57,10 @@ function useTypingBudget(target: number, finishing: boolean) {
         const catchUp = Math.max(BASE_CPS, remaining / CATCHUP_SECONDS)
         // Анимацию никто не видит (вкладка скрыта) или она мешает — показываем сразу.
         const instant = reducedMotion() || document.hidden
-        const speed = instant ? remaining / Math.max(dt, Number.EPSILON) : Math.max(catchUp, s.finishSpeed)
+        let speed = Math.max(catchUp, s.finishSpeed)
+        if (instant) {
+          speed = remaining / Math.max(dt, Number.EPSILON)
+        }
         s.value = Math.min(s.target, s.value + speed * dt)
       }
       const shown = Math.floor(s.value)
@@ -55,9 +69,9 @@ function useTypingBudget(target: number, finishing: boolean) {
         setBudget(shown)
       }
     }
-    const timer = window.setInterval(tick, FRAME_MS)
+    const timer = globalThis.setInterval(tick, FRAME_MS)
     return () => {
-      window.clearInterval(timer)
+      globalThis.clearInterval(timer)
     }
   }, [])
   return budget
@@ -66,37 +80,51 @@ function useTypingBudget(target: number, finishing: boolean) {
 function useSeconds() {
   const [seconds, setSeconds] = useState(0)
   useEffect(() => {
-    const t = window.setInterval(() => {
-      setSeconds((s) => s + 1)
+    const timer = globalThis.setInterval(() => {
+      setSeconds(s => s + 1)
     }, 1000)
     return () => {
-      window.clearInterval(t)
+      globalThis.clearInterval(timer)
     }
   }, [])
   return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`
 }
 
 const MiniSlide = memo(
-  ({ slide }: { slide: Slide }) => <SlideView slide={slide} />,
+  ({ slide }: Readonly<{ slide: Slide }>) => <SlideView slide={slide} />,
   (a, b) => JSON.stringify(a.slide) === JSON.stringify(b.slide),
 )
 MiniSlide.displayName = 'MiniSlide'
 
 const shows = (st: LiveState | undefined) => st === 'typing' || st === 'done'
 
-function LiveThumbs({ view, focus }: { view: LiveView; focus: number }) {
-  const listRef = useRef<HTMLOListElement | null>(null)
+/** Плавная прокрутка, если пользователь не отключил анимацию. */
+function scrollBehavior(): ScrollBehavior {
+  if (reducedMotion()) {
+    return 'auto'
+  }
+  return 'smooth'
+}
+
+/** Содержательный слайд дописан: не титульный и не финальный. */
+const isWritten = (st: LiveState | undefined, index: number, count: number) => st === 'done' && index > 0 && index < count - 1
+
+function LiveThumbs({ view, focus }: Readonly<{ view: LiveView; focus: number }>) {
+  const listReference = useRef<HTMLOListElement | null>(null)
   useEffect(() => {
-    listRef.current?.children[focus]?.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' })
+    listReference.current?.children[focus]?.scrollIntoView({ block: 'nearest', behavior: scrollBehavior() })
   }, [focus])
   return (
-    <ol ref={listRef} className="thumbs live-thumbs" aria-label="Слайды презентации">
-      {view.slides.map((s, i) => {
-        const st = view.states[i]
+    <ol ref={listReference} className="thumbs live-thumbs" aria-label="Слайды презентации">
+      {view.slides.map((s, index) => {
+        const st = view.states[index]
         return (
-          <li key={s.id} className={`live-thumb ${st ?? 'pending'}${i === focus ? ' on' : ''}`}>
-            <span className="tnum">{i + 1}</span>
-            <div className="thumb">{shows(st) ? <MiniSlide slide={s} /> : <SkeletonSlide kind={s.kind} active={i === view.cursor} />}</div>
+          <li key={s.id} className={['live-thumb', st ?? 'pending', classIf(index === focus, 'on')].join(' ').trim()}>
+            <span className="tnum">{index + 1}</span>
+            <div className="thumb">
+              {shows(st) && <MiniSlide slide={s} />}
+              {!shows(st) && <SkeletonSlide kind={s.kind} active={index === view.cursor} />}
+            </div>
           </li>
         )
       })}
@@ -104,17 +132,20 @@ function LiveThumbs({ view, focus }: { view: LiveView; focus: number }) {
   )
 }
 
-function stepClass(i: number, current: number) {
-  if (i < current) {
+function stepClass(index: number, current: number) {
+  if (index < current) {
     return 'done'
   }
-  return i === current ? 'now' : ''
+  return classIf(index === current, 'now')
 }
 
 function cursorLabel(run: RunInfo | null, view: LiveView, focus: number, finishing: boolean) {
   const st = view.states[focus]
+  if (st === 'typing' && focus === 0) {
+    return 'Пишу название'
+  }
   if (st === 'typing') {
-    return focus === 0 ? 'Пишу название' : `Рисую слайд ${String(focus + 1)}`
+    return `Рисую слайд ${String(focus + 1)}`
   }
   if (finishing) {
     return 'Дорисовываю'
@@ -122,10 +153,13 @@ function cursorLabel(run: RunInfo | null, view: LiveView, focus: number, finishi
   if (!run || run.status === 'queued') {
     return 'Начинаю'
   }
-  return run.stage < 3 ? 'Читаю материалы' : 'Продумываю слайды'
+  if (run.stage < READING_STAGES) {
+    return 'Читаю материалы'
+  }
+  return 'Продумываю слайды'
 }
 
-function StatusBar({ message, written, total }: { message: string; written: number; total: number }) {
+function StatusBar({ message, written, total }: Readonly<{ message: string; written: number; total: number }>) {
   const elapsed = useSeconds()
   return (
     <header className="live-status">
@@ -144,13 +178,17 @@ function useActivityLog(run: RunInfo | null, view: LiveView) {
   const [log, setLog] = useState<string[]>([])
   const [logged, setLogged] = useState(0)
   const message = run?.message ?? ''
-  const done = view.states.map((st, i) => (st === 'done' && i > 0 && i < view.slides.length - 1 ? i : -1)).filter((i) => i >= 0)
-  const fresh = done.slice(logged).map((i) => {
-    const title = view.slides[i]?.title.map((x) => x.text).join('') ?? ''
-    return `Слайд ${String(i + 1)} готов${title === '' ? '' : `: «${title}»`}`
+  const done = [...view.states.keys()].filter(index => isWritten(view.states[index], index, view.slides.length))
+  const fresh = done.slice(logged).map(index => {
+    const title = view.slides[index]?.title.map(x => x.text).join('') ?? ''
+    const entry = `Слайд ${String(index + 1)} готов`
+    if (title === '') {
+      return entry
+    }
+    return `${entry}: «${title}»`
   })
   // Повтор запроса к модели заново печатает те же слайды: записи не дублируем.
-  const added = [message, ...fresh].filter((entry, i, all) => entry !== '' && !log.includes(entry) && all.indexOf(entry) === i)
+  const added = [message, ...fresh].filter((entry, index, all) => entry !== '' && !log.includes(entry) && all.indexOf(entry) === index)
   if (done.length > logged) {
     setLogged(done.length)
   }
@@ -160,19 +198,19 @@ function useActivityLog(run: RunInfo | null, view: LiveView) {
   return log.slice(-LOG_SIZE).toReversed()
 }
 
-function LiveFooter({ log, stages, stage }: { log: string[]; stages: string[]; stage: number }) {
+function LiveFooter({ log, stages, stage }: Readonly<{ log: string[]; stages: string[]; stage: number }>) {
   return (
     <>
       <ol className="live-log" aria-label="Что сделал ассистент">
-        {log.map((entry, i) => (
-          <li key={entry} className={i === 0 ? 'last' : ''}>
+        {log.map((entry, index) => (
+          <li key={entry} className={classIf(index === 0, 'last')}>
             {entry}
           </li>
         ))}
       </ol>
       <ol className="live-steps" aria-label="Этапы">
-        {stages.map((s, i) => (
-          <li key={s} className={stepClass(i, stage)}>
+        {stages.map((s, index) => (
+          <li key={s} className={stepClass(index, stage)}>
             <span className="dot" aria-hidden="true" />
             {s}
           </li>
@@ -190,10 +228,21 @@ function statusText(run: RunInfo | null, finished: boolean) {
   if (!run || run.status === 'queued') {
     return 'Начинаем работу'
   }
-  return run.message === '' ? 'Работаем' : run.message
+  return run.message || 'Работаем'
 }
 
-type Props = {
+/** Номер текущего этапа: все пройдены, ещё не начаты (-1) или этап запуска. */
+function stageOf(run: RunInfo | null, finished: boolean, stages: string[]): number {
+  if (finished) {
+    return stages.length
+  }
+  if (!run || run.status === 'queued') {
+    return -1
+  }
+  return run.stage
+}
+
+interface Properties {
   draft: DraftDeck | null
   run: RunInfo | null
   planned: number
@@ -203,12 +252,12 @@ type Props = {
   onDone: () => void
 }
 
-export function LiveGeneration({ draft, run, planned, stages, finished, onDone }: Props) {
+export function LiveGeneration({ draft, run, planned, stages, finished, onDone }: Readonly<Properties>) {
   const fullView = reveal(draft, planned, Number.MAX_SAFE_INTEGER)
   const budget = useTypingBudget(fullView.target, finished)
   const view = reveal(draft, planned, budget)
   const typing = view.cursor !== null && view.states[view.cursor] === 'typing'
-  const focus = view.cursor ?? Math.max(0, view.states.findLastIndex((st) => st === 'done'))
+  const focus = view.cursor ?? Math.max(0, view.states.lastIndexOf('done'))
   const slide = view.slides[focus]
   const frame = useRef<HTMLDivElement | null>(null)
   const done = finished && budget >= fullView.target
@@ -217,8 +266,9 @@ export function LiveGeneration({ draft, run, planned, stages, finished, onDone }
       onDone()
     }
   }, [done, onDone])
-  const stage = finished ? stages.length : !run || run.status === 'queued' ? -1 : run.stage
-  const written = view.states.filter((st, i) => st === 'done' && i > 0 && i < view.slides.length - 1).length
+  const stage = stageOf(run, finished, stages)
+  const written = view.states.filter((st, index) => isWritten(st, index, view.slides.length)).length
+  const showSlide = slide !== undefined && shows(view.states[focus])
   const log = useActivityLog(run, view)
 
   return (
@@ -227,13 +277,12 @@ export function LiveGeneration({ draft, run, planned, stages, finished, onDone }
       <section className="live-stage">
         <StatusBar message={statusText(run, finished)} written={written} total={view.slides.length - 2} />
         <div ref={frame} className="stage-slide live-frame">
-          {slide && shows(view.states[focus]) ? (
+          {showSlide && (
             <div key={slide.id} className="live-enter">
               <SlideView slide={slide} n={focus + 1} />
             </div>
-          ) : (
-            <SkeletonSlide kind={slide?.kind ?? 'title'} active />
           )}
+          {!showSlide && <SkeletonSlide kind={slide?.kind ?? 'title'} active />}
           <AgentCursor frame={frame} typing={typing} label={cursorLabel(run, view, focus, finished)} />
         </div>
         <LiveFooter log={log} stages={stages} stage={stage} />
