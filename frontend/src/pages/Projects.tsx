@@ -58,11 +58,29 @@ function useProjects() {
 function EmptyList({ text }: { text: string }) {
   return (
     <div className="empty-list">
-      <p>{text}</p>
+      <span className="empty-ico" aria-hidden="true" />
+      <h2>{text}</h2>
+      <p>Напишите тему или прикрепите доклад — первые слайды будут готовы через пару минут.</p>
       <Link to="/" className="btn primary">
-        Создать первую
+        <span className="ico plus" aria-hidden="true" />
+        Создать презентацию
       </Link>
     </div>
+  )
+}
+
+// Первая плитка сетки — как «Пустая презентация» в привычных редакторах.
+function NewCard() {
+  return (
+    <li className="pcard pnew">
+      <Link to="/" className="pnew-link">
+        <span className="pnew-plus" aria-hidden="true">
+          <span className="ico plus" />
+        </span>
+        <b>Новая презентация</b>
+        <span className="pdate">По теме или по докладу</span>
+      </Link>
+    </li>
   )
 }
 
@@ -70,12 +88,13 @@ function ProjectList({ items, onRemove }: { items: ProjectBrief[]; onRemove: (p:
   const mine = useMemo(() => items.filter((p) => isMine(p)), [items])
   const shared = useMemo(() => items.filter((p) => isShared(p)), [items])
   if (items.length === 0) {
-    return <EmptyList text="Здесь появятся ваши презентации." />
+    return <EmptyList text="Здесь появятся ваши презентации" />
   }
   return (
     <>
-      {mine.length === 0 && <EmptyList text="Своих презентаций пока нет." />}
-      <ProjectGrid items={mine} onRemove={onRemove} />
+      {mine.length === 0 && <EmptyList text="Своих презентаций пока нет" />}
+      {mine.length > 0 && <h2 className="section-title">Мои</h2>}
+      <ProjectGrid items={mine} onRemove={onRemove} withNew />
       {shared.length > 0 && (
         <>
           <h2 className="section-title">Доступные по ссылке</h2>
@@ -103,8 +122,12 @@ function ProjectsPage() {
       <Header />
       <main className="wrap">
         <div className="cabinet-head">
-          <h1>Мои презентации</h1>
+          <div>
+            <h1>Мои презентации</h1>
+            <p className="hint">Нажмите на карточку, чтобы открыть презентацию и продолжить работу.</p>
+          </div>
           <Link to="/" className="btn primary">
+            <span className="ico plus" aria-hidden="true" />
             Новая презентация
           </Link>
         </div>
@@ -133,12 +156,6 @@ function metaText(p: ProjectBrief) {
   if (p.slide_count > 0) {
     parts.push(`${p.slide_count} ${plural(p.slide_count, ['слайд', 'слайда', 'слайдов'])}`)
   }
-  if (p.status === 'generating') {
-    parts.push('готовится')
-  }
-  if (p.status === 'error') {
-    parts.push('ошибка')
-  }
   if (p.role !== undefined && p.role !== 'owner') {
     parts.push(ROLE_LABEL[p.role])
   }
@@ -148,41 +165,48 @@ function metaText(p: ProjectBrief) {
   return parts.join(' · ')
 }
 
+const STATUS = { generating: ['Готовится…', 'busy'], error: ['Не получилось', 'bad'] } as const
+
+function StatusPill({ p }: { p: ProjectBrief }) {
+  if (p.status !== 'generating' && p.status !== 'error') {
+    return null
+  }
+  const [text, cls] = STATUS[p.status]
+  return <span className={`pstatus ${cls}`}>{text}</span>
+}
+
 function ProjectCard({ p, onRemove }: { p: ProjectBrief; onRemove?: ((p: ProjectBrief) => void) | undefined }) {
   const remove = useCallback(() => {
     onRemove?.(p)
   }, [onRemove, p])
   return (
     <li className="pcard">
-      <Link to={`/p/${p.id}`} className="pcover" tabIndex={-1} aria-hidden="true">
-        {p.cover ? <SlideView slide={p.cover} n={1} /> : <div className="slide placeholder">{p.status === 'error' ? 'Не получилось' : 'Готовим…'}</div>}
-      </Link>
+      <div className="pcover">
+        {p.cover ? <SlideView slide={p.cover} n={1} /> : <div className="slide placeholder" />}
+        <StatusPill p={p} />
+      </div>
       <div className="pmeta">
         <Link to={`/p/${p.id}`} className="ptitle stretched">
           {p.title}
         </Link>
         <span className="pdate">{metaText(p)}</span>
       </div>
-      <div className="pactions">
-        <Link to={`/p/${p.id}`} className="btn primary small">
-          Открыть
-        </Link>
-        {onRemove && (
-          <button type="button" className="icon-btn danger" onClick={remove} aria-label={`Удалить «${p.title}»`} title="Удалить">
-            <span className="ico trash" aria-hidden="true" />
-          </button>
-        )}
-      </div>
+      {onRemove && (
+        <button type="button" className="icon-btn danger pdelete" onClick={remove} aria-label={`Удалить «${p.title}»`} title="Удалить">
+          <span className="ico trash" aria-hidden="true" />
+        </button>
+      )}
     </li>
   )
 }
 
-function ProjectGrid({ items, onRemove }: { items: ProjectBrief[]; onRemove?: (p: ProjectBrief) => void }) {
+function ProjectGrid({ items, onRemove, withNew = false }: { items: ProjectBrief[]; onRemove?: (p: ProjectBrief) => void; withNew?: boolean }) {
   if (items.length === 0) {
     return null
   }
   return (
     <ul className="grid">
+      {withNew && <NewCard />}
       {items.map((p) => (
         <ProjectCard key={p.id} p={p} onRemove={onRemove} />
       ))}

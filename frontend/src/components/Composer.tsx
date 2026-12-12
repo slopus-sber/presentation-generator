@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react'
 import { joinText, useVoice, voiceSupported, type Voice } from '../lib/useVoice'
-import { ACCEPT, checkFiles, MAX_FILES, MAX_MB, useFileDrop } from './composerFiles'
+import { ACCEPT, checkFiles, useFileDrop } from './composerFiles'
 import { SlidesPicker } from './SlidesPicker'
 import { MAX_SLIDES, MIN_SLIDES, slidesOk } from './slidesLimits'
 import { VoiceButton } from './VoiceButton'
@@ -59,15 +59,15 @@ function PromptField({ prompt, busy, onChange, onSubmit }: PromptProps) {
   )
   return (
     <>
-      <label className="sr" htmlFor="composer-text">
-        О чём презентация
+      <label className="composer-label" htmlFor="composer-text">
+        О чём презентация?
       </label>
       <textarea
         id="composer-text"
         value={prompt}
         onChange={onChange}
         onKeyDown={keyDown}
-        placeholder="Например: «Итоги учебного года для родительского собрания» — или вставьте текст доклада"
+        placeholder="Напишите тему одной фразой или вставьте текст доклада"
         rows={4}
         disabled={busy}
       />
@@ -106,7 +106,7 @@ function ComposerBar({ slides, busy, showSpeaker, voice, onFiles, onSlides, onSh
       <div className="composer-actions">
         {voice && <VoiceButton state={voice.state} disabled={busy} onToggle={voice.toggle} />}
         <button className="btn primary send" type="submit" disabled={busy}>
-          {busy ? 'Создаём…' : 'Создать'}
+          {busy ? 'Создаём…' : 'Создать презентацию'}
         </button>
       </div>
     </div>
@@ -251,9 +251,6 @@ export function Composer(props: Props) {
           {alert}
         </p>
       )}
-      <p className="hint">
-        Можно прикрепить до {MAX_FILES} файлов: документы Word, PDF, презентации PowerPoint или текстовые файлы, каждый до {MAX_MB} МБ.
-      </p>
     </form>
   )
 }
