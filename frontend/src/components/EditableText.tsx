@@ -7,13 +7,13 @@ import { plain } from '../lib/ops'
 // React не управляет содержимым contentEditable, иначе курсор прыгает при каждом вводе.
 
 function readText(el: HTMLElement): string {
-  return (el.textContent ?? '').replace(/\s+/g, ' ').trim()
+  return (el.textContent ?? '').replaceAll(/\s+/g, ' ').trim()
 }
 
 /** Сегменты после правки: без изменений — исходные, иначе — один текстовый сегмент. */
 function nextSegments(el: HTMLElement, segs: Segment[]): Segment[] | null {
   const value = readText(el)
-  if (value === plain(segs).replace(/\s+/g, ' ').trim()) {
+  if (value === plain(segs).replaceAll(/\s+/g, ' ').trim()) {
     return null
   }
   return value ? [{ text: value }] : []
@@ -108,7 +108,7 @@ export function EditableText({ segs, onCommit, onEnter, onBackspaceEmpty, placeh
       }}
       onPaste={(e) => {
         e.preventDefault()
-        document.execCommand('insertText', false, e.clipboardData.getData('text/plain').replace(/\s+/g, ' '))
+        document.execCommand('insertText', false, e.clipboardData.getData('text/plain').replaceAll(/\s+/g, ' '))
       }}
     />
   )

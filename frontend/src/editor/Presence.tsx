@@ -5,14 +5,14 @@ const ROLE = { owner: 'владелец', editor: 'редактирует', view
 
 function colorOf(key: string) {
   let h = 0
-  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+  for (const ch of key) {h = (h * 31 + ch.charCodeAt(0)) >>> 0}
   return COLORS[h % COLORS.length]
 }
 
 // Кто ещё открыл презентацию сейчас. Одного человека в нескольких вкладках показываем один раз; себя не показываем.
 export function Presence({ users, me }: { users: PresenceUser[]; me: string | null }) {
   const others = [...new Map(users.filter((u) => u.principal !== me).map((u) => [u.principal, u])).values()]
-  if (!others.length) return null
+  if (others.length === 0) {return null}
   const shown = others.slice(0, 4)
   const label = `Сейчас в презентации: ${others.map((u) => `${u.name} (${ROLE[u.role]})`).join(', ')}`
   return (

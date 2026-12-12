@@ -25,7 +25,7 @@ export function ShareDialog({ projectId, sharing, onChange, onClose }: Props) {
 
   useEffect(() => {
     const d = dialog.current
-    if (d && !d.open) d.showModal()
+    if (d && !d.open) {d.showModal()}
   }, [])
 
   const run = async (action: () => Promise<Sharing>) => {
@@ -50,7 +50,7 @@ export function ShareDialog({ projectId, sharing, onChange, onClose }: Props) {
       return
     }
     setCopied(true)
-    window.setTimeout(() => setCopied(false), 2500)
+    window.setTimeout(() =>{  setCopied(false); }, 2500)
   }
 
   return (
@@ -79,7 +79,7 @@ export function ShareDialog({ projectId, sharing, onChange, onClose }: Props) {
         <div className="share-link">
           <label htmlFor="share-link">Ссылка</label>
           <div className="share-row">
-            <input id="share-link" readOnly value={link} onFocus={(e) => e.target.select()} />
+            <input id="share-link" readOnly value={link} onFocus={(e) =>{  e.target.select(); }} />
             <button type="button" className="btn primary small" onClick={copy}>
               {copied ? 'Скопировано' : 'Копировать'}
             </button>
@@ -91,7 +91,7 @@ export function ShareDialog({ projectId, sharing, onChange, onClose }: Props) {
               className="linkbtn"
               disabled={busy}
               onClick={() => {
-                if (window.confirm('Выдать новую ссылку? Старая перестанет работать, и все, кто открыл её, потеряют доступ.')) run(() => api.resetLink(projectId))
+                if (window.confirm('Выдать новую ссылку? Старая перестанет работать, и все, кто открыл её, потеряют доступ.')) {run(() => api.resetLink(projectId))}
               }}
             >
               Выдать новую ссылку

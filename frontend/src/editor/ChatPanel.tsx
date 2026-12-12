@@ -101,7 +101,7 @@ export function ChatPanel({ messages, run, hasDeck, canUndoAi, onUndoAi, onShowA
         </div>
       )}
       {hasDeck && !busy && !readOnly && userEdits && (
-        <button type="button" className="linkbtn examples-toggle" onClick={() => setExamples(!examples)} aria-expanded={examples}>
+        <button type="button" className="linkbtn examples-toggle" onClick={() =>{  setExamples(!examples); }} aria-expanded={examples}>
           {examples ? 'Скрыть примеры' : 'Примеры просьб'}
         </button>
       )}
@@ -121,7 +121,7 @@ export function ChatPanel({ messages, run, hasDeck, canUndoAi, onUndoAi, onShowA
           <textarea
             id="chat-input"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) =>{  setText(e.target.value); }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault()

@@ -20,7 +20,7 @@ export function Composer({ value, onChange, onSubmit, busy, error }: Props) {
   const [fileError, setFileError] = useState<string | null>(null)
   const [showSpeaker, setShowSpeaker] = useState(!!value.speaker)
   const [emptyHint, setEmptyHint] = useState(false)
-  const set = (patch: Partial<ComposerValue>) => onChange({ ...value, ...patch })
+  const set = (patch: Partial<ComposerValue>) =>{  onChange({ ...value, ...patch }); }
   const empty = !value.prompt.trim() && value.files.length === 0
   const tooLong = value.prompt.length > MAX_CHARS
 
@@ -60,8 +60,8 @@ export function Composer({ value, onChange, onSubmit, busy, error }: Props) {
       bad.push(`можно прикрепить не больше ${MAX_FILES} файлов`)
       ok.splice(Math.max(0, room))
     }
-    setFileError(bad.length ? bad.join('; ') : null)
-    if (ok.length) {
+    setFileError(bad.length > 0 ? bad.join('; ') : null)
+    if (ok.length > 0) {
       set({ files: [...value.files, ...ok] })
       setEmptyHint(false)
     }
@@ -131,7 +131,7 @@ export function Composer({ value, onChange, onSubmit, busy, error }: Props) {
               <span className="ficon" aria-hidden="true" />
               <span className="fname">{f.name}</span>
               <span className="fsize">{sizeLabel(f.size)}</span>
-              <button type="button" className="x" aria-label={`Убрать файл ${f.name}`} onClick={() => set({ files: value.files.filter((_, j) => j !== i) })} disabled={busy}>
+              <button type="button" className="x" aria-label={`Убрать файл ${f.name}`} onClick={() =>{  set({ files: value.files.filter((_, j) => j !== i) }); }} disabled={busy}>
                 ×
               </button>
             </li>
@@ -142,7 +142,7 @@ export function Composer({ value, onChange, onSubmit, busy, error }: Props) {
       {showSpeaker && (
         <label className="speaker">
           <span>Кто выступает</span>
-          <input type="text" value={value.speaker} onChange={(e) => set({ speaker: e.target.value })} placeholder="Например: А. С. Петрова, заместитель министра" maxLength={200} disabled={busy} />
+          <input type="text" value={value.speaker} onChange={(e) =>{  set({ speaker: e.target.value }); }} placeholder="Например: А. С. Петрова, заместитель министра" maxLength={200} disabled={busy} />
         </label>
       )}
 
@@ -163,7 +163,7 @@ export function Composer({ value, onChange, onSubmit, busy, error }: Props) {
         />
         <label className="select">
           <span>Слайдов</span>
-          <select value={value.slides} onChange={(e) => set({ slides: Number(e.target.value) })} disabled={busy}>
+          <select value={value.slides} onChange={(e) =>{  set({ slides: Number(e.target.value) }); }} disabled={busy}>
             {SLIDES.map((n) => (
               <option key={n} value={n}>
                 {n}
@@ -172,7 +172,7 @@ export function Composer({ value, onChange, onSubmit, busy, error }: Props) {
           </select>
         </label>
         {!showSpeaker && (
-          <button type="button" className="linkbtn" onClick={() => setShowSpeaker(true)} disabled={busy}>
+          <button type="button" className="linkbtn" onClick={() =>{  setShowSpeaker(true); }} disabled={busy}>
             + Указать докладчика
           </button>
         )}

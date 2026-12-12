@@ -21,9 +21,9 @@ export function ExportMenu({ exporting, disabled, disk, onExport, onDisk, onDisk
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!open) return
+    if (!open) {return}
     const close = (e: MouseEvent | KeyboardEvent) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !ref.current?.contains(e.target as Node)) setOpen(false)
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !ref.current?.contains(e.target as Node)) {setOpen(false)}
     }
     document.addEventListener('mousedown', close)
     document.addEventListener('keydown', close)
@@ -39,7 +39,7 @@ export function ExportMenu({ exporting, disabled, disk, onExport, onDisk, onDisk
         className="btn primary small"
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() =>{  setOpen(!open); }}
         disabled={disabled || exporting !== null}
       >
         {exporting ? BUSY[exporting] : 'Скачать'}

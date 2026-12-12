@@ -63,8 +63,8 @@ export function SlideView({ slide, n, edit }: { slide: Slide; n?: number; edit?:
             {slide.items.map((it, i) => (
               <li key={it.id} data-item={it.id}>
                 {field(it.text, (v) => setItem(i, { text: v }), `Пункт ${i + 1}`, 'Текст пункта', 'sitem', {
-                  onEnter: (segs) => addItemAfter(i, segs),
-                  onBackspaceEmpty: () => removeItem(i),
+                  onEnter: (segs) =>{  addItemAfter(i, segs); },
+                  onBackspaceEmpty: () =>{  removeItem(i); },
                 })}
               </li>
             ))}

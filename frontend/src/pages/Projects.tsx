@@ -113,7 +113,7 @@ export function Projects() {
 }
 
 function ProjectGrid({ items, onRemove }: { items: ProjectBrief[]; onRemove?: (p: ProjectBrief) => void }) {
-  if (!items.length) {
+  if (items.length === 0) {
     return null
   }
   return (
@@ -141,7 +141,7 @@ function ProjectGrid({ items, onRemove }: { items: ProjectBrief[]; onRemove?: (p
               Открыть
             </Link>
             {onRemove && (
-              <button type="button" className="icon-btn danger" onClick={() => onRemove(p)} aria-label={`Удалить «${p.title}»`} title="Удалить">
+              <button type="button" className="icon-btn danger" onClick={() =>{  onRemove(p); }} aria-label={`Удалить «${p.title}»`} title="Удалить">
                 <span className="ico trash" aria-hidden="true" />
               </button>
             )}

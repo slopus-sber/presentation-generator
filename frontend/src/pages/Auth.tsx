@@ -41,10 +41,10 @@ export function Auth() {
       <main className="wrap narrow">
         <div className="auth-card">
           <div className="tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'on' : ''} onClick={() => setMode('login')}>
+            <button type="button" role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'on' : ''} onClick={() =>{  setMode('login'); }}>
               Вход
             </button>
-            <button type="button" role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'on' : ''} onClick={() => setMode('register')}>
+            <button type="button" role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'on' : ''} onClick={() =>{  setMode('register'); }}>
               Регистрация
             </button>
           </div>
@@ -59,19 +59,19 @@ export function Auth() {
             {mode === 'register' && (
               <label className="field">
                 <span className="label">Как к вам обращаться</span>
-                <input type="text" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={200} />
+                <input type="text" value={name} onChange={(e) =>{  setName(e.target.value); }} autoComplete="name" maxLength={200} />
               </label>
             )}
             <label className="field">
               <span className="label">Электронная почта</span>
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
+              <input type="email" value={email} onChange={(e) =>{  setEmail(e.target.value); }} autoComplete="email" required />
             </label>
             <label className="field">
               <span className="label">Пароль</span>
               <input
                 type="password"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) =>{  setPassword(e.target.value); }}
                 autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                 minLength={mode === 'register' ? 8 : undefined}
                 required

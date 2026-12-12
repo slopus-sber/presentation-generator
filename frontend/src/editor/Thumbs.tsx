@@ -32,13 +32,13 @@ export function Thumbs({ slides, current, onSelect, onMove, flash }: Props) {
           key={s.id}
           className={over === i && drag ? 'drop-target' : ''}
           onDragOver={(e) => {
-            if (!drag) return
+            if (!drag) {return}
             e.preventDefault()
             setOver(i)
           }}
           onDrop={(e) => {
             e.preventDefault()
-            if (drag) onMove?.(drag, i)
+            if (drag) {onMove?.(drag, i)}
             setDrag(null)
             setOver(null)
           }}
@@ -50,12 +50,12 @@ export function Thumbs({ slides, current, onSelect, onMove, flash }: Props) {
             aria-current={i === current}
             aria-label={`Слайд ${i + 1}`}
             draggable={!!onMove}
-            onDragStart={() => setDrag(s.id)}
+            onDragStart={() =>{  setDrag(s.id); }}
             onDragEnd={() => {
               setDrag(null)
               setOver(null)
             }}
-            onClick={() => onSelect(i)}
+            onClick={() =>{  onSelect(i); }}
           >
             <SlideView slide={s} n={i + 1} />
           </button>

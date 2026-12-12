@@ -10,7 +10,7 @@ import { ProjectPage } from './pages/ProjectPage'
 import { Projects } from './pages/Projects'
 import { SharedLink } from './pages/SharedLink'
 
-const root = document.getElementById('root')
+const root = document.querySelector('#root')
 if (!root) {
   throw new Error('В index.html нет элемента #root')
 }

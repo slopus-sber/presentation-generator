@@ -10,9 +10,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     api
       .me()
-      .then((r) => setUser(r.user))
-      .catch(() => setUser(null))
-      .finally(() => setReady(true))
+      .then((r) =>{  setUser(r.user); })
+      .catch(() =>{  setUser(null); })
+      .finally(() =>{  setReady(true); })
   }, [])
   return <SessionContext.Provider value={{ user, ready, setUser }}>{children}</SessionContext.Provider>
 }
