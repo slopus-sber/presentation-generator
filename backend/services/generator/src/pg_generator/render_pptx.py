@@ -33,6 +33,7 @@ from pptx.enum.chart import (
 )
 from pptx.enum.shapes import MSO_SHAPE, PP_PLACEHOLDER
 from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
+from pptx.oxml.ns import qn
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.presentation import Presentation as PresentationType
 from pptx.shapes.autoshape import Shape
@@ -506,12 +507,29 @@ def number_format(raws: list[str]) -> str:
     frac = "." + "0" * d if d else ""
     small = f"0{frac}{tail}"
     grouped = any(re.match(r"\d{1,3}[ \u00a0\u202f]\d{3}", p[0]) for p in parts)
-    return f'[>=1000]#" "##0{frac}{tail};{small}' if grouped else small
+    if not grouped:
+        return small
+    thousands = f'[>=1000]#" "##0{frac}{tail}'
+    top = max((v for r in raws if (v := parse_value(r)) is not None), default=0)
+    if top >= MILLION:
+        # Одна группа «# ##0» давала «1547 919,55»: миллионы — второй группой.
+        return f'[>=1000000]#" "###" "##0{frac}{tail};{thousands};{small}'
+    return f"{thousands};{small}"
 
+
+MILLION = 1_000_000
 
 # Больше столбцов или длиннее подписи — диаграмма становится горизонтальной.
 CHART_MAX_COLUMNS = 5
 CHART_MAX_LABEL = 16
+# Подпись значения длиннее («1 147 919,55 тыс.») над вертикальным столбцом
+# не помещается и переносится: такие числа рисуем полосами.
+CHART_MAX_VALUE = 9
+CHART_VALUE_PT = 20
+# Доля ширины горизонтальной диаграммы под полосы (остальное — подписи осей)
+# и наибольшая доля, которую можно отдать подписи значения.
+CHART_PLOT_SHARE = 0.7
+CHART_LABEL_SHARE_MAX = 0.6
 
 
 def _chart(slide: SlideType, s: Slide) -> None:
@@ -522,7 +540,12 @@ def _chart(slide: SlideType, s: Slide) -> None:
     labels = [_text(i.text) or _text(i.value) for i, _ in items]
     values = [v for _, v in items]
     many = len(items) > CHART_MAX_COLUMNS
-    horizontal = many or max((len(lb) for lb in labels), default=0) > CHART_MAX_LABEL
+    value_chars = max((len(_text(i.value)) for i, _ in items), default=0)
+    horizontal = (
+        many
+        or max((len(lb) for lb in labels), default=0) > CHART_MAX_LABEL
+        or value_chars > CHART_MAX_VALUE
+    )
     # У CategoryChartData в python-pptx нет аннотаций типов.
     data = CategoryChartData(  # type: ignore[no-untyped-call]
         number_format=number_format([_text(i.value) for i, _ in items])
@@ -543,6 +566,23 @@ def _chart(slide: SlideType, s: Slide) -> None:
     # Аннотация python-pptx неверна: add_chart возвращает рамку с диаграммой.
     chart = cast("GraphicFrame", frame).chart
     _style_chart(chart, data.number_format, values, horizontal=horizontal)
+    if horizontal:
+        _label_room(chart, values, value_chars, area.w)
+
+
+def _label_room(chart: Chart, values: list[float], chars: int, width: int) -> None:
+    """Запас справа от самой длинной полосы под подпись значения.
+
+    Постоянный запас (18 %) не вмещал длинные числа: подпись наезжала на
+    край слайда и переносилась на вторую строку.
+    """
+    size = chart.plots[0].data_labels.font.size
+    pt = size.pt if size is not None else MIN_PT
+    label_w = (chars + 1) * pt * CHAR_W
+    share = min(label_w / (Emu(width).pt * CHART_PLOT_SHARE), CHART_LABEL_SHARE_MAX)
+    top = max(values)
+    if top > 0:
+        chart.value_axis.maximum_scale = top / (1 - share)
 
 
 def _style_chart(
@@ -573,9 +613,15 @@ def _style_chart(
     labels_fmt.number_format_is_linked = False
     labels_fmt.show_value = True
     labels_fmt.position = XL_LABEL_POSITION.OUTSIDE_END
-    labels_fmt.font.size = Pt(MIN_PT if many else 20)
+    labels_fmt.font.size = Pt(MIN_PT if many else CHART_VALUE_PT)
     labels_fmt.font.bold = True
     labels_fmt.font.color.rgb = DEEP
+    # PowerPoint переносит длинную подпись («1 547 919,55 тыс.») на вторую
+    # строку; место под неё оставляет _label_room. У DataLabels нет
+    # публичного доступа к bodyPr.
+    body = labels_fmt._element.get_or_add_txPr().find(qn("a:bodyPr"))  # noqa: SLF001
+    if body is not None:
+        body.set("wrap", "none")
 
     value_axis = chart.value_axis
     value_axis.visible = False

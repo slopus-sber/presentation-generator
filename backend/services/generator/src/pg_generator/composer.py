@@ -710,6 +710,10 @@ def _merge_answers(
     if not isinstance(old, list) or not isinstance(new, list) or len(old) != len(new):
         return second
     merged = dict(second)
+    for key in ("reply", "missing"):
+        # Ответ пользователю повтор может не заполнить — берём из первого.
+        if not merged.get(key):
+            merged[key] = first.get(key)
     merged["slides"] = [new[i] if i + 1 in bad else old[i] for i in range(len(old))]
     if 0 not in bad:
         merged["title"] = first.get("title")
@@ -919,5 +923,59 @@ async def edit(
         lambda m: source.facts[m.group(1)].raw if m.group(1) in source.facts else "",
         _s(data.get("reply")),
     )
-    reply = source.pii.restore(reply).strip() or "Готово."
+    reply = source.pii.restore(reply).strip() or describe_changes(deck, title, slides)
     return title, slides, reply, warnings
+
+
+def _slide_key(s: Slide) -> tuple[object, ...]:
+    """Содержание слайда для сравнения: вид, текст и пункты."""
+    return (
+        s.kind,
+        _joined(s.title),
+        _joined(s.subtitle),
+        tuple((_joined(i.value), _joined(i.text)) for i in s.items),
+    )
+
+
+def _numbers(nums: list[int]) -> str:
+    """«слайд 3», «слайды 3 и 5», «слайды 2, 4 и 6»."""
+    words = [str(n) for n in nums]
+    if len(words) == 1:
+        return f"слайд {words[0]}"
+    return f"слайды {', '.join(words[:-1])} и {words[-1]}"
+
+
+def describe_changes(deck: Deck, title: str, slides: list[Slide]) -> str:
+    """Ответ пользователю по разнице слайдов, если модель его не написала.
+
+    GigaChat иногда оставляет поле reply пустым, и пользователь получал
+    одно «Готово.» без объяснения, что поменялось.
+    """
+    old = {s.id: s for s in deck.slides if s.kind in CONTENT_KINDS}
+    # Номера — как видит пользователь: перед содержательными слайдами служебные.
+    lead = next(
+        (i for i, s in enumerate(deck.slides) if s.kind in CONTENT_KINDS),
+        len(deck.slides),
+    )
+    changed: list[int] = []
+    added: list[str] = []
+    for n, s in enumerate(slides, lead + 1):
+        prev = old.pop(s.id, None)
+        if prev is None:
+            added.append(f"«{_joined(s.title).strip() or 'без заголовка'}» ({n})")
+        elif _slide_key(prev) != _slide_key(s):
+            changed.append(n)
+    parts: list[str] = []
+    if changed:
+        parts.append(f"изменил {_numbers(changed)}")
+    if added:
+        word = "слайд" if len(added) == 1 else "слайды"
+        parts.append(f"добавил {word} {', '.join(added)}")
+    if old:
+        parts.append(f"убрал слайдов: {len(old)}")
+    if title != deck.title:
+        parts.append(f"переименовал презентацию в «{title}»")
+    if not parts:
+        return "Изменений не потребовалось: слайды остались прежними."
+    text = "; ".join(parts)
+    return f"Готово: {text}."

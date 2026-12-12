@@ -338,6 +338,9 @@ def test_chart_labels_follow_data_in_source_format() -> None:
     assert number_format(["96", "31"]) == "0"
     assert number_format(["98,7 %", "6,3 %"]) == '0.0" %"'
     assert number_format(["21 430", "162"]) == '[>=1000]#" "##0;0'
+    assert number_format(["1 547 919,55 тыс.", "826 977,34 тыс."]) == (
+        '[>=1000000]#" "###" "##0.00" тыс.";[>=1000]#" "##0.00" тыс.";0.00" тыс."'
+    )
     assert number_format(["72,6", "64"]) == "General"  # «64» не превращается в «64,0»
 
 

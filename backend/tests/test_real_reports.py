@@ -3,7 +3,7 @@
 import asyncio
 from typing import Any
 
-from pg_core.models import Fact, SourceRef
+from pg_core.models import Deck, Fact, Segment, Slide, SlideKind, SourceRef
 from pg_generator import ingest, privacy, screen
 from pg_generator.composer import (
     CaseFixer,
@@ -11,6 +11,7 @@ from pg_generator.composer import (
     _merge_answers,
     _slides_from,
     canon,
+    describe_changes,
 )
 
 
@@ -168,3 +169,23 @@ def test_blocked_paragraphs_dropped_before_generation() -> None:
     kept, dropped = asyncio.run(screen.drop_blocked(_FilterLLM(), pairs))
     assert dropped == ["абзац про запрет"]
     assert len(kept) == 7
+
+
+def test_edit_reply_described_when_model_left_it_empty() -> None:
+    def slide(kind: SlideKind, title: str) -> Slide:
+        return Slide(kind=kind, title=[Segment(text=title)])
+
+    title, conclusions, closing = (
+        slide("title", "Доклад"),
+        slide("bullets", "Выводы"),
+        slide("closing", "Спасибо"),
+    )
+    other = slide("statement", "Главное")
+    deck = Deck(
+        title="Доклад", mode="grounded", slides=[title, other, conclusions, closing]
+    )
+    shorter = conclusions.model_copy(update={"title": [Segment(text="Итоги")]})
+    added = slide("chart", "Построено школ")
+    reply = describe_changes(deck, "Доклад", [other, shorter, added])
+    assert reply == "Готово: изменил слайд 3; добавил слайд «Построено школ» (4)."
+    assert "не потребовалось" in describe_changes(deck, "Доклад", [other, conclusions])
