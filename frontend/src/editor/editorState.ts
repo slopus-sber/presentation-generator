@@ -2,17 +2,21 @@
 import type { ChatMessage, CheckReport, Deck, ExportTarget, Op, PresenceUser, Project, RunInfo, Segment, Sharing, Slide } from '../api/types'
 import type { SocketStatus } from '../api/socket'
 import { applyOp, inverseOp, unreachable } from '../lib/ops'
+import { reducePeople } from './editor-people'
 
 // Состояние редактора: документ с ревизией сервера, неподтверждённые правки, стеки отмены и повтора,
 // чат и текущий запуск генерации или правки. Правки применяются локально сразу и уходят по WebSocket.
 // Проект могут открыть несколько человек (доступ по ссылке): их правки приходят событием ops, список
 // присутствующих — событием presence, смена прав владельцем — событием access.
 
-type Step = { ops: Op[]; inverse: Op[]; label: string }
-type Pending = { cid: string; ops: Op[] }
-export type NoticeLink = { href: string; label: string; external?: boolean }
+interface Step { ops: Op[]; inverse: Op[]; label: string }
+interface Pending { cid: string; ops: Op[] }
+export interface NoticeLink { href: string; label: string; external?: boolean }
 
-export type EditorState = {
+// Сколько шагов помнит отмена.
+const UNDO_LIMIT = 100
+
+export interface EditorState {
   project: Project | null
   deck: Deck | null
   revision: number
@@ -100,13 +104,24 @@ function applyAll(deck: Deck, ops: Op[]): { deck: Deck; inverse: Op[] } {
   return { deck, inverse }
 }
 
-const segText = (segs: Segment[]) => segs.map((x) => x.text).join('')
+const segText = (segs: Segment[]) => segs.map(x => x.text).join('')
 
 /** Содержимое слайда для сравнения: только видимый текст и вид, без служебных полей. */
 function slideKey(s: Slide): string {
   const t = segText
-  return JSON.stringify([s.kind, t(s.title), t(s.subtitle), s.items.map((i) => [t(i.value), t(i.text)]), s.notes, s.transition ?? 'none'])
+  return JSON.stringify([s.kind, t(s.title), t(s.subtitle), s.items.map(it => [t(it.value), t(it.text)]), s.notes, s.transition ?? 'none'])
 }
+
+/** Запуск, если он ещё идёт: не завершён и не упал. */
+function activeRun(run: RunInfo | null): RunInfo | null {
+  if (run?.status === 'done' || run?.status === 'error') {
+    return null
+  }
+  return run
+}
+
+/** Новый шаг отмены; самые старые забываются. */
+const pushUndo = (undo: Step[], step: Step) => [...undo.slice(1 - UNDO_LIMIT), step]
 
 /** Отказ сервера понятными словами: без технических id слайдов. */
 export function rejectNotice(error: string): string {
@@ -124,9 +139,8 @@ function onLoaded(s: EditorState, a: Extract<Action, { type: 'loaded' }>): Edito
   const p = a.project
   // Неподтверждённые правки накладываем поверх свежего документа и дошлём их заново.
   // Операции идемпотентны (см. lib/ops.ts), поэтому уже применённая сервером правка не задвоится.
-  const deck = p.deck ? replay(p.deck, s.pending) : null
-  const run = p.active_run && p.active_run.status !== 'done' && p.active_run.status !== 'error' ? p.active_run : null
-  return { ...s, project: p, deck, revision: p.revision, messages: p.messages, run, check: p.check, error: null, errorStatus: null }
+  const deck = p.deck && replay(p.deck, s.pending)
+  return { ...s, deck, project: p, revision: p.revision, messages: p.messages, run: activeRun(p.active_run), check: p.check, error: null, errorStatus: null }
 }
 
 function onLocal(s: EditorState, a: Extract<Action, { type: 'local' }>): EditorState {
@@ -148,9 +162,9 @@ function onLocal(s: EditorState, a: Extract<Action, { type: 'local' }>): EditorS
     if (!top) {
       return { ...s, deck, pending }
     }
-    return { ...s, deck, pending, redo: s.redo.slice(0, -1), undo: [...s.undo, { ops: a.ops, inverse, label: top.label }] }
+    return { ...s, deck, pending, redo: s.redo.slice(0, -1), undo: [...s.undo, { inverse, ops: a.ops, label: top.label }] }
   }
-  return { ...s, deck, pending, undo: [...s.undo.slice(-99), { ops: a.ops, inverse, label: a.label }], redo: [] }
+  return { ...s, deck, pending, undo: pushUndo(s.undo, { inverse, ops: a.ops, label: a.label }), redo: [] }
 }
 
 function onRemote(s: EditorState, a: Extract<Action, { type: 'remote' }>): EditorState {
@@ -161,20 +175,23 @@ function onRemote(s: EditorState, a: Extract<Action, { type: 'remote' }>): Edito
   const { inverse } = applied
   // Замена всех слайдов стирает и неподтверждённые локальные правки. Сервер применит их после неё,
   // поэтому и здесь накладываем их заново — иначе редактор разойдётся с сервером.
-  const replaced = s.pending.length > 0 && a.ops.some((op) => op.type === 'replace_slides')
-  const deck = replaced ? replay(applied.deck, s.pending) : applied.deck
+  const replaced = s.pending.length > 0 && a.ops.some(op => op.type === 'replace_slides')
+  let { deck } = applied
+  if (replaced) {
+    deck = replay(deck, s.pending)
+  }
   // Правку ассистента можно отменить так же, как свою.
   if (a.author !== 'assistant') {
     return { ...s, deck, revision: Math.max(s.revision, a.revision) }
   }
   // Сравниваем без учёта порядка ключей и пустых полей: сервер сериализует слайды по-своему
-  const before = new Map(s.deck.slides.map((x) => [x.id, slideKey(x)]))
-  const changed = deck.slides.find((x) => before.get(x.id) !== slideKey(x))
+  const before = new Map(s.deck.slides.map(x => [x.id, slideKey(x)]))
+  const changed = deck.slides.find(x => before.get(x.id) !== slideKey(x))
   return {
     ...s,
     deck,
     revision: Math.max(s.revision, a.revision),
-    undo: [...s.undo.slice(-99), { ops: a.ops, inverse, label: 'правка ассистента' }],
+    undo: pushUndo(s.undo, { inverse, ops: a.ops, label: 'правка ассистента' }),
     redo: [],
     aiChange: { slideId: changed?.id ?? null, at: Date.now(), before: s.deck },
   }
@@ -183,13 +200,15 @@ function onRemote(s: EditorState, a: Extract<Action, { type: 'remote' }>): Edito
 function onReset(s: EditorState, a: Extract<Action, { type: 'reset' }>): EditorState {
   // Отклонённую правку выбрасываем, остальные неподтверждённые накладываем на версию сервера:
   // сервер мог применить их уже после отказа, и их собственные события ops мы пропускаем как свои.
-  const pending = s.pending.filter((p) => p.cid !== a.cid)
-  return { ...s, deck: replay(a.deck, pending), revision: a.revision, pending, undo: [], redo: [], notice: a.notice, noticeLink: null }
+  const pending = s.pending.filter(p => p.cid !== a.cid)
+  return { ...s, pending, deck: replay(a.deck, pending), revision: a.revision, undo: [], redo: [], notice: a.notice, noticeLink: null }
 }
 
-type DeckAction = Extract<Action, { type: 'loaded' | 'local' | 'ack' | 'remote' | 'reset' | 'dropPending' | 'deck' }>
-type StatusAction = Extract<Action, { type: 'run' | 'socket' | 'error' | 'notice' | 'exporting' }>
-type PeopleAction = Exclude<Action, DeckAction | StatusAction>
+type DeckActionType = 'loaded' | 'local' | 'ack' | 'remote' | 'reset' | 'dropPending' | 'deck'
+type StatusActionType = 'run' | 'socket' | 'error' | 'notice' | 'exporting'
+type DeckAction = Extract<Action, { type: DeckActionType }>
+type StatusAction = Extract<Action, { type: StatusActionType }>
+export type PeopleAction = Exclude<Action, DeckAction | StatusAction>
 
 // Record требует перечислить каждый вид действия группы: новый вид не потеряется при разборе.
 const DECK_TYPES: Record<DeckAction['type'], true> = { loaded: true, local: true, ack: true, remote: true, reset: true, dropPending: true, deck: true }
@@ -200,61 +219,54 @@ const isStatusAction = (a: Action): a is StatusAction => a.type in STATUS_TYPES
 // Документ и очередь неподтверждённых правок.
 function reduceDeck(s: EditorState, a: DeckAction): EditorState {
   switch (a.type) {
-    case 'loaded':
+    case 'loaded': {
       return onLoaded(s, a)
-    case 'local':
+    }
+    case 'local': {
       return onLocal(s, a)
-    case 'ack':
-      return { ...s, revision: Math.max(s.revision, a.revision), pending: s.pending.filter((p) => p.cid !== a.cid) }
-    case 'remote':
+    }
+    case 'ack': {
+      return { ...s, revision: Math.max(s.revision, a.revision), pending: s.pending.filter(p => p.cid !== a.cid) }
+    }
+    case 'remote': {
       return onRemote(s, a)
-    case 'reset':
+    }
+    case 'reset': {
       return onReset(s, a)
-    case 'dropPending':
-      return { ...s, pending: s.pending.filter((p) => p.cid !== a.cid) }
-    case 'deck':
+    }
+    case 'dropPending': {
+      return { ...s, pending: s.pending.filter(p => p.cid !== a.cid) }
+    }
+    case 'deck': {
       return { ...s, deck: a.deck, revision: a.revision, pending: [], undo: [], redo: [] }
-    default:
+    }
+    default: {
       return unreachable(a)
+    }
   }
 }
 
 // Состояние связи, запуска и сообщения для пользователя.
 function reduceStatus(s: EditorState, a: StatusAction): EditorState {
   switch (a.type) {
-    case 'run':
+    case 'run': {
       return { ...s, run: a.run }
-    case 'socket':
+    }
+    case 'socket': {
       return { ...s, socket: a.status }
-    case 'error':
+    }
+    case 'error': {
       return { ...s, error: a.error, errorStatus: a.status ?? null }
-    case 'notice':
+    }
+    case 'notice': {
       return { ...s, notice: a.notice, noticeLink: a.link ?? null }
-    case 'exporting':
+    }
+    case 'exporting': {
       return { ...s, exporting: a.value }
-    default:
+    }
+    default: {
       return unreachable(a)
-  }
-}
-
-// Чат, участники и доступ к проекту.
-function reducePeople(s: EditorState, a: PeopleAction): EditorState {
-  switch (a.type) {
-    case 'message':
-      return s.messages.some((m) => m.id === a.message.id) ? s : { ...s, messages: [...s.messages, a.message] }
-    case 'me':
-      return { ...s, me: { conn: a.conn, principal: a.principal } }
-    case 'presence':
-      return { ...s, presence: a.users }
-    case 'sharing':
-      return s.project ? { ...s, project: { ...s.project, ...a.sharing } } : s
-    case 'revoked':
-      return { ...s, revoked: true, pending: [], presence: [] }
-    case 'check':
-      // Отчёт по более старой ревизии, пришедший позже, не затирает свежий.
-      return a.report && s.check && a.report.revision < s.check.revision ? s : { ...s, check: a.report }
-    default:
-      return unreachable(a)
+    }
   }
 }
 
@@ -262,5 +274,8 @@ export function reducer(s: EditorState, a: Action): EditorState {
   if (isDeckAction(a)) {
     return reduceDeck(s, a)
   }
-  return isStatusAction(a) ? reduceStatus(s, a) : reducePeople(s, a)
+  if (isStatusAction(a)) {
+    return reduceStatus(s, a)
+  }
+  return reducePeople(s, a)
 }
