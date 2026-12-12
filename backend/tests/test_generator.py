@@ -1,5 +1,6 @@
 """Генератор: обезличивание, реестр фактов, проверка ответа модели."""
 
+import io
 import re
 import zipfile
 from pathlib import Path
@@ -191,6 +192,42 @@ def test_visual_kinds_validated_and_fall_back() -> None:
     assert slides[0].items[1].value[0].fact == "F-2"
     assert len(slides[2].items) == 4  # у схемы не больше 4 этапов
     assert any("value" in e for e in ch.errors)
+
+
+def test_slideshow_transitions() -> None:
+    deck = Deck(
+        title="Переходы",
+        slides=[
+            Slide(kind="title", title=[]),
+            Slide(kind="bullets", title=[], transition="fade"),
+            Slide(kind="bullets", title=[], transition="cover"),
+            Slide(kind="bullets", title=[], transition="wipe"),
+        ],
+    )
+    prs = Presentation(io.BytesIO(render_pptx.render(deck, render_pptx.TEMPLATE)))
+    for i, (kind, duration, direction) in enumerate(
+        [("fade", "420", None), ("cover", "550", "l"), ("wipe", "650", "d")], start=1
+    ):
+        transition = prs.slides[i].element.xpath("./p:transition")[0]
+        p14 = "http://schemas.microsoft.com/office/powerpoint/2010/main"
+        assert transition.get(f"{{{p14}}}dur") == duration
+        effect = prs.slides[i].element.xpath(f"./p:transition/p:{kind}")[0]
+        assert effect.get("dir") == direction
+
+
+def test_statement_number_matches_content_slide() -> None:
+    deck = Deck(
+        title="Номера",
+        slides=[
+            Slide(kind="title", title=[]),
+            Slide(kind="bullets", title=[Segment(text="Пункты")]),
+            Slide(kind="statement", title=[Segment(text="Крупная фраза")]),
+        ],
+    )
+    prs = Presentation(io.BytesIO(render_pptx.render(deck, render_pptx.TEMPLATE)))
+    normal = prs.slides[1].placeholders[12]
+    statement = prs.slides[2].placeholders[12]
+    assert (statement.left, statement.top) == (normal.left, normal.top)
 
 
 def test_render_all_kinds(tmp_path: Path) -> None:

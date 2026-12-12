@@ -1,5 +1,6 @@
+import { useSlideWheel } from './useSlideWheel'
 import type { Slide } from '../api/types'
-import { exportFallback } from '../lib/ops'
+import { exportFallback, plain } from '../lib/ops'
 import { SlideView } from '../components/SlideView'
 import type { EditorState } from './editorState'
 import { NotesField } from './NotesField'
@@ -39,20 +40,33 @@ type Props = {
   slide: Slide | null
   index: number
   readOnly: boolean
-  edited: boolean
   flash: string | null
   actions: Actions
   onSelect: (i: number) => void
 }
 
+// Как Slide.speaker_notes в pg_core. До ручной правки текст следует за заголовком.
+function speakerNotes(slide: Slide) {
+  if (slide.notes.trim() !== '') { return slide.notes }
+  const title = plain(slide.title).trim().replaceAll(/\s+/gu, ' ')
+  if (slide.kind === 'title') {
+    return title === '' ? 'Добрый день! Начнём наше выступление.' : `Добрый день! Тема моего выступления — «${title}».`
+  }
+  if (slide.kind === 'closing' || /^спасибо за внимание[.!]*$/iu.test(title)) {
+    return 'Спасибо за внимание! С удовольствием отвечу на ваши вопросы.'
+  }
+  return ''
+}
+
 // Миниатюры, текущий слайд с правкой на месте и заметки докладчика.
-export function Workspace({ slides, slide, index, readOnly, edited, flash, actions, onSelect }: Props) {
+export function Workspace({ slides, slide, index, readOnly, flash, actions, onSelect }: Props) {
+  const stage = useSlideWheel(index, slides.length, onSelect)
   // Почему слайд в PPTX выйдет обычным списком.
   const fallback = slide ? exportFallback(slide) : null
   return (
     <>
       <Thumbs slides={slides} current={index} onSelect={onSelect} flash={flash} onMove={readOnly ? undefined : actions.onThumbMove} />
-      <main className="canvas">
+      <main ref={stage} className="canvas">
         {slide && (
           <div className="stage-slide">
             <SlideView key={slide.id} slide={slide} n={index + 1} edit={readOnly ? undefined : actions.edit} />
@@ -60,8 +74,7 @@ export function Workspace({ slides, slide, index, readOnly, edited, flash, actio
         )}
         {fallback !== null && <p className="edit-hint warn">{fallback}</p>}
         {readOnly && <p className="edit-hint">У вас доступ только на просмотр. Скачать презентацию можно кнопкой «Скачать» сверху.</p>}
-        {!readOnly && !edited && <p className="edit-hint">Нажмите на текст, чтобы изменить его. Enter в пункте — новый пункт.</p>}
-        {slide && <NotesField key={slide.id} notes={slide.notes} readOnly={readOnly} onCommit={actions.onNotes} />}
+        {slide && <NotesField key={slide.id} notes={speakerNotes(slide)} readOnly={readOnly} onCommit={actions.onNotes} />}
       </main>
     </>
   )

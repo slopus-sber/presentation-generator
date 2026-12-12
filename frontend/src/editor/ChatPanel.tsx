@@ -137,13 +137,6 @@ function ChatForm({ text, busy, hasDeck, onText, onSubmit }: { text: string; bus
 
 const runText = (run: RunInfo) => (run.message === '' ? (run.kind === 'edit' ? 'Выполняю просьбу…' : 'Начинаю работу…') : run.message)
 
-function hintText(busy: boolean, hasDeck: boolean) {
-  if (!busy) {
-    return 'Enter — отправить, Shift+Enter — новая строка'
-  }
-  return hasDeck ? 'Ассистент работает — можно продолжать править вручную' : 'Ассистент готовит презентацию'
-}
-
 // Отправка сообщения: поле очищается, только если сервер принял просьбу и отправлен набранный текст.
 function useSend(onSend: Props['onSend'], blocked: boolean) {
   const [text, setText] = useState('')
@@ -215,7 +208,9 @@ export function ChatPanel({ messages, run, hasDeck, canUndoAi, onUndoAi, onShowA
       ) : (
         <ChatForm text={text} busy={busy} hasDeck={hasDeck} onText={setText} onSubmit={submit} />
       )}
-      {!readOnly && <p className="chat-hint">{hintText(busy, hasDeck)}</p>}
+      {!readOnly && busy && (
+        <p className="chat-hint">{hasDeck ? 'Ассистент работает — можно продолжать править вручную' : 'Ассистент готовит презентацию'}</p>
+      )}
     </aside>
   )
 }

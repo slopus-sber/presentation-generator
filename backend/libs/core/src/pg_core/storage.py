@@ -113,5 +113,15 @@ class Storage:
 PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 PDF_MIME = "application/pdf"
 
+
+def export_suffix(fmt: str) -> str:
+    """Версия экспорта с заметками на титульном и финальном слайдах."""
+    return f".v2.{fmt}" if fmt in {"docx", "pptx"} else f".{fmt}"
+
+
 # Форматы экспорта: MIME-тип файла для скачивания.
-EXPORT_MIME = {"pptx": PPTX_MIME, "pdf": PDF_MIME}
+EXPORT_MIME = {
+    "pptx": PPTX_MIME,
+    "pdf": PDF_MIME,
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}

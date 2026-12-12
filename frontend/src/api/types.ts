@@ -99,7 +99,7 @@ export type Project = ProjectBrief & Sharing & {
   active_run: RunInfo | null
 }
 
-export type ExportFormat = 'pptx' | 'pdf'
+export type ExportFormat = 'pptx' | 'pdf' | 'docx'
 // Что сейчас собирается: файл для скачивания или PPTX для Яндекс Диска
 export type ExportTarget = ExportFormat | 'disk'
 export type YandexStatus = { available: boolean; connected: boolean; login: string }

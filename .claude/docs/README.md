@@ -24,7 +24,7 @@
 - [live-generation.md](live-generation.md) — живая генерация: поток из LLM, черновик слайдов в событиях прогресса, печать и курсор ассистента на фронтенде.
 - [oauth.md](oauth.md) — вход через VK ID и Яндекс ID, локальная проверка по HTTPS.
 - [sharing.md](sharing.md) — совместный доступ по ссылке: режимы, роли, API, события WebSocket, ограничения.
-- [export.md](export.md) — экспорт в PPTX и PDF: контракт, конвертация через LibreOffice, шрифт Geologica в образе, кандидаты в новые форматы.
+- [export.md](export.md) — экспорт в PPTX, PDF и DOCX: контракт, конвертация через LibreOffice, шрифт Geologica в образе, кандидаты в новые форматы.
 - [yandex-disk.md](yandex-disk.md) — экспорт на Яндекс Диск: вход через Яндекс ID (OAuth + PKCE), папка приложения, хранение токенов, настройка oauth.yandex.ru.
 - [work-plan.md](work-plan.md) — план работ по полному сценарию «лендинг → генерация → редактор → PPTX».
 - [ci.md](ci.md) — CI: зеркало GitVerse → GitHub, сборка Docker-образов в GitHub Actions и публикация в ghcr.io, нужные секреты.

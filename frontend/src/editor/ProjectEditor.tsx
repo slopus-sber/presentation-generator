@@ -87,7 +87,7 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
       {showDeck && !readOnly && <EditorToolbar state={state} slide={slide} index={index} count={slides.length} actions={actions} undo={undo} redo={redo} />}
       {state.notice !== null && <Notice notice={state.notice} link={state.noticeLink} onDismiss={dismissNotice} />}
       <div className={`ebody${showDeck ? '' : ' no-deck'}`}>
-        {showDeck && <Workspace slides={slides} slide={slide} index={index} readOnly={readOnly} edited={state.undo.length > 0} flash={flash} actions={actions} onSelect={setCurrent} />}
+        {showDeck && <Workspace slides={slides} slide={slide} index={index} readOnly={readOnly} flash={flash} actions={actions} onSelect={setCurrent} />}
         {gen.show && (
           <main className="live-main">
             <LiveGeneration draft={gen.draft} run={gen.run} planned={gen.planned} stages={gen.stages} finished={gen.finished} onDone={gen.finish} />

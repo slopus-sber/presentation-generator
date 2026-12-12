@@ -145,6 +145,11 @@ class ExportTracker {
       this.dispatch({ type: 'exporting', value: 'disk' })
       try {
         const status = await api.yandexStatus()
+        if (!status.available) {
+          this.dispatch({ type: 'exporting', value: null })
+          this.dispatch({ type: 'notice', notice: 'Сохранение на Яндекс Диск не настроено на сервере. Пока можно скачать PowerPoint.' })
+          return
+        }
         if (!status.connected) {
           login()
           return

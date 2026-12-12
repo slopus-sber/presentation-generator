@@ -25,11 +25,12 @@ from pg_core.models import (
     Slide,
 )
 from pg_core.numbers import find_numbers
-from pg_core.storage import EXPORT_MIME, Storage
+from pg_core.storage import EXPORT_MIME, Storage, export_suffix
 from pg_core.text import plural
 
 from . import composer, context, convert, facts, ingest, privacy, render_pptx, screen
 from .llm import LLMProvider
+from .render_docx import render as render_speech
 
 log = logging.getLogger(__name__)
 
@@ -419,12 +420,16 @@ async def edit(job: EditJob, deps: Deps, progress: Progress) -> tuple[Deck, str]
 
 
 async def export(job: ExportJob, deps: Deps, progress: Progress) -> str:
-    """Ключ PPTX-файла, собранного по шаблону министерства."""
-    await progress(0, "Готовим файл презентации")
-    data = render_pptx.render(job.deck, deps.template)
+    """Сборка файла текущей ревизии и возврат ключа в хранилище."""
+    if job.format == "docx":
+        await progress(0, "Готовим речь докладчика")
+        data = render_speech(job.deck)
+    else:
+        await progress(0, "Готовим файл презентации")
+        data = render_pptx.render(job.deck, deps.template)
     if job.format == "pdf":
         await progress(1, "Сохраняем в PDF")
         data = await convert.pptx_to_pdf(data)
-    key = f"projects/{job.project_id}/exports/{job.run_id}.{job.format}"
+    key = f"projects/{job.project_id}/exports/{job.run_id}{export_suffix(job.format)}"
     await deps.storage.put(key, data, EXPORT_MIME[job.format])
     return key

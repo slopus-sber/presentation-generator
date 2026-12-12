@@ -1,3 +1,4 @@
+import { useSlideWheel } from './useSlideWheel'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Slide } from '../api/types'
 import { SlideView } from '../components/SlideView'
@@ -50,6 +51,7 @@ function useNavigation({ slides, index, onSelect }: Props, close: () => void) {
     setPrevious(index)
     onSelect(next)
   }, [index, last, onSelect])
+  const stage = useSlideWheel(index, slides.length, goTo)
   const back = useCallback(() => { goTo(index - 1) }, [index, goTo])
   const forward = useCallback(() => { goTo(index + 1) }, [index, goTo])
   const advance = index === last ? close : forward
@@ -84,17 +86,17 @@ function useNavigation({ slides, index, onSelect }: Props, close: () => void) {
     document.addEventListener('keydown', handleKey)
     return () => { document.removeEventListener('keydown', handleKey) }
   }, [handleKey])
-  return { previous, advance, back }
+  return { previous, advance, back, stage }
 }
 
 function Player({ close, ...props }: Props & { close: () => void }) {
   const { slides, index } = props
-  const { previous, advance, back } = useNavigation(props, close)
+  const { previous, advance, back, stage } = useNavigation(props, close)
   const slide = slides[index]
   const outgoing = previous === null ? null : slides[previous]
   if (!slide) { return null }
   return (
-    <div className="show-stage">
+    <div ref={stage} className="show-stage">
       {outgoing && (
         <div className="show-previous" aria-hidden="true">
           <SlideView slide={outgoing} n={(previous ?? 0) + 1} />
