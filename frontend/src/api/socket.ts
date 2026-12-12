@@ -24,7 +24,7 @@ export class ProjectSocket {
   }
 
   private connect() {
-    if (this.stopped) return
+    if (this.stopped) {return}
     this.onStatus('connecting')
     const proto = location.protocol === 'https:' ? 'wss' : 'ws'
     const ws = new WebSocket(`${proto}://${location.host}/api/ws/projects/${this.projectId}`)
@@ -32,7 +32,7 @@ export class ProjectSocket {
     ws.onopen = () => {
       this.retry = 0
       this.onStatus('open')
-      if (this.opened) this.onReconnect()
+      if (this.opened) {this.onReconnect()}
       this.opened = true
       this.ping = window.setInterval(() => this.raw({ t: 'ping' }), 25_000)
     }
@@ -52,14 +52,14 @@ export class ProjectSocket {
         return
       }
       this.onStatus('closed')
-      if (this.stopped) return
+      if (this.stopped) {return}
       const delay = Math.min(10_000, 500 * 2 ** this.retry++)
-      window.setTimeout(() => this.connect(), delay)
+      window.setTimeout(() =>{  this.connect(); }, delay)
     }
   }
 
   private raw(data: unknown): boolean {
-    if (this.ws?.readyState !== WebSocket.OPEN) return false
+    if (this.ws?.readyState !== WebSocket.OPEN) {return false}
     this.ws.send(JSON.stringify(data))
     return true
   }

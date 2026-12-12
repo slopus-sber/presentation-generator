@@ -7,7 +7,7 @@ import type { Deck, Item, Op, Segment, Slide, SlideKind } from '../api/types'
 export const MAX_TITLE = 200
 export const MAX_ITEMS = { bullets: 5, kpi: 4 } as const
 
-export const newId = () => crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+export const newId = () => crypto.randomUUID().replaceAll('-', '').slice(0, 12)
 
 export function applyOp(deck: Deck, op: Op): Deck {
   const slides = [...deck.slides]
@@ -51,7 +51,7 @@ export function applyOp(deck: Deck, op: Op): Deck {
       if (op.slides.length === 0) {
         return deck
       }
-      return { ...deck, slides: op.slides, facts: { ...deck.facts, ...(op.facts ?? {}) } }
+      return { ...deck, slides: op.slides, facts: { ...deck.facts, ...op.facts } }
   }
 }
 
@@ -108,9 +108,9 @@ export function convertSlide(s: Slide, kind: SlideKind): Slide {
   }
   let items = s.items
   if (kind === 'bullets') {
-    items = s.items.map((i) => ({ ...i, text: i.value.length ? [...i.value, { text: ' — ' }, ...i.text] : i.text, value: [] }))
+    items = s.items.map((i) => ({ ...i, text: i.value.length > 0 ? [...i.value, { text: ' — ' }, ...i.text] : i.text, value: [] }))
     items = items.slice(0, MAX_ITEMS.bullets)
-    if (!items.length) {
+    if (items.length === 0) {
       items = blankSlide('bullets').items
     }
   } else if (kind === 'kpi') {

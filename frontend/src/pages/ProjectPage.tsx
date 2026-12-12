@@ -37,7 +37,7 @@ export function ProjectPage() {
   const thenDisk = params.get('then') === 'disk'
   const yandexHandled = useRef<string | null>(null)
   useEffect(() => {
-    api.yandexStatus().then(setDisk, () => setDisk(null))
+    api.yandexStatus().then(setDisk, () =>{  setDisk(null); })
     if (!yandexResult || yandexHandled.current === yandexResult) {
       return
     }
@@ -55,7 +55,7 @@ export function ProjectPage() {
   }, [id, yandexResult, thenDisk, navigate, exportToDisk, notify])
 
   const disconnectDisk = async () => {
-    await api.yandexDisconnect().catch(() => undefined)
+    await api.yandexDisconnect().catch(() => {})
     setDisk(await api.yandexStatus().catch(() => null))
   }
   const { deck, project, run } = state
@@ -91,7 +91,7 @@ export function ProjectPage() {
       setCurrent(i)
     }
     setFlash(target)
-    window.setTimeout(() => setFlash(null), 2000)
+    window.setTimeout(() =>{  setFlash(null); }, 2000)
   }
   useEffect(() => {
     if (!state.aiChange) {
@@ -105,7 +105,7 @@ export function ProjectPage() {
     const t = window.setTimeout(() => {
       showAiChange(!typing && !presenting)
     }, 0)
-    return () => window.clearTimeout(t)
+    return () =>{  window.clearTimeout(t); }
   }, [state.aiChange?.at]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Несохранённые правки: браузер спросит перед закрытием вкладки
@@ -126,8 +126,8 @@ export function ProjectPage() {
     if (!toast) {
       return
     }
-    const t = window.setTimeout(() => setToast(null), 6000)
-    return () => window.clearTimeout(t)
+    const t = window.setTimeout(() =>{  setToast(null); }, 6000)
+    return () =>{  window.clearTimeout(t); }
   }, [toast])
 
   useEffect(() => {
@@ -161,7 +161,7 @@ export function ProjectPage() {
       }
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () =>{  window.removeEventListener('keydown', onKey); }
   }, [undo, redo, readOnly])
 
   const saveState = useMemo(() => {
@@ -171,7 +171,7 @@ export function ProjectPage() {
     if (state.socket === 'closed') {
       return { text: 'Нет связи — правки сохранятся при подключении', cls: 'bad' }
     }
-    if (state.pending.length) {
+    if (state.pending.length > 0) {
       return { text: 'Сохраняем…', cls: '' }
     }
     return { text: 'Сохранено', cls: 'ok' }
@@ -255,7 +255,7 @@ export function ProjectPage() {
               Создать новую
             </Link>
           ) : (
-            <button type="button" className="btn primary" onClick={() => window.location.reload()}>
+            <button type="button" className="btn primary" onClick={() =>{  window.location.reload(); }}>
               Попробовать ещё раз
             </button>
           )}
@@ -299,11 +299,11 @@ export function ProjectPage() {
           <Presence users={state.presence} me={state.me?.principal ?? null} />
           {slide && !state.revoked && <Slideshow slides={slides} index={index} onSelect={setCurrent} />}
           {project?.role === 'owner' && (
-            <button type="button" className={`btn ghost small${project.access !== 'private' ? ' on' : ''}`} onClick={() => setShareOpen(true)} aria-haspopup="dialog">
+            <button type="button" className={`btn ghost small${project.access === 'private' ? '' : ' on'}`} onClick={() =>{  setShareOpen(true); }} aria-haspopup="dialog">
               <span className="ico i-share" aria-hidden="true" /> Поделиться
             </button>
           )}
-          <button type="button" className={`btn ghost small${chatOpen ? ' on' : ''}`} onClick={() => setChatOpen(!chatOpen)} aria-pressed={chatOpen}>
+          <button type="button" className={`btn ghost small${chatOpen ? ' on' : ''}`} onClick={() =>{  setChatOpen(!chatOpen); }} aria-pressed={chatOpen}>
             <span className="ico i-chat" aria-hidden="true" /> Чат
           </button>
           <ExportMenu
@@ -317,7 +317,7 @@ export function ProjectPage() {
         </div>
       </header>
 
-      {shareOpen && project?.role === 'owner' && <ShareDialog projectId={id} sharing={{ role: project.role, access: project.access ?? 'private', share_token: project.share_token ?? null }} onChange={setSharing} onClose={() => setShareOpen(false)} />}
+      {shareOpen && project?.role === 'owner' && <ShareDialog projectId={id} sharing={{ role: project.role, access: project.access ?? 'private', share_token: project.share_token ?? null }} onChange={setSharing} onClose={() =>{  setShareOpen(false); }} />}
 
       {state.revoked && (
         <div className="notice" role="alert">
@@ -393,7 +393,7 @@ export function ProjectPage() {
                       readOnly
                         ? undefined
                         : {
-                            onChange: (s) => commit([{ type: 'update_slide', slide: s }], 'правка текста'),
+                            onChange: (s) =>{  commit([{ type: 'update_slide', slide: s }], 'правка текста'); },
                           }
                     }
                   />
@@ -402,7 +402,7 @@ export function ProjectPage() {
               {readOnly && <p className="edit-hint">У вас доступ только на просмотр. Скачать PPTX можно кнопкой сверху.</p>}
               {!readOnly && state.undo.length === 0 && <p className="edit-hint">Нажмите на текст, чтобы изменить его. Enter в пункте — новый пункт.</p>}
               {slide && (
-                <NotesField key={slide.id} notes={slide.notes} readOnly={readOnly} onCommit={(notes) => commit([{ type: 'update_slide', slide: { ...slide, notes } }], 'заметки')} />
+                <NotesField key={slide.id} notes={slide.notes} readOnly={readOnly} onCommit={(notes) =>{  commit([{ type: 'update_slide', slide: { ...slide, notes } }], 'заметки'); }} />
               )}
             </main>
           </>
@@ -417,7 +417,7 @@ export function ProjectPage() {
                 <h1>Не получилось подготовить презентацию</h1>
                 <p className="lead">Причина — в чате справа. Уточните запрос в чате, и ассистент попробует ещё раз с теми же материалами.</p>
                 {!chatOpen && (
-                  <button type="button" className="btn primary" onClick={() => setChatOpen(true)}>
+                  <button type="button" className="btn primary" onClick={() =>{  setChatOpen(true); }}>
                     Открыть чат
                   </button>
                 )}
@@ -427,7 +427,7 @@ export function ProjectPage() {
             )}
           </main>
         )}
-        {chatOpen && <ChatPanel messages={state.messages} run={run} hasDeck={!!deck} canUndoAi={state.undo.at(-1)?.label === 'правка ассистента'} onUndoAi={undo} onShowAi={state.aiChange ? () => showAiChange() : undefined} readOnly={readOnly} onSend={(t) => send(t, deck ? index + 1 : undefined)} onClose={() => setChatOpen(false)} />}
+        {chatOpen && <ChatPanel messages={state.messages} run={run} hasDeck={!!deck} canUndoAi={state.undo.at(-1)?.label === 'правка ассистента'} onUndoAi={undo} onShowAi={state.aiChange ? () =>{  showAiChange(); } : undefined} readOnly={readOnly} onSend={(t) => send(t, deck ? index + 1 : undefined)} onClose={() =>{  setChatOpen(false); }} />}
       </div>
       {busyAi && deck && <div className="ai-strip" role="status">Ассистент вносит правки… можно продолжать работать, изменения появятся автоматически</div>}
       {toast && !busyAi && (
@@ -497,8 +497,8 @@ function NotesField({ notes, readOnly, onCommit }: { notes: string; readOnly: bo
 function GenerationProgress({ stage, stages, message, queued }: { stage: number; stages: string[]; message: string; queued: boolean }) {
   const [seconds, setSeconds] = useState(0)
   useEffect(() => {
-    const t = window.setInterval(() => setSeconds((s) => s + 1), 1000)
-    return () => window.clearInterval(t)
+    const t = window.setInterval(() =>{  setSeconds((s) => s + 1); }, 1000)
+    return () =>{  window.clearInterval(t); }
   }, [])
   const current = queued ? -1 : stage
   return (

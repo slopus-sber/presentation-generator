@@ -51,7 +51,7 @@ function AddMenu({ onAdd, disabled }: { onAdd: (k: SlideKind) => void; disabled:
   }, [open])
   return (
     <div className="menu-wrap" ref={ref}>
-      <button type="button" className="tool primary" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} disabled={disabled}>
+      <button type="button" className="tool primary" aria-haspopup="menu" aria-expanded={open} onClick={() =>{  setOpen(!open); }} disabled={disabled}>
         <span className="ico plus" aria-hidden="true" />
         Слайд
       </button>
@@ -117,11 +117,11 @@ export function Toolbar(p: Props) {
           <span className="ico copy" aria-hidden="true" />
           <span className="tlabel">Дублировать</span>
         </button>
-        <button type="button" className="tool" onClick={() => p.onMove(-1)} disabled={p.disabled || p.index <= 0} title="Переместить слайд выше" aria-label="Переместить слайд выше">
+        <button type="button" className="tool" onClick={() =>{  p.onMove(-1); }} disabled={p.disabled || p.index <= 0} title="Переместить слайд выше" aria-label="Переместить слайд выше">
           <span className="ico up" aria-hidden="true" />
           <span className="sr">Выше</span>
         </button>
-        <button type="button" className="tool" onClick={() => p.onMove(1)} disabled={p.disabled || p.index >= p.count - 1} title="Переместить слайд ниже" aria-label="Переместить слайд ниже">
+        <button type="button" className="tool" onClick={() =>{  p.onMove(1); }} disabled={p.disabled || p.index >= p.count - 1} title="Переместить слайд ниже" aria-label="Переместить слайд ниже">
           <span className="ico down" aria-hidden="true" />
           <span className="sr">Ниже</span>
         </button>
@@ -133,7 +133,7 @@ export function Toolbar(p: Props) {
       <div className="tgroup">
         <label className="tool select">
           <span className="tlabel">Вид слайда</span>
-          <select value={s?.kind ?? 'bullets'} onChange={(e) => p.onKind(e.target.value as SlideKind)} disabled={p.disabled || !s} aria-label="Тип слайда">
+          <select value={s?.kind ?? 'bullets'} onChange={(e) =>{  p.onKind(e.target.value as SlideKind); }} disabled={p.disabled || !s} aria-label="Тип слайда">
             {CONVERTIBLE.map((k) => (
               <option key={k} value={k}>
                 {KIND_LABEL[k]}

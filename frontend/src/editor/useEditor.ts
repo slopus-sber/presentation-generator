@@ -370,7 +370,7 @@ export function useEditor(projectId: string) {
 
   const commit = useCallback((ops: Op[], label: string, history: 'push' | 'undo' | 'redo' = 'push') => {
     const s = stateRef.current
-    if (!ops.length || !s.deck || s.revoked || s.project?.role === 'viewer') {
+    if (ops.length === 0 || !s.deck || s.revoked || s.project?.role === 'viewer') {
       return
     }
     const cid = newId()
@@ -444,27 +444,27 @@ export function useEditor(projectId: string) {
 
   // PPTX — в папку приложения на Яндекс Диске; без подключённого Диска — сначала вход через Яндекс ID
   const exportToDisk = useCallback(async () => {
-    const login = () => window.location.assign(api.yandexLoginUrl(`/p/${projectId}?then=disk`))
+    const login = () =>{  window.location.assign(api.yandexLoginUrl(`/p/${projectId}?then=disk`)); }
     dispatch({ type: 'exporting', value: 'disk' })
     try {
       const status = await api.yandexStatus()
       if (!status.connected) {
-        return login()
+         login(); return;
       }
       waitingDisk.current = true
       await api.requestExport(projectId, 'pptx', 'yandex_disk')
     } catch (e) {
       waitingDisk.current = false
       if (e instanceof ApiError && e.status === 409 && e.message.includes('Яндекс')) {
-        return login()
+         login(); return;
       }
       dispatch({ type: 'exporting', value: null })
       dispatch({ type: 'notice', notice: (e as Error).message })
     }
   }, [projectId])
 
-  const setSharing = useCallback((sharing: Sharing) => dispatch({ type: 'sharing', sharing }), [])
-  const notify = useCallback((notice: string) => dispatch({ type: 'notice', notice }), [])
+  const setSharing = useCallback((sharing: Sharing) =>{  dispatch({ type: 'sharing', sharing }); }, [])
+  const notify = useCallback((notice: string) =>{  dispatch({ type: 'notice', notice }); }, [])
 
-  return { state, commit, undo, redo, send, exportDeck, exportToDisk, notify, setSharing, dismissNotice: () => dispatch({ type: 'notice', notice: null }) }
+  return { state, commit, undo, redo, send, exportDeck, exportToDisk, notify, setSharing, dismissNotice: () =>{  dispatch({ type: 'notice', notice: null }); } }
 }

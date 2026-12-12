@@ -69,7 +69,7 @@ export const api = {
     data.set('prompt', form.prompt)
     data.set('slides', String(form.slides))
     data.set('speaker', form.speaker)
-    form.files.forEach((f) => data.append('files', f))
+    form.files.forEach((f) =>{  data.append('files', f); })
     return call<ProjectBrief>('/projects', { method: 'POST', body: data })
   },
   setAccess: (id: string, access: AccessMode) =>
