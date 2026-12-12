@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, type ClipboardEvent, type FocusEvent, type KeyboardEvent, type RefObject } from 'react'
+import { useCallback, useLayoutEffect, useRef, type ClipboardEvent, type FocusEvent, type KeyboardEvent, type RefObject } from 'react'
 import type { Segment } from '../api/types'
 import { plain } from '../lib/ops'
+import { slideText } from '../lib/slideTypography'
 
 // Поле правки текста прямо на слайде. Пользователь видит обычный текст; если он его не менял,
 // сегменты остаются как есть (вместе со ссылками на факты источника). DOM обновляется вручную:
@@ -82,7 +83,7 @@ function useKeys(segs: Segment[], skipBlurRef: RefObject<boolean>, onEnter: Prop
         }
         e.currentTarget.blur()
       } else if (e.key === 'Escape') {
-        e.currentTarget.textContent = plain(segs)
+        e.currentTarget.textContent = slideText(segs)
         e.currentTarget.blur()
       } else if (e.key === 'Backspace' && (e.currentTarget.textContent ?? '') === '' && onBackspaceEmpty) {
         e.preventDefault()
@@ -98,10 +99,10 @@ export function EditableText({ segs, onCommit, onEnter, onBackspaceEmpty, placeh
   const skipBlurRef = useRef(false)
   useCommitOnUnmount(ref, segs, onCommit)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current
     if (el && document.activeElement !== el) {
-      el.textContent = plain(segs)
+      el.textContent = slideText(segs)
     }
   }, [segs])
 
@@ -118,7 +119,7 @@ export function EditableText({ segs, onCommit, onEnter, onBackspaceEmpty, placeh
       if (next) {
         onCommit(next)
       } else {
-        e.currentTarget.textContent = plain(segs)
+        e.currentTarget.textContent = slideText(segs)
       }
     },
     [segs, onCommit],

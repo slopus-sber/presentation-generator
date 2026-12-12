@@ -80,6 +80,10 @@ class LLMError(RuntimeError):
     """Ошибка LLM, текст которой можно показать пользователю."""
 
 
+class OutputLimitError(LLMError):
+    """Модель исчерпала лимит ответа до окончания JSON."""
+
+
 class ContentFilterError(LLMError):
     """Провайдер отказался обрабатывать запрос из-за фильтра тем.
 
@@ -243,12 +247,12 @@ class OpenAICompatProvider:
                 if choice.get("finish_reason") == CONTENT_FILTER:
                     raise ContentFilterError
                 if choice.get("finish_reason") == "length":
-                    # Тот же запрос снова упрётся в лимит токенов — не повторяем.
+                    # Изменить бюджет и инструкцию может только вызывающий код.
                     msg = (
                         "Ответ получился слишком длинным. Попросите меньше слайдов "
                         "или сократите материалы."
                     )
-                    raise LLMError(msg)
+                    raise OutputLimitError(msg)
                 try:
                     return _parse_json(content)
                 except (LLMError, json.JSONDecodeError):

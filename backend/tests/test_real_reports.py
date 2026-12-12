@@ -189,3 +189,39 @@ def test_edit_reply_described_when_model_left_it_empty() -> None:
     reply = describe_changes(deck, "Доклад", [other, shorter, added])
     assert reply == "Готово: изменил слайд 3; добавил слайд «Построено школ» (4)."
     assert "не потребовалось" in describe_changes(deck, "Доклад", [other, conclusions])
+
+
+def test_empty_content_retried_without_changing_slide_numbers() -> None:
+    intro = {"kind": "section", "title": "Введение"}
+    empty = {"kind": "columns", "title": "Проблема", "items": []}
+    end = {"kind": "statement", "title": "Вывод"}
+    first = {"slides": [intro, empty, end]}
+    ch = Checker({}, privacy.PiiMap(), "grounded")
+    _, slides = _slides_from(first, ch, set())
+    assert [s.kind for s in slides] == ["section", "statement"]
+    assert ch.bad == {2}
+    assert ch.errors
+    fixed = {**empty, "items": [{"text": "Поиск событий разбросан по чатам"}]}
+    second = {"slides": [empty, fixed, empty]}
+    merged = _merge_answers(first, second, ch.bad)
+    _, slides = _slides_from(merged, Checker({}, privacy.PiiMap(), "grounded"), set())
+    assert [s.kind for s in slides] == ["section", "bullets", "statement"]
+    assert slides[1].items[0].text[0].text == "Поиск событий разбросан по чатам"
+
+
+def test_rejected_items_do_not_erase_a_slide() -> None:
+    old = Slide(id="old", kind="statement", title=[Segment(text="Прежняя идея")])
+    data = {
+        "slides": [
+            {
+                "id": old.id,
+                "kind": "bullets",
+                "title": "Идея",
+                "items": [{"text": "{F-999} участников"}],
+            }
+        ]
+    }
+    ch = Checker({}, privacy.PiiMap(), "grounded")
+    _, slides = _slides_from(data, ch, {old.id}, old={old.id: old})
+    assert slides == [old]
+    assert ch.bad == {1}

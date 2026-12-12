@@ -202,7 +202,7 @@ export function unitKey(raw: string): string {
 
 /** Столбцы диаграммы лежат горизонтально, если их много или подписи длинные (как в экспорте). */
 export function chartHorizontal(items: Item[]) {
-  return items.length > 5 || items.some((i) => plain(i.text).trim().length > 16)
+  return items.length > 5 || items.some((i) => plain(i.text).trim().length > 16 || plain(i.value).trim().length > 9)
 }
 
 export function blankSlide(kind: SlideKind): Slide {

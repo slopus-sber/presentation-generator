@@ -96,7 +96,7 @@
 
 .stitle {
   margin: 0;
-  font-size: calc(var(--size, 44px) * var(--fit, 1));
+  font-size: calc(var(--size, var(--slide-title, 44px)) * var(--fit, 1));
   font-weight: 400;
   line-height: 1.08;
 }
@@ -132,22 +132,6 @@
   --size: 28px;
 }
 
-.sbody-box.size-28 {
-  --size: 28px;
-}
-
-.sbody-box.size-24 {
-  --size: 24px;
-}
-
-.sbody-box.size-20 {
-  --size: 20px;
-}
-
-.sbody-box.size-18 {
-  --size: 18px;
-}
-
 .ssub-box {
   left: 65.5px;
   top: 361.4px;
@@ -162,16 +146,16 @@
 
 .sbody-box {
   left: 66px;
-  top: 143.7px;
+  top: 143.75px;
   width: 828px;
-  height: 342.7px;
+  height: 342.625px;
 }
 
 .sbullets {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: calc(var(--size, 24px) * var(--fit, 1));
+  font-size: max(18px, var(--slide-body, 24px) * var(--fit, 1));
   line-height: 1.08;
 }
 
@@ -197,9 +181,9 @@
 .skpi {
   position: absolute;
   left: 66px;
-  top: 179.4px;
+  top: calc(143.75px + var(--slide-top, 35.65px));
   width: 828px;
-  height: 212.6px;
+  height: var(--slide-card-height, 212.6px);
   display: grid;
   grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
   gap: 22.7px;
@@ -229,34 +213,18 @@
 }
 
 .skpi .kval {
-  font-size: 44px;
+  font-size: var(--slide-head);
   font-weight: 700;
   color: #006ca2;
   line-height: 1.08;
   overflow-wrap: anywhere;
 }
 
-.skpi.many .kval {
-  font-size: 34px;
-}
-
-.skpi .card.long .kval {
-  font-size: 32px;
-}
-
-.skpi.many .card.long .kval {
-  font-size: 26px;
-}
-
 .skpi .cap {
   margin-top: 6px;
-  font-size: 18px;
+  font-size: var(--slide-body);
   line-height: 1.08;
   color: var(--ink);
-}
-
-.skpi.many .cap {
-  font-size: 16px;
 }
 
 .snum {
@@ -282,9 +250,9 @@
 .svisual {
   position: absolute;
   left: 66px;
-  top: 143.7px;
+  top: 143.75px;
   width: 828px;
-  height: 342.7px;
+  height: 342.625px;
   display: flex;
   flex-direction: column;
 }
@@ -306,7 +274,7 @@
 
 .sprogress .plabel {
   grid-area: label;
-  font-size: 2cqi;
+  font-size: var(--slide-body);
   font-weight: 600;
   margin-bottom: 0.5cqi;
 }
@@ -328,7 +296,7 @@
 
 .sprogress .pval {
   grid-area: value;
-  font-size: 3.3cqi;
+  font-size: var(--slide-head);
   font-weight: 700;
   color: #006ca2;
   line-height: 1;
@@ -365,7 +333,7 @@
 }
 
 .schart .cval {
-  font-size: 2.1cqi;
+  font-size: var(--slide-head);
   font-weight: 700;
   color: #006ca2;
   padding-bottom: 0.4cqi;
@@ -376,7 +344,7 @@
   top: calc(100% + 0.6cqi);
   left: 0;
   right: 0;
-  font-size: 1.67cqi;
+  font-size: var(--slide-body);
   font-weight: 600;
   line-height: 1.2;
 }
@@ -490,13 +458,13 @@
 }
 
 .spie .pval {
-  font-size: 2.1cqi;
+  font-size: 20px;
   font-weight: 700;
   color: #006ca2;
 }
 
 .spie .plabel {
-  font-size: 2.1cqi;
+  font-size: 20px;
 }
 
 /* Было → стало */
@@ -525,7 +493,7 @@
 }
 
 .scompare .mval {
-  font-size: 6.2cqi;
+  font-size: var(--slide-head);
   font-weight: 700;
   line-height: 1;
   color: #006ca2;
@@ -536,9 +504,9 @@
 }
 
 .scompare .mcap {
-  font-size: 2.3cqi;
-  font-weight: 600;
-  line-height: 1.3;
+  font-size: var(--slide-body);
+  font-weight: 500;
+  line-height: 1.2;
 }
 
 .scompare .arrow {
@@ -584,7 +552,7 @@
 
 .stimeline .tdate {
   align-self: end;
-  font-size: 2.9cqi;
+  font-size: var(--slide-head);
   font-weight: 700;
   color: #006ca2;
   line-height: 1.1;
@@ -606,9 +574,9 @@
 
 .stimeline .ttext {
   margin-top: 1cqi;
-  font-size: 2cqi;
-  font-weight: 600;
-  line-height: 1.3;
+  font-size: var(--slide-body);
+  font-weight: 500;
+  line-height: 1.2;
 }
 
 /* Схема этапов */
@@ -618,7 +586,7 @@
   padding: 0;
   display: grid;
   grid-template-columns: repeat(var(--n), minmax(0, 1fr));
-  gap: 3.8cqi;
+  gap: 28.346px;
 }
 
 .sprocess .step {
@@ -661,21 +629,22 @@
 }
 
 .sprocess .num {
-  font-size: 2.9cqi;
+  font-size: 28px;
   font-weight: 700;
   line-height: 1;
 }
 
 .sprocess .phead {
-  font-size: 2.2cqi;
+  min-height: var(--slide-head-height);
+  font-size: var(--slide-head);
   font-weight: 700;
   line-height: 1.15;
 }
 
 .sprocess .ptext {
-  font-size: 1.75cqi;
-  font-weight: 600;
-  line-height: 1.3;
+  font-size: var(--slide-body);
+  font-weight: 500;
+  line-height: 1.2;
 }
 
 .sprocess .edit:empty::before {
@@ -688,7 +657,7 @@
   margin: auto 0;
   padding: 0;
   display: grid;
-  gap: 2.4cqi;
+  gap: var(--slide-gap);
 }
 
 .scards.c1 {
@@ -706,11 +675,11 @@
 .scards .block {
   background: var(--soft);
   border-radius: 1.4cqi;
-  padding: 1.8cqi;
+  padding: var(--slide-pad);
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
   align-content: start;
-  gap: 1.2cqi;
+  gap: var(--slide-badge-gap);
   min-height: 13cqi;
 }
 
@@ -731,7 +700,7 @@
   color: var(--white);
   display: grid;
   place-items: center;
-  font-size: 2cqi;
+  font-size: 20px;
   font-weight: 700;
 }
 
@@ -741,16 +710,16 @@
 
 .scards .bhead {
   align-self: center;
-  font-size: 2.25cqi;
+  font-size: var(--slide-head);
   font-weight: 700;
   line-height: 1.15;
 }
 
 .scards .btext {
   grid-column: 1 / -1;
-  font-size: 1.85cqi;
-  font-weight: 600;
-  line-height: 1.3;
+  font-size: var(--slide-body);
+  font-weight: 500;
+  line-height: 1.2;
 }
 
 /* Главная цифра и пояснения */
@@ -774,15 +743,15 @@
 }
 
 .sfocus .fval {
-  font-size: 7cqi;
+  font-size: var(--slide-head);
   font-weight: 700;
   line-height: 1;
 }
 
 .sfocus .fcap {
-  font-size: 2.3cqi;
-  font-weight: 600;
-  line-height: 1.3;
+  font-size: var(--slide-body);
+  font-weight: 500;
+  line-height: 1.2;
 }
 
 .sfocus .main .edit:empty::before {
@@ -801,9 +770,9 @@
 .sfocus .point {
   position: relative;
   padding-left: 2.6cqi;
-  font-size: 2.25cqi;
-  font-weight: 600;
-  line-height: 1.3;
+  font-size: var(--slide-point);
+  font-weight: 500;
+  line-height: 1.2;
 }
 
 .sfocus .point::before {
@@ -824,14 +793,13 @@
 
 /* Текст в колонках: метка, подзаголовок и абзац без подложки (render_pptx._columns) */
 .scolumns {
-  flex: 1;
   display: grid;
-  gap: 4.1cqi;
-  align-content: center;
+  gap: 39.685px;
+  margin-top: var(--slide-top);
 }
 
 .scolumns.c1 {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .scolumns.c2 {
@@ -843,16 +811,18 @@
 }
 
 .scolumns .column {
-  display: flex;
-  flex-direction: column;
-  gap: 1.6cqi;
+  display: grid;
+  grid-template-rows: 23.244px minmax(calc(var(--slide-body-offset) - 23.244px), auto) auto;
+  align-content: start;
   min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
 }
 
 .scolumns .mark {
-  width: 7.1cqi;
-  height: 0.65cqi;
-  border-radius: 0.33cqi;
+  width: 68.031px;
+  height: 6.236px;
+  border-radius: 3.118px;
   background: var(--blue);
 }
 
@@ -862,21 +832,21 @@
 
 .scolumns .chead {
   color: #006ca2;
-  font-size: 2.7cqi;
+  font-size: var(--slide-head);
   font-weight: 700;
-  line-height: 1.2;
+  align-self: start;
 }
 
 .scolumns .ctext {
-  font-size: 2.5cqi;
-  font-weight: 600;
-  line-height: 1.3;
+  grid-row: 3;
+  font-size: var(--slide-body);
+  font-weight: 500;
 }
 
-.scolumns.c3 .chead {
-  font-size: 2.5cqi;
-}
-
-.scolumns.c3 .ctext {
-  font-size: 2.3cqi;
+/* Пустой подзаголовок остаётся доступен при редактировании без сдвига абзаца. */
+.editing .scolumns .chead:empty:not(:focus) {
+  font-size: 13px;
+  height: 0;
+  transform: translateY(-17px);
+  margin-left: 78px;
 }
