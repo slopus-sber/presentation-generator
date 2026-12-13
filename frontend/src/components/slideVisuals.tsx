@@ -78,7 +78,7 @@ function pieStyle(values: number[]): React.CSSProperties {
   const stops = values.map((v, index) => {
     const end = start + (Math.max(0, v) / total) * 100
     const color = PIE_COLORS[index % PIE_COLORS.length] ?? '#0083c7'
-    const stop = `${color} ${start}% ${end}%`
+    const stop = `${color} ${String(start)}% ${String(end)}%`
     start = end
     return stop
   })
@@ -94,7 +94,7 @@ function Pie({ slide, editing, actions }: Readonly<KindProperties>) {
       <ul className="legend">
         {slide.items.map((it, index) => (
           <li key={it.id} data-item={it.id} className="part">
-            <span className={`mark c${index % PIE_COLORS.length}`} aria-hidden="true" />
+            <span className={`mark c${String(index % PIE_COLORS.length)}`} aria-hidden="true" />
             {value(it, index, { label: 'Доля', placeholder: '0 %', className: 'pval' })}
             {caption(it, index, { label: 'Название части', placeholder: 'часть целого', className: 'plabel', enter: true })}
             {editing && <ItemTools slide={slide} i={index} actions={actions} />}
@@ -160,7 +160,7 @@ function Process({ slide, editing, actions }: Readonly<KindProperties>) {
   return (
     <ol className="sprocess" style={cssVariables({ '--n': slide.items.length })}>
       {slide.items.map((it, index) => (
-        <li key={it.id} data-item={it.id} className={`step s${index}`}>
+        <li key={it.id} data-item={it.id} className={`step s${String(index)}`}>
           <span className="num">{String(index + 1).padStart(2, '0')}</span>
           {value(it, index, { label: 'Название этапа', placeholder: 'Этап', className: 'phead' })}
           {caption(it, index, { label: 'Описание этапа', placeholder: 'описание', className: 'ptext', enter: true })}
@@ -187,7 +187,7 @@ function cardColumns(n: number) {
 function Cards({ slide, editing, actions }: Readonly<KindProperties>) {
   const { value, caption } = itemFields(editing, actions)
   return (
-    <ol className={`scards c${cardColumns(slide.items.length)}`}>
+    <ol className={`scards c${String(cardColumns(slide.items.length))}`}>
       {slide.items.map((it, index) => (
         <li key={it.id} data-item={it.id} className="block">
           <span className={classes('badge', index % 2 === 1 && 'alt')}>{index + 1}</span>
