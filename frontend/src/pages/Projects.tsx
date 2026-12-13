@@ -25,8 +25,8 @@ function useProjects() {
       try {
         setItems(await api.projects())
         setError('')
-      } catch (error_) {
-        setError(errorText(error_, 'Не получилось загрузить список'))
+      } catch (loadError) {
+        setError(errorText(loadError, 'Не получилось загрузить список'))
       }
     })()
   }, [])
@@ -54,8 +54,8 @@ function useProjects() {
       try {
         await api.deleteProject(p.id)
         setItems(list => list?.filter(x => x.id !== p.id))
-      } catch (error_) {
-        setError(errorText(error_))
+      } catch (removeError) {
+        setError(errorText(removeError))
       }
     })()
   }, [])
