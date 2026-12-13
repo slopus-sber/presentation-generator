@@ -12,18 +12,21 @@ const fmt = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', ho
 const ROLE_LABEL = { editor: 'можно редактировать', viewer: 'только просмотр' } as const
 const isMine = (p: ProjectBrief) => p.role === undefined || p.role === 'owner'
 const isShared = (p: ProjectBrief) => !isMine(p)
+// Пока что-то готовится, список перечитывается так часто.
+const REFRESH_MS = 5000
 
 // Список проектов: загрузка, автообновление, пока что-то готовится, и удаление.
 function useProjects() {
-  const [items, setItems] = useState<ProjectBrief[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [items, setItems] = useState<ProjectBrief[]>()
+  // Пустая строка — ошибки нет.
+  const [error, setError] = useState('')
   const load = useCallback(() => {
     void (async () => {
       try {
         setItems(await api.projects())
-        setError(null)
-      } catch (e) {
-        setError(errorText(e, 'Не получилось загрузить список'))
+        setError('')
+      } catch (error_) {
+        setError(errorText(error_, 'Не получилось загрузить список'))
       }
     })()
   }, [])
@@ -32,31 +35,34 @@ function useProjects() {
   }, [load])
 
   // Пока что-то готовится, обновляем список сами: статус «готовится» сменится без перезагрузки.
-  const generating = items?.some((p) => p.status === 'generating') ?? false
+  const generating = items?.some(p => p.status === 'generating') ?? false
   useEffect(() => {
-    const t = generating ? window.setInterval(load, 5000) : undefined
+    let timer: ReturnType<typeof setInterval> | undefined
+    if (generating) {
+      timer = globalThis.setInterval(load, REFRESH_MS)
+    }
     return () => {
-      window.clearInterval(t)
+      globalThis.clearInterval(timer)
     }
   }, [generating, load])
 
   const remove = useCallback((p: ProjectBrief) => {
-    if (!window.confirm(`Удалить презентацию «${p.title}»? Восстановить её будет нельзя.`)) {
+    if (!globalThis.confirm(`Удалить презентацию «${p.title}»? Восстановить её будет нельзя.`)) {
       return
     }
     void (async () => {
       try {
         await api.deleteProject(p.id)
-        setItems((list) => list?.filter((x) => x.id !== p.id) ?? null)
-      } catch (e) {
-        setError(errorText(e))
+        setItems(list => list?.filter(x => x.id !== p.id))
+      } catch (error_) {
+        setError(errorText(error_))
       }
     })()
   }, [])
   return { items, error, load, remove }
 }
 
-function EmptyList({ text }: { text: string }) {
+function EmptyList({ text }: Readonly<{ text: string }>) {
   return (
     <div className="empty-list">
       <span className="empty-ico" aria-hidden="true" />
@@ -84,9 +90,9 @@ function NewCard() {
   )
 }
 
-function ProjectList({ items, onRemove }: { items: ProjectBrief[]; onRemove: (p: ProjectBrief) => void }) {
-  const mine = useMemo(() => items.filter((p) => isMine(p)), [items])
-  const shared = useMemo(() => items.filter((p) => isShared(p)), [items])
+function ProjectList({ items, onRemove }: Readonly<{ items: ProjectBrief[]; onRemove: (p: ProjectBrief) => void }>) {
+  const mine = useMemo(() => items.filter(p => isMine(p)), [items])
+  const shared = useMemo(() => items.filter(p => isShared(p)), [items])
   if (items.length === 0) {
     return <EmptyList text="Здесь появятся ваши презентации" />
   }
@@ -114,8 +120,8 @@ export function Projects() {
 function ProjectsPage() {
   const { user, ready } = useSession()
   const { items, error, load, remove } = useProjects()
-  const [params] = useSearchParams()
-  const moved = Number(params.get('moved') ?? 0)
+  const [searchParameters] = useSearchParams()
+  const moved = Number(searchParameters.get('moved') ?? 0)
 
   return (
     <div className="page cabinet">
@@ -136,7 +142,7 @@ function ProjectsPage() {
             Вы не вошли: презентации привязаны к этому браузеру. <Link to="/login?next=/projects">Войдите или зарегистрируйтесь</Link>, чтобы открыть их на другом компьютере — они перейдут в ваш аккаунт.
           </p>
         )}
-        {error !== null && (
+        {error !== '' && (
           <p className="alert" role="alert">
             {error}{' '}
             <button type="button" className="linkbtn" onClick={load}>
@@ -144,7 +150,8 @@ function ProjectsPage() {
             </button>
           </p>
         )}
-        {items === null ? error === null && <p className="hint">Загружаем…</p> : <ProjectList items={items} onRemove={remove} />}
+        {items === undefined && error === '' && <p className="hint">Загружаем…</p>}
+        {items !== undefined && <ProjectList items={items} onRemove={remove} />}
       </main>
     </div>
   )
@@ -153,7 +160,7 @@ function ProjectsPage() {
 function metaText(p: ProjectBrief) {
   const parts = [fmt.format(new Date(p.updated_at))]
   if (p.slide_count > 0) {
-    parts.push(`${p.slide_count} ${plural(p.slide_count, ['слайд', 'слайда', 'слайдов'])}`)
+    parts.push(`${String(p.slide_count)} ${plural(p.slide_count, ['слайд', 'слайда', 'слайдов'])}`)
   }
   if (p.role !== undefined && p.role !== 'owner') {
     parts.push(ROLE_LABEL[p.role])
@@ -166,22 +173,23 @@ function metaText(p: ProjectBrief) {
 
 const STATUS = { generating: ['Готовится…', 'busy'], error: ['Не получилось', 'bad'] } as const
 
-function StatusPill({ p }: { p: ProjectBrief }) {
+function StatusPill({ p }: Readonly<{ p: ProjectBrief }>) {
   if (p.status !== 'generating' && p.status !== 'error') {
-    return null
+    return false
   }
   const [text, cls] = STATUS[p.status]
   return <span className={`pstatus ${cls}`}>{text}</span>
 }
 
-function ProjectCard({ p, onRemove }: { p: ProjectBrief; onRemove?: ((p: ProjectBrief) => void) | undefined }) {
+function ProjectCard({ p, onRemove }: Readonly<{ p: ProjectBrief; onRemove?: ((p: ProjectBrief) => void) | undefined }>) {
   const remove = useCallback(() => {
     onRemove?.(p)
   }, [onRemove, p])
   return (
     <li className="pcard">
       <div className="pcover">
-        {p.cover ? <SlideView slide={p.cover} n={1} /> : <div className="slide placeholder" />}
+        {p.cover && <SlideView slide={p.cover} n={1} />}
+        {!p.cover && <div className="slide placeholder" />}
         <StatusPill p={p} />
       </div>
       <div className="pmeta">
@@ -199,16 +207,15 @@ function ProjectCard({ p, onRemove }: { p: ProjectBrief; onRemove?: ((p: Project
   )
 }
 
-function ProjectGrid({ items, onRemove, withNew = false }: { items: ProjectBrief[]; onRemove?: (p: ProjectBrief) => void; withNew?: boolean }) {
-  if (items.length === 0) {
-    return null
-  }
+function ProjectGrid({ items, onRemove, withNew = false }: Readonly<{ items: ProjectBrief[]; onRemove?: (p: ProjectBrief) => void; withNew?: boolean }>) {
   return (
-    <ul className="grid">
-      {withNew && <NewCard />}
-      {items.map((p) => (
-        <ProjectCard key={p.id} p={p} onRemove={onRemove} />
-      ))}
-    </ul>
+    items.length > 0 && (
+      <ul className="grid">
+        {withNew && <NewCard />}
+        {items.map(p => (
+          <ProjectCard key={p.id} p={p} onRemove={onRemove} />
+        ))}
+      </ul>
+    )
   )
 }
