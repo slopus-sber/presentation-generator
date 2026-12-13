@@ -319,8 +319,7 @@ async def consume() -> None:
                 )
                 continue
             await handle(res)
-        except asyncio.CancelledError:
-            raise
+        # Отмена задачи (CancelledError) сюда не попадает: это не Exception.
         # Сбой одного итога не должен останавливать приём остальных.
         # pylint: disable-next=broad-exception-caught
         except Exception:
@@ -383,8 +382,7 @@ async def reap() -> None:
     while True:
         try:
             await _reap_once()
-        except asyncio.CancelledError:
-            raise
+        # Отмена задачи (CancelledError) сюда не попадает: это не Exception.
         # Сбой проверки не должен останавливать api.
         # pylint: disable-next=broad-exception-caught
         except Exception:

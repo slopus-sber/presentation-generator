@@ -340,7 +340,7 @@ async def test_access_revoked_while_connected(
             # Роль сменилась: соединение узнаёт об этом без лишнего события.
             sock = FakeSocket({}, [])
             assert await ws._recheck(sock, conn, notify=False)  # type: ignore[arg-type]
-            assert conn.role == "viewer"
+            assert conn.presence["role"] == "viewer"
             assert sock.sent == [{"t": "access", "role": "viewer", "access": "view"}]
     sock = FakeSocket({}, [])
     assert not await ws._recheck(sock, conn)  # type: ignore[arg-type]
