@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef } from 'react'
 import type { Slide } from '../api/types'
 import { slideStyle } from '../lib/slideTypography'
 import { ItemTools } from './ItemTools'
-import { field, itemActions, plainLen, type EditProps, type KindProps } from './slideParts'
+import { field, itemActions, plainLength, type EditProperties, type KindProperties } from './slideParts'
 import { SlideVisual } from './slideVisuals'
 import './slide.css'
 
@@ -22,7 +22,7 @@ const FIT_STEP = 0.05
 
 /** Класс кегля заголовка, если генератор PPTX задаёт его сам; иначе кегль макета. */
 function titleSizeClass(slide: Slide): string {
-  const n = plainLen(slide.title)
+  const n = plainLength(slide.title)
   if (slide.kind === 'title' || slide.kind === 'closing') {
     return n > TITLE_SLIDE_LONG_CHARS ? ' size-28' : ' size-32'
   }
@@ -87,16 +87,16 @@ function useCanvas() {
   return { frame, canvas }
 }
 
-function Bullets({ slide, editing, actions }: KindProps) {
+function Bullets({ slide, editing, actions }: KindProperties) {
   return (
     <div className="sbody-box" data-fit="">
       <ul className="sbullets">
         {slide.items.map((it, i) => (
           <li key={it.id} data-item={it.id}>
-            {field(editing, it.text, (v) => { actions.setItem(i, { text: v }) }, `Пункт ${i + 1}`, 'Текст пункта', 'sitem', {
+            {field(editing, { segs: it.text, set: v => { actions.setItem(i, { text: v }) }, label: `Пункт ${i + 1}`, placeholder: 'Текст пункта', className: 'sitem', extra: {
               onEnter: (segs) => { actions.addItemAfter(i, segs) },
               onBackspaceEmpty: () => { actions.removeItem(i) },
-            })}
+            } })}
             {editing && <ItemTools slide={slide} i={i} actions={actions} />}
           </li>
         ))}
@@ -105,22 +105,22 @@ function Bullets({ slide, editing, actions }: KindProps) {
   )
 }
 
-function Kpi({ slide, editing, actions }: KindProps) {
+function Kpi({ slide, editing, actions }: KindProperties) {
   // Раскладка и кегли — как в _kpi_cards генератора: больше трёх карточек — мельче шрифт
   const n = slide.items.length
   return (
     <div className={`skpi cols-${Math.max(1, n)}`}>
       {slide.items.map((it, i) => (
         <div key={it.id} className="card" data-item={it.id}>
-          {field(editing, it.value, (v) => { actions.setItem(i, { value: v }) }, `Цифра ${i + 1}`, '0', 'kval', { tag: 'b' })}
-          {field(editing, it.text, (v) => { actions.setItem(i, { text: v }) }, `Подпись к цифре ${i + 1}`, 'подпись', 'cap', {
+          {field(editing, { segs: it.value, set: v => { actions.setItem(i, { value: v }) }, label: `Цифра ${i + 1}`, placeholder: '0', className: 'kval', extra: { tag: 'b' } })}
+          {field(editing, { segs: it.text, set: v => { actions.setItem(i, { text: v }) }, label: `Подпись к цифре ${i + 1}`, placeholder: 'подпись', className: 'cap', extra: {
             // пустая карточка удаляется Backspace, карточка с цифрой — нет
             onBackspaceEmpty: () => {
-              if (!plainLen(it.value)) {
+              if (!plainLength(it.value)) {
                 actions.removeItem(i)
               }
             },
-          })}
+          } })}
           {editing && <ItemTools slide={slide} i={i} actions={actions} />}
         </div>
       ))}
@@ -139,19 +139,19 @@ function slideLogo(kind: Slide['kind']): string {
   return FULL_KINDS.has(kind) ? '/brand/logo-color.svg' : '/brand/sign-color.png'
 }
 
-function Subtitle({ slide, edit }: { slide: Slide; edit?: EditProps | undefined }) {
+function Subtitle({ slide, edit }: { slide: Slide; edit?: EditProperties | undefined }) {
   const editing = edit !== undefined
   if (!editing && slide.subtitle.length === 0) {
     return null
   }
   return (
     <div className="ssub-box" data-fit="">
-      {field(editing, slide.subtitle, (v) => { edit?.onChange({ ...slide, subtitle: v }) }, 'Подзаголовок', slide.kind === 'section' ? 'Подзаголовок раздела' : 'Докладчик, должность', 'ssub')}
+      {field(editing, { segs: slide.subtitle, set: v => { edit?.onChange({ ...slide, subtitle: v }) }, label: 'Подзаголовок', placeholder: slide.kind === 'section' ? 'Подзаголовок раздела' : 'Докладчик, должность', className: 'ssub' })}
     </div>
   )
 }
 
-export function SlideView({ slide, n, edit }: { slide: Slide; n?: number; edit?: EditProps | undefined }) {
+export function SlideView({ slide, n, edit }: { slide: Slide; n?: number; edit?: EditProperties | undefined }) {
   const dark = slide.kind === 'statement'
   const logo = slideLogo(slide.kind)
   const { frame, canvas } = useCanvas()
@@ -163,7 +163,7 @@ export function SlideView({ slide, n, edit }: { slide: Slide; n?: number; edit?:
       <div ref={canvas} className="scanvas" style={slideStyle(slide)}>
         <img className="slogo" src={logo} alt="" />
         <div className={`stitle-box${titleSizeClass(slide)}`} data-fit="">
-          {field(editing, slide.title, (v) => { edit?.onChange({ ...slide, title: v }) }, 'Заголовок слайда', 'Заголовок', 'stitle', { tag: 'h3' })}
+          {field(editing, { segs: slide.title, set: v => { edit?.onChange({ ...slide, title: v }) }, label: 'Заголовок слайда', placeholder: 'Заголовок', className: 'stitle', extra: { tag: 'h3' } })}
         </div>
         {FULL_KINDS.has(slide.kind) && <Subtitle slide={slide} edit={edit} />}
         {slide.kind === 'bullets' && <Bullets slide={slide} editing={editing} actions={actions} />}
