@@ -154,7 +154,7 @@ export function reveal(draft: DraftDeck | null, planned: number, budget: number)
       }
     }
   }
-  return { slides: view, states, target, cursor: cursor ?? idleCursor(states) }
+  return { states, target, slides: view, cursor: cursor ?? idleCursor(states) }
 }
 
 // Печатать нечего: курсор «думает» над первым недописанным слайдом. Пока не готов ни один

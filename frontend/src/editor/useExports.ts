@@ -34,7 +34,7 @@ function diskNotice(event: DiskEvent, projectId: string): Action {
     if (event.url === undefined || event.url === '') {
       return { type: 'notice', notice }
     }
-    return { type: 'notice', notice, link: { href: event.url, label: 'Открыть в Яндекс Документах', external: true } }
+    return { notice, type: 'notice', link: { href: event.url, label: 'Открыть в Яндекс Документах', external: true } }
   }
   if (event.reconnect === true) {
     return { type: 'notice', notice: event.error ?? 'Подключите Яндекс Диск заново.', link: { href: diskLoginUrl(projectId), label: 'Подключить заново' } }

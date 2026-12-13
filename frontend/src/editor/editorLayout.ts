@@ -33,12 +33,12 @@ function followIndex(open: Readonly<OpenSlide>, slides: Slide[]): number {
 
 function followOpen(open: Readonly<OpenSlide>, slides: Slide[]): OpenSlide {
   const index = clampIndex(followIndex(open, slides), slides.length)
-  return { index, id: slides[index]?.id, slides, chosen: false }
+  return { index, slides, id: slides[index]?.id, chosen: false }
 }
 
 // Открытый слайд держится за свой id: правка соавтора или ассистента выше по списку его не сдвигает.
 export function useOpenSlide(slides: Slide[]) {
-  const [open, setOpen] = useState<OpenSlide>({ index: 0, id: undefined, slides, chosen: false })
+  const [open, setOpen] = useState<OpenSlide>({ slides, index: 0, id: undefined, chosen: false })
   let shown = open
   if (open.chosen || open.slides !== slides) {
     shown = followOpen(open, slides)

@@ -35,15 +35,17 @@ export function liveEntries(report: CheckReport | null, deck: Deck | null): Chec
   const live: CheckEntry[] = []
   for (const entry of report.entries) {
     const found = slides.get(entry.slide_id)
-    if (found === undefined) {
-      continue
-    }
-    const segs = fieldSegs(found.slide, entry)
-    if (segs !== undefined && plain(segs).slice(entry.start, entry.end) === entry.text) {
+    if (found !== undefined && stillMatches(found.slide, entry)) {
       live.push({ ...entry, slide: found.number })
     }
   }
   return live
+}
+
+// Текст записи всё ещё стоит в своём поле слайда.
+function stillMatches(slide: Slide, entry: CheckEntry): boolean {
+  const segs = fieldSegs(slide, entry)
+  return segs !== undefined && plain(segs).slice(entry.start, entry.end) === entry.text
 }
 
 /** Неподтверждённые значения по слайдам. */
