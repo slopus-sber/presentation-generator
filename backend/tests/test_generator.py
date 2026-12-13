@@ -9,10 +9,12 @@ from docx import Document
 from pg_api.routes import _safe_name
 from pg_core.models import Deck, Fact, Item, Segment, Slide, SlideKind
 from pg_core.numbers import find_numbers, parse_value, unit_key
-from pg_generator import facts, ingest, privacy, render_pptx
+from pg_generator import facts, ingest, pptx_base, privacy, render_pptx
 from pg_generator.composer import Checker, _slides_from, deck_to_llm, manual_numbers
 from pg_generator.pipeline import find_speaker
-from pg_generator.render_pptx import _visual_ok, fit_size, number_format
+from pg_generator.pptx_base import fit_size
+from pg_generator.pptx_kinds import number_format
+from pg_generator.render_pptx import _visual_ok
 from pptx import Presentation
 from pptx.util import Cm, Emu
 
@@ -354,7 +356,7 @@ def test_render_all_kinds(tmp_path: Path) -> None:
 def test_column_heading_keeps_common_size() -> None:
     width = Cm(8.8)
     heading = "Целевая аудитория"
-    height = render_pptx.text_height(heading, width, 24)
+    height = pptx_base.text_height(heading, width, 24)
     assert fit_size(heading, (width, height), 24) == 24
 
 

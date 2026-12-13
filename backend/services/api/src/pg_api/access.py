@@ -35,12 +35,12 @@ _RANK: dict[Role, int] = {"viewer": 1, "editor": 2, "owner": 3}
 
 
 def role_for(
-    project: Project, principal_id: uuid.UUID | None, *, is_member: bool
+    project: Project, principal_id: uuid.UUID | None, *, member: bool
 ) -> Role | None:
     """Роль посетителя в проекте или None, если доступа нет."""
     if principal_id is not None and project.owner_id == principal_id:
         return "owner"
-    if not is_member or project.access == "private":
+    if not member or project.access == "private":
         return None
     return "editor" if project.access == "edit" else "viewer"
 
@@ -71,7 +71,7 @@ async def resolve(
     if project.owner_id == principal_id:
         return "owner"
     member = await is_member(db, project.id, principal_id)
-    return role_for(project, principal_id, is_member=member)
+    return role_for(project, principal_id, member=member)
 
 
 async def join(
@@ -85,7 +85,7 @@ async def join(
     if not await is_member(db, project.id, principal_id):
         db.add(ProjectMember(project_id=project.id, principal_id=principal_id))
         await db.flush()
-    return role_for(project, principal_id, is_member=True)
+    return role_for(project, principal_id, member=True)
 
 
 async def claim_memberships(

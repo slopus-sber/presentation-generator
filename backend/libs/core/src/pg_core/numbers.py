@@ -27,9 +27,14 @@ DIGIT_RE = re.compile(r"\d")
 
 def parse_value(raw: str) -> float | None:
     """Числовое значение без учёта единиц; для дат — None."""
-    if re.fullmatch(r"\d{1,2}\.\d{1,2}\.\d{2,4}", raw):
-        return None
-    m = re.match(rf"([-\u2212]?(?:\d{{1,3}}(?:{_SPACE}\d{{3}})+|\d+)(?:[.,]\d+)?)", raw)
+    date = re.fullmatch(r"\d{1,2}\.\d{1,2}\.\d{2,4}", raw)
+    m = (
+        None
+        if date
+        else re.match(
+            rf"([-\u2212]?(?:\d{{1,3}}(?:{_SPACE}\d{{3}})+|\d+)(?:[.,]\d+)?)", raw
+        )
+    )
     if not m:
         return None
     digits = re.sub(_SPACE, "", m.group(1)).replace(",", ".").replace("\u2212", "-")

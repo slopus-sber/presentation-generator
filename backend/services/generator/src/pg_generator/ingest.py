@@ -22,7 +22,7 @@ MAX_CHARS = 80_000
 MAX_PARAGRAPH_CHARS = 1500
 
 
-@dataclass
+@dataclass(slots=True)
 class Block:
     """Абзац или строка таблицы с привязкой к источнику."""
 

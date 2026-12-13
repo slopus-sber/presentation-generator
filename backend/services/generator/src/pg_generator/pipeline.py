@@ -51,7 +51,7 @@ MIN_SOURCE_CHARS = 200
 MIN_NUMBERS_FOR_DOCUMENT = 3
 
 
-@dataclass
+@dataclass(slots=True)
 class Deps:
     """Внешние зависимости заданий: LLM, хранилище и шаблон PPTX."""
 
@@ -94,7 +94,7 @@ def _used_facts(slides: list[Slide]) -> set[str]:
     }
 
 
-@dataclass
+@dataclass(slots=True)
 class Materials:
     """Прочитанные материалы: режим, блоки текста и просьба пользователя."""
 
@@ -169,6 +169,7 @@ class _DraftFeed:
     """
 
     def __init__(self, progress: Progress, stages: list[str]) -> None:
+        """Запоминает, куда слать ход запуска и какие у него этапы."""
         self.progress = progress
         self.stages = stages
         self.draft: DraftDeck | None = None
@@ -178,10 +179,12 @@ class _DraftFeed:
         self.sent_count = -1
 
     async def step(self, stage: int, message: str) -> None:
+        """Переходит к этапу stage и сообщает о нём."""
         self.stage, self.message = stage, message
         await self.progress(stage, message, stages=self.stages, draft=self.draft)
 
     async def update(self, draft: DraftDeck) -> None:
+        """Отдаёт новый черновик, но не чаще интервала и только при изменениях."""
         self.draft = draft
         count = len(draft.slides) + int(draft.writing)
         now = time.monotonic()
@@ -209,6 +212,7 @@ def _draft_sink(
     limit = n or MAX_CONTENT_SLIDES
 
     async def on_draft(draft: DraftDeck) -> None:
+        """Черновик для показа: не больше слайдов, чем просили."""
         # Лишние слайды модели будут обрезаны: в черновике их тоже нет.
         slides = draft.slides[:limit]
         # «Авто»: пока ответ пишется, заготовок — по ориентиру, в конце — сколько

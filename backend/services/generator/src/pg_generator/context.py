@@ -33,6 +33,7 @@ def require_key() -> None:
 
 
 def _fernet() -> Fernet:
+    """Шифр для хранения обезличенных данных между этапами."""
     secret = _secret()
     return Fernet(base64.urlsafe_b64encode(hashlib.sha256(secret.encode()).digest()))
 

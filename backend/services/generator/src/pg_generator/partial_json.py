@@ -5,6 +5,7 @@
 считаются закрытыми. Для итогового ответа используется обычный json.loads.
 """
 
+import contextlib
 from typing import Any
 
 _WS = " \t\r\n"
@@ -27,57 +28,66 @@ class _TruncatedError(Exception):
 
 
 class _Parser:
+    """Разбор JSON, который ещё дописывается: обрывает значения на конце текста."""
+
     def __init__(self, text: str) -> None:
+        """Начинает разбор текста с начала."""
         self.s = text
         self.i = 0
 
     def ws(self) -> None:
+        """Пропускает пробелы."""
         while self.i < len(self.s) and self.s[self.i] in _WS:
             self.i += 1
 
     def peek(self) -> str:
+        """Следующий значимый символ; текст кончился — _TruncatedError."""
         self.ws()
         if self.i >= len(self.s):
             raise _TruncatedError
         return self.s[self.i]
 
     def value(self) -> object:
-        c = self.peek()
-        if c == "{":
-            return self.obj()
-        if c == "[":
-            return self.arr()
-        if c == '"':
-            return self.string()[0]
-        return self.scalar()
+        """Любое значение JSON с текущего места."""
+        match self.peek():
+            case "{":
+                result: object = self.obj()
+            case "[":
+                result = self.arr()
+            case '"':
+                result = self.string()[0]
+            case _:
+                result = self.scalar()
+        return result
 
     def obj(self) -> dict[str, Any]:
+        """Объект JSON; недописанный — те поля, что успели прийти."""
         self.i += 1
         out: dict[str, Any] = {}
-        while True:
-            try:
-                c = self.peek()
-            except _TruncatedError:
-                return out
-            if c == "}":
-                self.i += 1
-                return out
-            if c == ",":
-                self.i += 1
-                continue
-            if c != '"':
-                msg = f"ожидался ключ в позиции {self.i}"
-                raise ValueError(msg)
-            key, closed = self.string()
-            try:
-                if not closed or self.peek() != ":":
-                    return out
-                self.i += 1
-                out[key] = self.value()
-            except _TruncatedError:
-                return out
+        with contextlib.suppress(_TruncatedError):
+            while self._field(out):
+                pass
+        return out
+
+    def _field(self, out: dict[str, Any]) -> bool:
+        """Читает в out очередное поле объекта; False — объект кончился."""
+        c = self.peek()
+        if c in "},":
+            self.i += 1
+            return c == ","
+        if c != '"':
+            msg = f"ожидался ключ в позиции {self.i}"
+            raise ValueError(msg)
+        key, closed = self.string()
+        # Ключ без двоеточия — поле ещё не дописано.
+        complete = closed and self.peek() == ":"
+        if complete:
+            self.i += 1
+            out[key] = self.value()
+        return complete
 
     def arr(self) -> list[Any]:
+        """Массив JSON; недописанный — те элементы, что успели прийти."""
         self.i += 1
         out: list[Any] = []
         while True:
@@ -126,6 +136,7 @@ class _Parser:
         return "".join(buf), False
 
     def scalar(self) -> object:
+        """Число, true, false или null."""
         start = self.i
         while self.i < len(self.s) and self.s[self.i] not in ",]} \t\r\n":
             self.i += 1

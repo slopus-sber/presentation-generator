@@ -14,6 +14,7 @@ MARK_OPEN, MARK_CLOSE = "⟦", "⟧"
 
 
 def _sentence(text: str, start: int, end: int) -> str:
+    """Предложение доклада вокруг найденного числа — контекст факта."""
     left = max(text.rfind(". ", 0, start), text.rfind("\n", 0, start))
     right_candidates = [
         i for i in (text.find(". ", end), text.find("\n", end)) if i != -1

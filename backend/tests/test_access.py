@@ -16,18 +16,18 @@ def _project(access: str) -> Project:
 
 @pytest.mark.parametrize("mode", ["private", "view", "edit"])
 def test_owner_always_owner(mode: str) -> None:
-    assert role_for(_project(mode), OWNER, is_member=False) == "owner"
+    assert role_for(_project(mode), OWNER, member=False) == "owner"
 
 
 def test_private_closes_link_even_for_members() -> None:
-    assert role_for(_project("private"), GUEST, is_member=True) is None
+    assert role_for(_project("private"), GUEST, member=True) is None
 
 
 def test_link_modes_give_roles_to_members_only() -> None:
-    assert role_for(_project("view"), GUEST, is_member=True) == "viewer"
-    assert role_for(_project("edit"), GUEST, is_member=True) == "editor"
-    assert role_for(_project("edit"), GUEST, is_member=False) is None
-    assert role_for(_project("edit"), None, is_member=False) is None
+    assert role_for(_project("view"), GUEST, member=True) == "viewer"
+    assert role_for(_project("edit"), GUEST, member=True) == "editor"
+    assert role_for(_project("edit"), GUEST, member=False) is None
+    assert role_for(_project("edit"), None, member=False) is None
 
 
 def test_allows_ranks() -> None:

@@ -142,7 +142,7 @@ async def _merge_user_ops(
         try:
             op = OpEnvelope.model_validate({"op": entry.op}).op
             deck = apply_op(deck, op, trusted=entry.author == "assistant")
-        except (OpError, ValueError):
+        except ValueError:  # и OpError: он наследует ValueError
             lost += 1
     return deck, merged, lost
 
@@ -209,19 +209,24 @@ async def _edited(db: AsyncSession, res: JobResult, project: Project) -> list[Ev
     ]
 
 
+async def _export_failed(res: JobResult) -> list[Event]:
+    """Файл не собрался: ошибка для кнопки скачивания или для Яндекс Диска."""
+    if await disk.recall(res.run_id) is not None:
+        return [{"t": "disk", "ok": False, "error": res.error}]
+    return [
+        {
+            "t": "export",
+            "ok": False,
+            "error": res.error,
+            "format": res.export_format,
+        }
+    ]
+
+
 async def _exported(db: AsyncSession, res: JobResult, project: Project) -> list[Event]:
     """Запоминает собранный PPTX."""
     if not res.ok or not res.export_key:
-        if await disk.recall(res.run_id) is not None:
-            return [{"t": "disk", "ok": False, "error": res.error}]
-        return [
-            {
-                "t": "export",
-                "ok": False,
-                "error": res.error,
-                "format": res.export_format,
-            }
-        ]
+        return await _export_failed(res)
     fmt = res.export_format or "pptx"
     export = Export(
         project_id=project.id,
@@ -314,8 +319,7 @@ async def consume() -> None:
                 )
                 continue
             await handle(res)
-        except asyncio.CancelledError:
-            raise
+        # Отмена задачи (CancelledError) сюда не попадает: это не Exception.
         # Сбой одного итога не должен останавливать приём остальных.
         # pylint: disable-next=broad-exception-caught
         except Exception:
@@ -337,7 +341,7 @@ async def _reap_once() -> None:
                 .with_for_update(skip_locked=True)
             )
         ).scalars()
-        for run in list(stale):
+        for run in stale.all():
             project = await db.get(Project, run.project_id)
             if project is None:
                 continue
@@ -378,8 +382,7 @@ async def reap() -> None:
     while True:
         try:
             await _reap_once()
-        except asyncio.CancelledError:
-            raise
+        # Отмена задачи (CancelledError) сюда не попадает: это не Exception.
         # Сбой проверки не должен останавливать api.
         # pylint: disable-next=broad-exception-caught
         except Exception:

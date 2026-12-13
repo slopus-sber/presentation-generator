@@ -8,13 +8,11 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from pg_api.db import DATABASE_URL, Base
 
-target_metadata = Base.metadata
-
 
 def _run(connection: Connection) -> None:
     """Миграции на открытом соединении."""
     context.configure(
-        connection=connection, target_metadata=target_metadata, compare_type=True
+        connection=connection, target_metadata=Base.metadata, compare_type=True
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -30,7 +28,7 @@ async def _online() -> None:
 
 if context.is_offline_mode():
     context.configure(
-        url=DATABASE_URL, target_metadata=target_metadata, literal_binds=True
+        url=DATABASE_URL, target_metadata=Base.metadata, literal_binds=True
     )
     with context.begin_transaction():
         context.run_migrations()

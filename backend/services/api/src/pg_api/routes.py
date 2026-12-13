@@ -317,7 +317,7 @@ async def list_projects(db: Db, principal: Me) -> list[dict[str, Any]]:
     out = []
     for p in projects:
         view = service.project_brief(p)
-        view["role"] = access.role_for(p, principal.id, is_member=True)
+        view["role"] = access.role_for(p, principal.id, member=True)
         view["access"] = p.access
         d = decks.get(p.id)
         if d and d.document.get("slides"):
@@ -895,10 +895,10 @@ async def yandex_callback(
     )
 
 
-async def _disk_login(access: str) -> str:
+async def _disk_login(token: str) -> str:
     """Логин на Яндексе для подписи «Диск подключён»; не узнали — пусто."""
     try:
-        return await yandex.login(access)
+        return await yandex.login(token)
     except yandex.DiskError:
         return ""
 
