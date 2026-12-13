@@ -4,7 +4,7 @@ import type { PresenceUser } from '../api/types'
 // Живые курсоры: где каждый участник на слайде, какое поле правит и что выделил.
 // Хранятся вне reducer редактора: события идут десятками в секунду и не должны перерисовывать всю страницу.
 
-export type CursorState = {
+export interface CursorState {
   slide: string | null
   // Указатель в долях ширины и высоты слайда; null — указатель вне слайда.
   x: number | null
@@ -17,16 +17,17 @@ export type CursorState = {
 export type RemoteCursor = CursorState & { conn: string; principal: string; name: string }
 
 const SEND_MS = 40
+// null — «нигде»: так состояние уходит на сервер и к остальным участникам.
 const EMPTY: CursorState = { slide: null, x: null, y: null, field: null, sel: null }
 
 export class CursorHub {
-  private remote = new Map<string, RemoteCursor>()
+  private readonly remote = new Map<string, RemoteCursor>()
   private snapshot: RemoteCursor[] = []
-  private listeners = new Set<() => void>()
+  private readonly listeners = new Set<() => void>()
   private local: CursorState = EMPTY
-  private me: string | null = null
+  private me?: string
   private known = new Set<string>()
-  private timer: number | undefined
+  private timer: ReturnType<typeof setTimeout> | undefined
   private lastSent = 0
   private send: (c: CursorState) => boolean = () => false
 
@@ -58,8 +59,8 @@ export class CursorHub {
 
   // Ушедших убираем; новому участнику сразу сообщаем, где мы, — не дожидаясь движения мыши.
   presence(users: PresenceUser[]) {
-    const conns = new Set(users.map((u) => u.conn))
-    const joined = [...conns].some((c) => c !== this.me && !this.known.has(c))
+    const conns = new Set(users.map(u => u.conn))
+    const joined = [...conns].some(c => c !== this.me && !this.known.has(c))
     this.known = conns
     let changed = false
     for (const conn of this.remote.keys()) {
@@ -86,7 +87,7 @@ export class CursorHub {
     if (wait <= 0) {
       this.flush()
     } else {
-      this.timer ??= window.setTimeout(() => {
+      this.timer ??= globalThis.setTimeout(() => {
         this.flush()
       }, wait)
     }
@@ -94,7 +95,7 @@ export class CursorHub {
 
   // После переподключения сервер о нас ничего не знает: повторяем последнее положение.
   flush = () => {
-    window.clearTimeout(this.timer)
+    globalThis.clearTimeout(this.timer)
     this.timer = undefined
     this.lastSent = Date.now()
     this.send(this.local)
