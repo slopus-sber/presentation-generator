@@ -11,9 +11,9 @@ const noop = () => {
 
 // Указатель и выделение на слайде уходят остальным участникам.
 function listen(hub: CursorHub, box: HTMLElement): () => void {
-  const move = (e: PointerEvent) => {
+  const move = (event: PointerEvent) => {
     const r = box.getBoundingClientRect()
-    hub.update({ x: round((e.clientX - r.left) / r.width), y: round((e.clientY - r.top) / r.height) })
+    hub.update({ x: round((event.clientX - r.left) / r.width), y: round((event.clientY - r.top) / r.height) })
   }
   const leave = () => {
     hub.update({ x: null, y: null })
@@ -23,7 +23,7 @@ function listen(hub: CursorHub, box: HTMLElement): () => void {
   }
   // После ухода фокуса selectionchange может не прийти: проверяем выделение сами.
   const blur = () => {
-    window.setTimeout(select)
+    globalThis.setTimeout(select)
   }
   const hide = () => {
     if (document.hidden) {
@@ -49,34 +49,52 @@ export function useLocalCursor(hub: CursorHub, slideId: string | null, box: HTML
   useEffect(() => {
     hub.update({ slide: slideId, field: null, sel: null })
   }, [hub, slideId])
-  useEffect(() => (box ? listen(hub, box) : noop), [hub, box])
+  useEffect(() => {
+    if (!box) {
+      return noop
+    }
+    return listen(hub, box)
+  }, [hub, box])
 }
 
 export function useRemoteCursors(hub: CursorHub): RemoteCursor[] {
   return useSyncExternalStore(hub.subscribe, hub.getSnapshot)
 }
 
-export type CursorLayout = {
+// null в CursorState — часть протокола (сервер сбрасывает поле), а здесь, в раскладке, поля просто нет.
+export interface CursorLayout {
   conn: string
   name: string
-  pointer: CSSProperties | null
-  field: CSSProperties | null
+  pointer?: CSSProperties
+  field?: CSSProperties
   marks: { key: string; caret: boolean; style: CSSProperties }[]
 }
 
 const boxStyle = (b: Box, color: string): CSSProperties => ({ left: b.left, top: b.top, width: b.width, height: b.height, '--c': color }) as CSSProperties
 
+/** Указатель участника, если он над слайдом. */
+function pointerOf(c: RemoteCursor, color: string): Pick<CursorLayout, 'pointer'> {
+  if (c.x === null || c.y === null) {
+    return {}
+  }
+  return { pointer: { left: `${String(c.x * 100)}%`, top: `${String(c.y * 100)}%`, '--c': color } as CSSProperties }
+}
+
 function layoutOf(c: RemoteCursor, box: HTMLElement): CursorLayout {
   const color = userColor(c.principal)
   const base = box.getBoundingClientRect()
-  const el = c.field === null ? undefined : fieldsOf(box)[c.field]
-  const pointer = c.x === null || c.y === null ? null : ({ left: `${c.x * 100}%`, top: `${c.y * 100}%`, '--c': color } as CSSProperties)
-  if (!el) {
-    return { conn: c.conn, name: c.name, pointer, field: null, marks: [] }
+  // Поле, в котором стоит участник; field === null — ни в каком.
+  const element = fieldsOf(box).find((_, index) => index === c.field)
+  const pointer = pointerOf(c, color)
+  if (!element) {
+    return { ...pointer, conn: c.conn, name: c.name, marks: [] }
   }
-  const caret = c.sel !== null && c.sel[0] === c.sel[1]
-  const marks = c.sel ? selectionBoxes(el, c.sel, base).map((b, i) => ({ key: String(i), caret, style: boxStyle(b, color) })) : []
-  return { conn: c.conn, name: c.name, pointer, field: boxStyle(fieldBox(el, base), color), marks }
+  let marks: CursorLayout['marks'] = []
+  if (c.sel) {
+    const caret = c.sel[0] === c.sel[1]
+    marks = selectionBoxes(element, c.sel, base).map((b, index) => ({ caret, key: String(index), style: boxStyle(b, color) }))
+  }
+  return { ...pointer, marks, conn: c.conn, name: c.name, field: boxStyle(fieldBox(element, base), color) }
 }
 
 // Пересчёт при изменении размера слайда и текста на нём.
@@ -100,14 +118,14 @@ function watch(box: HTMLElement, run: () => void): () => void {
 /** Где рисовать курсоры участников, открывших тот же слайд. */
 export function useCursorLayout(hub: CursorHub, slideId: string | null, box: HTMLElement | null): CursorLayout[] {
   const all = useRemoteCursors(hub)
-  const here = useMemo(() => all.filter((c) => c.slide === slideId && slideId !== null), [all, slideId])
+  const here = useMemo(() => all.filter(c => c.slide === slideId && slideId !== null), [all, slideId])
   const [layout, setLayout] = useState<CursorLayout[]>([])
   useLayoutEffect(() => {
     if (!box) {
       return noop
     }
     const run = () => {
-      setLayout(here.map((c) => layoutOf(c, box)))
+      setLayout(here.map(c => layoutOf(c, box)))
     }
     run()
     return watch(box, run)
