@@ -114,13 +114,42 @@ async def start(
     return response
 
 
+async def _vk_profile(
+    client: httpx.AsyncClient, app_id: str, token: str
+) -> tuple[object, str]:
+    """ID и имя пользователя VK ID."""
+    result = await client.post(
+        "https://id.vk.com/oauth2/user_info",
+        data={"client_id": app_id, "access_token": token},
+    )
+    profile = result.raise_for_status().json()["user"]
+    first = profile.get("first_name") or ""
+    last = profile.get("last_name") or ""
+    return profile["user_id"], f"{first} {last}".strip() or "Пользователь ВК"
+
+
+async def _yandex_profile(client: httpx.AsyncClient, token: str) -> tuple[object, str]:
+    """ID и имя пользователя Яндекс ID."""
+    result = await client.get(
+        "https://login.yandex.ru/info?format=json",
+        headers={"Authorization": f"OAuth {token}"},
+    )
+    profile = result.raise_for_status().json()
+    name = (
+        profile.get("real_name")
+        or profile.get("display_name")
+        or profile.get("login")
+        or "Пользователь Яндекса"
+    )
+    return profile["id"], str(name)
+
+
 async def identity(
     provider: Provider, code: str, verifier: str, state: str, device_id: str
 ) -> tuple[str, str]:
     """Обменивает код на токен и получает ID и имя из профиля."""
-    app_id = client_id(provider)
     data = {
-        "client_id": app_id,
+        "client_id": client_id(provider),
         "grant_type": "authorization_code",
         "code": code,
         "code_verifier": verifier,
@@ -137,28 +166,9 @@ async def identity(
         if not isinstance(token, str) or not token:
             raise ValueError
         if provider == "vk":
-            result = await client.post(
-                "https://id.vk.com/oauth2/user_info",
-                data={"client_id": app_id, "access_token": token},
-            )
-            profile = result.raise_for_status().json()["user"]
-            uid = profile["user_id"]
-            first = profile.get("first_name") or ""
-            last = profile.get("last_name") or ""
-            name = f"{first} {last}".strip() or "Пользователь ВК"
+            uid, name = await _vk_profile(client, data["client_id"], token)
         else:
-            result = await client.get(
-                "https://login.yandex.ru/info?format=json",
-                headers={"Authorization": f"OAuth {token}"},
-            )
-            profile = result.raise_for_status().json()
-            uid = profile["id"]
-            name = (
-                profile.get("real_name")
-                or profile.get("display_name")
-                or profile.get("login")
-                or "Пользователь Яндекса"
-            )
+            uid, name = await _yandex_profile(client, token)
     if not re.fullmatch(r"\d{1,64}", str(uid), flags=re.ASCII):
         raise ValueError
     return f"{provider}:{uid}", str(name)[:200]
