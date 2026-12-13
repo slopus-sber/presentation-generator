@@ -233,6 +233,8 @@ async def callback(provider: Provider, request: Request) -> RedirectResponse:
             index_elements=[User.social_id], set_={"name": name}
         )
         user = (await db.execute(stmt.returning(User))).scalar_one()
+        if user.blocked:
+            return failure("blocked", target)
         owner = await auth.principal_of(db, user)
         moved = await auth.claim(db, guest, owner)
         await db.commit()

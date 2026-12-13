@@ -1178,6 +1178,26 @@ textarea {
   text-align: center;
 }
 
+.admin-users {
+  width: 100%;
+  margin-top: 16px;
+  border-collapse: collapse;
+  background: var(--white);
+  border: 1px solid var(--border);
+}
+
+.admin-users th,
+.admin-users td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.admin-users tr.blocked td {
+  color: var(--muted);
+}
+
 .social-login {
   display: grid;
   gap: 10px;

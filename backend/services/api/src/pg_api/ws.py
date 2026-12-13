@@ -90,6 +90,8 @@ async def _role(
         project = await db.get(Project, project_uuid)
         if project is None:
             return None, "private"
+        if await auth.is_blocked(db, principal_id):
+            return None, project.access
         return await access.resolve(db, project, principal_id), project.access
 
 

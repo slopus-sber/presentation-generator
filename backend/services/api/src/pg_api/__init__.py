@@ -16,7 +16,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
 
-from . import oauth, results, routes, ws
+from . import admin, oauth, results, routes, ws
 
 log = logging.getLogger("api")
 
@@ -43,6 +43,7 @@ app = FastAPI(title="presentation-generator api", version="1.0.0", lifespan=life
 app.include_router(routes.router)
 app.include_router(oauth.router)
 app.include_router(ws.router)
+app.include_router(admin.router)
 
 
 def main() -> None:

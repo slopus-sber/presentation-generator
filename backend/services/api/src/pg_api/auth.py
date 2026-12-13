@@ -52,10 +52,25 @@ def set_cookie(response: Response, principal_id: uuid.UUID) -> None:
     )
 
 
+BLOCKED = "Ваш аккаунт заблокирован. Обратитесь к администратору сервиса."
+
+
+async def is_blocked(db: AsyncSession, principal_id: uuid.UUID) -> bool:
+    """Владелец — заблокированный пользователь; гость не блокируется."""
+    blocked = await db.scalar(
+        select(User.blocked)
+        .join(Principal, Principal.user_id == User.id)
+        .where(Principal.id == principal_id)
+    )
+    return bool(blocked)
+
+
 async def known_principal(request: Request, db: AsyncSession) -> Principal | None:
-    """Владелец из cookie или None, если cookie нет или она недействительна."""
+    """Владелец из cookie; нет cookie, подделка или блокировка — None."""
     pid = principal_from_cookie(request.cookies.get(COOKIE))
-    return await db.get(Principal, pid) if pid is not None else None
+    if pid is None or await is_blocked(db, pid):
+        return None
+    return await db.get(Principal, pid)
 
 
 async def current_principal(
