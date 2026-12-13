@@ -12,18 +12,26 @@ export function Brand() {
   )
 }
 
+// Вход возвращает на текущую страницу; со страницы входа — просто на вход.
+function loginHref(pathname: string): string {
+  if (pathname === '/login') {
+    return '/login'
+  }
+  return `/login?next=${encodeURIComponent(pathname)}`
+}
+
 export function AccountNav() {
   const { user, setUser } = useSession()
   const navigate = useNavigate()
-  const loc = useLocation()
+  const { pathname } = useLocation()
   const logout = useCallback(() => {
     void (async () => {
       try {
         await api.logout()
         setUser(null)
         await navigate('/')
-      } catch (e) {
-        window.alert(errorText(e, 'Не получилось выйти. Попробуйте ещё раз.'))
+      } catch (logoutError) {
+        globalThis.alert(errorText(logoutError, 'Не получилось выйти. Попробуйте ещё раз.'))
       }
     })()
   }, [setUser, navigate])
@@ -35,19 +43,16 @@ export function AccountNav() {
       <NavLink to="/projects" className="navlink">
         Мои презентации
       </NavLink>
-      {user ? (
+      {user && (
         <>
           <span className="who">{user.name || user.email}</span>
-          <button
-            type="button"
-            className="btn ghost small"
-            onClick={logout}
-          >
+          <button type="button" className="btn ghost small" onClick={logout}>
             Выйти
           </button>
         </>
-      ) : (
-        <Link to={loc.pathname === '/login' ? '/login' : `/login?next=${encodeURIComponent(loc.pathname)}`} className="btn ghost small">
+      )}
+      {!user && (
+        <Link to={loginHref(pathname)} className="btn ghost small">
           Войти
         </Link>
       )}

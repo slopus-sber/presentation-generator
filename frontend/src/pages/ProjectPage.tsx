@@ -5,10 +5,10 @@ import { ProjectEditor } from '../editor/ProjectEditor'
 import { useEditor } from '../editor/useEditor'
 
 const reload = () => {
-  window.location.reload()
+  globalThis.location.reload()
 }
 
-function ProjectError({ error, missing }: { error: string; missing: boolean }) {
+function ProjectError({ error, missing }: Readonly<{ error: string; missing: boolean }>) {
   return (
     <div className="page">
       <header className="top">
@@ -16,18 +16,23 @@ function ProjectError({ error, missing }: { error: string; missing: boolean }) {
         <AccountNav />
       </header>
       <main className="wrap narrow center-box">
-        <h1>{missing ? 'Презентация не найдена' : 'Не получилось открыть презентацию'}</h1>
-        <p className="lead">
-          {missing ? 'Её удалили, или она создана в другом браузере. Войдите в аккаунт, чтобы увидеть все свои презентации. Если вам прислали ссылку, попросите автора открыть доступ.' : error}
-        </p>
-        {missing ? (
-          <Link to="/" className="btn primary">
-            Создать новую
-          </Link>
-        ) : (
-          <button type="button" className="btn primary" onClick={reload}>
-            Попробовать ещё раз
-          </button>
+        {missing && (
+          <>
+            <h1>Презентация не найдена</h1>
+            <p className="lead">Её удалили, или она создана в другом браузере. Войдите в аккаунт, чтобы увидеть все свои презентации. Если вам прислали ссылку, попросите автора открыть доступ.</p>
+            <Link to="/" className="btn primary">
+              Создать новую
+            </Link>
+          </>
+        )}
+        {!missing && (
+          <>
+            <h1>Не получилось открыть презентацию</h1>
+            <p className="lead">{error}</p>
+            <button type="button" className="btn primary" onClick={reload}>
+              Попробовать ещё раз
+            </button>
+          </>
         )}
       </main>
     </div>
