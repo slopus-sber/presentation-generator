@@ -3,7 +3,7 @@ import { useCallback } from 'react'
 import type { Item, Segment } from '../api/types'
 import { parseNumber, plain } from '../lib/ops'
 import { ItemTools } from './ItemTools'
-import { field, type Actions, type KindProps } from './slideParts'
+import { field, type Actions, type KindProperties } from './slideParts'
 
 // Таблица (render_pptx._table): первый пункт — шапка, остальные — строки. value — первый столбец,
 // cells — остальные. Строки добавляются «+» под строкой, столбцы — «+» в шапке справа от столбца.
@@ -41,7 +41,7 @@ function ColumnTools({ items, c, actions }: ColumnProps) {
   )
 }
 
-export function Table({ slide, editing, actions }: KindProps) {
+export function Table({ slide, editing, actions }: KindProperties) {
   const [head, ...rows] = slide.items
   if (!head) {
     return null
@@ -57,10 +57,10 @@ export function Table({ slide, editing, actions }: KindProps) {
   }
   const cell = (it: Item, i: number, c: number, label: string) => {
     const segs = cellsOf(it)[c] ?? []
-    return field(editing, segs, (v) => { setCell(i, c, v) }, label, i === 0 ? 'Столбец' : '—', 'tcell')
+    return field(editing, { segs, label, set: v => { setCell(i, c, v) }, placeholder: i === 0 ? 'Столбец' : '—', className: 'tcell' })
   }
   const first = (it: Item, i: number, label: string, placeholder: string) =>
-    field(editing, it.value, (v) => { actions.setItem(i, { value: v }) }, label, placeholder, 'tcell')
+    field(editing, { label, placeholder, segs: it.value, set: v => { actions.setItem(i, { value: v }) }, className: 'tcell' })
   return (
     <table className="stable">
       <thead>

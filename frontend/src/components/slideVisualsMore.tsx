@@ -4,7 +4,7 @@ import type { Item, Segment, Slide } from '../api/types'
 import { blankNote, KIND_ITEMS, parseNumber, plain, splitMixed } from '../lib/ops'
 import { ItemTools } from './ItemTools'
 import { barHeight, classes } from './slide-classes'
-import { field, itemFields, plainLen, type Actions, type KindProps } from './slideParts'
+import { field, itemFields, plainLength, type Actions, type KindProperties } from './slideParts'
 
 // Виды из слайдов-образцов шаблона: таблица, линейный график, пункты с галочками и шевронами,
 // цифры с пояснением, диаграмма с выводами и цитата. Вёрстка повторяет render_pptx.py.
@@ -39,7 +39,7 @@ function lineScale(values: (number | null)[]) {
   }
 }
 
-export function Line({ slide, editing, actions }: Readonly<KindProps>) {
+export function Line({ slide, editing, actions }: Readonly<KindProperties>) {
   const { value, caption } = itemFields(editing, actions)
   const values = slide.items.map(it => parseNumber(plain(it.value)))
   const y = lineScale(values)
@@ -53,8 +53,8 @@ export function Line({ slide, editing, actions }: Readonly<KindProps>) {
       {slide.items.map((it, index) => (
         <div key={it.id} className="pt" data-item={it.id} style={cssVariables({ '--y': y(values[index]) })}>
           <span className="ldot" aria-hidden="true" />
-          {value(it, index, 'Значение', '0', 'lval')}
-          {caption(it, index, 'Период', 'период', 'llabel', true)}
+          {value(it, index, { label: 'Значение', placeholder: '0', className: 'lval' })}
+          {caption(it, index, { label: 'Период', placeholder: 'период', className: 'llabel', enter: true })}
           {editing && <ItemTools slide={slide} i={index} actions={actions} />}
         </div>
       ))}
@@ -63,7 +63,7 @@ export function Line({ slide, editing, actions }: Readonly<KindProps>) {
 }
 
 /** Пункты с маркером слева: галочкой (образец 9) или шевроном (образец 10). */
-function Marked({ slide, editing, actions, mark }: Readonly<KindProps & { mark: 'check' | 'chevron' }>) {
+function Marked({ slide, editing, actions, mark }: Readonly<KindProperties & { mark: 'check' | 'chevron' }>) {
   const { value, caption } = itemFields(editing, actions)
   return (
     <ul className={`smarked ${mark}`} style={cssVariables({ '--n': slide.items.length })}>
@@ -71,8 +71,8 @@ function Marked({ slide, editing, actions, mark }: Readonly<KindProps & { mark: 
         <li key={it.id} data-item={it.id} className="mrow">
           <span className={classes('mk', index % 2 === 1 && 'alt')} aria-hidden="true" />
           <div className="mbody">
-            {(editing || plainLen(it.value) > 0) && value(it, index, 'Суть пункта', 'Пункт', 'mhead')}
-            {(editing || plainLen(it.text) > 0) && caption(it, index, 'Пояснение', 'пояснение', 'mtext', true)}
+            {(editing || plainLength(it.value) > 0) && value(it, index, { label: 'Суть пункта', placeholder: 'Пункт', className: 'mhead' })}
+            {(editing || plainLength(it.text) > 0) && caption(it, index, { label: 'Пояснение', placeholder: 'пояснение', className: 'mtext', enter: true })}
           </div>
           {editing && <ItemTools slide={slide} i={index} actions={actions} />}
         </li>
@@ -81,8 +81,8 @@ function Marked({ slide, editing, actions, mark }: Readonly<KindProps & { mark: 
   )
 }
 
-export const Checklist = (p: KindProps) => <Marked {...p} mark="check" />
-export const Chevrons = (p: KindProps) => <Marked {...p} mark="chevron" />
+export const Checklist = (p: KindProperties) => <Marked {...p} mark="check" />
+export const Chevrons = (p: KindProperties) => <Marked {...p} mark="chevron" />
 
 /** Текст пояснения: пустое пояснение хранит пустой фрагмент, чтобы не стать цифрой (ops.isNote). */
 function noteText(segs: Segment[]): Segment[] {
@@ -97,10 +97,10 @@ interface NoteLook { label: string; className: string }
 /** Поле пояснения со своим Enter (новое пояснение) и Backspace в пустом поле (удалить). */
 function noteField({ editing, actions }: { editing: boolean; actions: Actions }, it: Item, index: number, { label, className }: NoteLook) {
   const set = (v: Segment[]) => { actions.setItem(index, { text: noteText(v) }) }
-  return field(editing, it.text, set, `${label} ${String(index + 1)}`, label.toLowerCase(), className, {
+  return field(editing, { segs: it.text, set: set, label: `${label} ${String(index + 1)}`, placeholder: label.toLowerCase(), className: className, extra: {
     onBackspaceEmpty: () => { actions.removeItem(index) },
     onEnter: segs => { actions.addItemAfter(index, noteText(segs)) },
-  })
+  } })
 }
 
 /** Кнопка «Добавить пояснение», когда пояснений ещё нет: «+» у цифр добавляет цифры. */
@@ -120,7 +120,7 @@ function AddNote({ slide, actions, label }: Readonly<{ slide: Slide; actions: Ac
 }
 
 /** Цифры в блоках слева, пояснения одним блоком справа (образцы 7 и 11). */
-export function Blocks({ slide, editing, actions }: Readonly<KindProps>) {
+export function Blocks({ slide, editing, actions }: Readonly<KindProperties>) {
   const { value, caption } = itemFields(editing, actions)
   const { numbers, notes } = splitMixed(slide.items)
   const showNotes = notes.length > 0 || editing
@@ -131,8 +131,8 @@ export function Blocks({ slide, editing, actions }: Readonly<KindProps>) {
           const it = slide.items[index]
           return it && (
             <div key={it.id} className="nblock" data-item={it.id}>
-              {value(it, index, 'Цифра', '0', 'bval')}
-              {caption(it, index, 'Подпись к цифре', 'подпись', 'bcap')}
+              {value(it, index, { label: 'Цифра', placeholder: '0', className: 'bval' })}
+              {caption(it, index, { label: 'Подпись к цифре', placeholder: 'подпись', className: 'bcap' })}
               {editing && <ItemTools slide={slide} i={index} actions={actions} />}
             </div>
           )
@@ -157,7 +157,7 @@ export function Blocks({ slide, editing, actions }: Readonly<KindProps>) {
 }
 
 /** Диаграмма слева, выводы с галочками справа (образец 6). */
-export function Insights({ slide, editing, actions }: Readonly<KindProps>) {
+export function Insights({ slide, editing, actions }: Readonly<KindProperties>) {
   const { value, caption } = itemFields(editing, actions)
   const { numbers, notes } = splitMixed(slide.items)
   const nums = numbers.map(index => parseNumber(plain(slide.items[index]?.value ?? [])) ?? 0)
@@ -170,10 +170,10 @@ export function Insights({ slide, editing, actions }: Readonly<KindProps>) {
           return it && (
             <div key={it.id} className="col" data-item={it.id}>
               <div className="track">
-                {value(it, index, 'Значение', '0', 'cval')}
+                {value(it, index, { label: 'Значение', placeholder: '0', className: 'cval' })}
                 <div className="bar" style={cssVariables({ '--v': barHeight(nums[k] ?? 0, top) })} />
               </div>
-              {caption(it, index, 'Подпись столбца', 'подпись', 'clabel')}
+              {caption(it, index, { label: 'Подпись столбца', placeholder: 'подпись', className: 'clabel' })}
               {editing && <ItemTools slide={slide} i={index} actions={actions} />}
             </div>
           )
@@ -197,17 +197,17 @@ export function Insights({ slide, editing, actions }: Readonly<KindProps>) {
 }
 
 /** Цитата крупным белым текстом на синей заливке; автор — под ней (render_pptx._quote). */
-export function Quote({ slide, editing, actions }: Readonly<KindProps>) {
+export function Quote({ slide, editing, actions }: Readonly<KindProperties>) {
   const [it] = slide.items
   return (
     it && (
       <figure className="squote" data-fit="">
         <span className="qmark" aria-hidden="true" />
         <blockquote>
-          {field(editing, it.text, v => { actions.setItem(0, { text: v }) }, 'Цитата', 'Текст цитаты', 'qtext')}
+          {field(editing, { segs: it.text, set: v => { actions.setItem(0, { text: v }) }, label: 'Цитата', placeholder: 'Текст цитаты', className: 'qtext' })}
         </blockquote>
-        {(editing || plainLen(it.value) > 0) && (
-          <figcaption>{field(editing, it.value, v => { actions.setItem(0, { value: v }) }, 'Автор цитаты', 'Кто сказал или откуда цитата', 'qauthor')}</figcaption>
+        {(editing || plainLength(it.value) > 0) && (
+          <figcaption>{field(editing, { segs: it.value, set: v => { actions.setItem(0, { value: v }) }, label: 'Автор цитаты', placeholder: 'Кто сказал или откуда цитата', className: 'qauthor' })}</figcaption>
         )}
       </figure>
     )
