@@ -111,17 +111,17 @@ class LoginIn(BaseModel):
     "/login",
     responses={401: {"description": WRONG}, 404: {"description": "Админка выключена"}},
 )
-async def login(body: LoginIn, response: Response) -> dict[str, bool]:
+async def admin_login(body: LoginIn, response: Response) -> dict[str, bool]:
     """Вход администратора: ставит cookie сессии админки."""
-    login_, hash_ = _account()
+    login, hash_ = _account()
     async with _verify_lock:
         # Пароль проверяем и при неверном логине: по времени ответа логин не узнать.
         password_ok = await asyncio.to_thread(check_password, hash_, body.password)
-    if not (hmac.compare_digest(body.login.encode(), login_.encode()) and password_ok):
+    if not (hmac.compare_digest(body.login.encode(), login.encode()) and password_ok):
         raise HTTPException(401, WRONG)
     response.set_cookie(
         COOKIE,
-        _signer(hash_).dumps(login_),
+        _signer(hash_).dumps(login),
         max_age=SESSION_MAX_AGE,
         path=COOKIE_PATH,
         httponly=True,
@@ -132,7 +132,7 @@ async def login(body: LoginIn, response: Response) -> dict[str, bool]:
 
 
 @router.post("/logout")
-async def logout(response: Response) -> dict[str, bool]:
+async def admin_logout(response: Response) -> dict[str, bool]:
     """Выход из админки."""
     response.delete_cookie(COOKIE, path=COOKIE_PATH)
     return {"ok": True}

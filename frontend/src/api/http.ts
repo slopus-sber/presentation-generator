@@ -140,6 +140,6 @@ export const api = {
   adminLogin: (login: string, password: string) => call<{ ok: boolean }>('/admin/login', json({ login, password })),
   adminLogout: () => call<{ ok: boolean }>('/admin/logout', { method: 'POST' }),
   adminUsers: () => call<AdminUser[]>('/admin/users'),
-  adminSetBlocked: (id: string, blocked: boolean) =>
-    call<AdminUser>(`/admin/users/${id}/${blocked ? 'block' : 'unblock'}`, { method: 'POST' }),
+  adminBlock: (id: string) => call<AdminUser>(`/admin/users/${id}/block`, { method: 'POST' }),
+  adminUnblock: (id: string) => call<AdminUser>(`/admin/users/${id}/unblock`, { method: 'POST' }),
 }

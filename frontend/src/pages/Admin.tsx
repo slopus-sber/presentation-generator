@@ -79,32 +79,53 @@ function AdminLogin({ onDone }: Readonly<{ onDone: () => void }>) {
   )
 }
 
-function UserRow({ user, onChange }: Readonly<{ user: AdminUser; onChange: (user: AdminUser) => void }>) {
+// Что показывает строка и что делает её кнопка: у активного и у заблокированного.
+const ROW = {
+  active: { status: 'Активен', action: 'Заблокировать', button: 'btn small danger', row: undefined, send: 'adminBlock' },
+  blocked: { status: 'Заблокирован', action: 'Разблокировать', button: 'btn small ghost', row: 'blocked', send: 'adminUnblock' },
+} as const
+
+function rowOf(user: AdminUser) {
+  if (user.blocked) {
+    return ROW.blocked
+  }
+  return ROW.active
+}
+
+function nameOf(user: AdminUser) {
+  if (user.name === '') {
+    return '—'
+  }
+  return user.name
+}
+
+function UserRow({ user, onChange }: Readonly<{ user: AdminUser; onChange: () => void }>) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const row = rowOf(user)
   const toggle = useCallback(() => {
     void (async () => {
       setBusy(true)
       setError('')
       try {
-        onChange(await api.adminSetBlocked(user.id, !user.blocked))
+        await api[row.send](user.id)
+        onChange()
       } catch (toggleError) {
         setError(errorText(toggleError))
       } finally {
         setBusy(false)
       }
     })()
-  }, [user, onChange])
-  const contact = user.email ?? 'Вход через ВКонтакте или Яндекс'
+  }, [row, user.id, onChange])
   return (
-    <tr className={user.blocked ? 'blocked' : undefined}>
-      <td>{user.name === '' ? '—' : user.name}</td>
-      <td>{contact}</td>
+    <tr className={row.row}>
+      <td>{nameOf(user)}</td>
+      <td>{user.email ?? 'Вход через ВКонтакте или Яндекс'}</td>
       <td>{new Date(user.created_at).toLocaleDateString('ru-RU')}</td>
-      <td>{user.blocked ? 'Заблокирован' : 'Активен'}</td>
+      <td>{row.status}</td>
       <td>
-        <button type="button" className={`btn small ${user.blocked ? 'ghost' : 'danger'}`} disabled={busy} onClick={toggle}>
-          {user.blocked ? 'Разблокировать' : 'Заблокировать'}
+        <button type="button" className={row.button} disabled={busy} onClick={toggle}>
+          {row.action}
         </button>
         {error !== '' && (
           <span className="alert" role="alert">
@@ -116,7 +137,7 @@ function UserRow({ user, onChange }: Readonly<{ user: AdminUser; onChange: (user
   )
 }
 
-function UserTable({ users, onChange }: Readonly<{ users: AdminUser[]; onChange: (user: AdminUser) => void }>) {
+function UserTable({ users, onChange }: Readonly<{ users: AdminUser[]; onChange: () => void }>) {
   if (users.length === 0) {
     return <p className="hint">Пока никто не зарегистрировался.</p>
   }
@@ -132,7 +153,7 @@ function UserTable({ users, onChange }: Readonly<{ users: AdminUser[]; onChange:
         </tr>
       </thead>
       <tbody>
-        {users.map((user) => (
+        {users.map(user => (
           <UserRow key={user.id} user={user} onChange={onChange} />
         ))}
       </tbody>
@@ -140,26 +161,28 @@ function UserTable({ users, onChange }: Readonly<{ users: AdminUser[]; onChange:
   )
 }
 
-// Пользователи для админки: undefined — проверяем сессию, null — нужен вход.
+// checking — проверяем сессию администратора, login — нужен вход, users — список.
+type View = 'checking' | 'login' | 'users'
+
 function useAdminUsers() {
-  const [users, setUsers] = useState<AdminUser[] | null>()
+  const [view, setView] = useState<View>('checking')
+  const [users, setUsers] = useState<AdminUser[]>([])
   const [error, setError] = useState('')
   const load = useCallback(() => {
-    api
-      .adminUsers()
-      .then(setUsers)
-      .catch((loadError: unknown) => {
+    void (async () => {
+      try {
+        setUsers(await api.adminUsers())
+        setView('users')
+      } catch (loadError) {
         if (loadError instanceof ApiError && loadError.status === UNAUTHORIZED) {
-          setUsers(null)
+          setView('login')
           return
         }
         setError(errorText(loadError))
-      })
+      }
+    })()
   }, [])
   useEffect(load, [load])
-  const replace = useCallback((changed: AdminUser) => {
-    setUsers((list) => list?.map((user) => (user.id === changed.id ? changed : user)))
-  }, [])
   const loggedIn = useCallback(() => {
     setError('')
     load()
@@ -168,33 +191,33 @@ function useAdminUsers() {
     void (async () => {
       try {
         await api.adminLogout()
-        setUsers(null)
+        setView('login')
       } catch (logoutError) {
         setError(errorText(logoutError, 'Не получилось выйти. Попробуйте ещё раз.'))
       }
     })()
   }, [])
-  return { users, error, loggedIn, replace, logout }
+  return { view, users, error, load, loggedIn, logout }
 }
 
 // Страница администратора: вход и блокировка пользователей.
 export function Admin() {
-  const { users, error, loggedIn, replace, logout } = useAdminUsers()
-  const signedIn = users !== null && users !== undefined
+  const { view, users, error, load, loggedIn, logout } = useAdminUsers()
   return (
     <div className="page auth">
-      <AdminHeader onLogout={signedIn ? logout : undefined} />
+      {view === 'users' && <AdminHeader onLogout={logout} />}
+      {view !== 'users' && <AdminHeader />}
       {error !== '' && (
         <p className="alert wrap" role="alert">
           {error}
         </p>
       )}
-      {users === null && <AdminLogin onDone={loggedIn} />}
-      {signedIn && (
+      {view === 'login' && <AdminLogin onDone={loggedIn} />}
+      {view === 'users' && (
         <main className="wrap">
           <h1 className="auth-title">Пользователи</h1>
           <p className="hint">Заблокированный пользователь не может войти, а открытые им страницы сразу перестают работать. Его презентации сохраняются.</p>
-          <UserTable users={users} onChange={replace} />
+          <UserTable users={users} onChange={load} />
         </main>
       )}
     </div>

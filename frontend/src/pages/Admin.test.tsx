@@ -17,7 +17,7 @@ async function show() {
   })
 }
 
-describe('Admin', () => {
+describe('Admin: вход', () => {
   afterEach(cleanup)
 
   it('без сессии просит войти и после входа показывает пользователей', async () => {
@@ -45,19 +45,37 @@ describe('Admin', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Неверный логин или пароль')
   })
 
-  it('блокирует и разблокирует пользователя', async () => {
-    vi.spyOn(api, 'adminUsers').mockResolvedValue([ANNA])
-    const setBlocked = vi
-      .spyOn(api, 'adminSetBlocked')
-      .mockResolvedValueOnce({ ...ANNA, blocked: true })
-      .mockResolvedValueOnce(ANNA)
+})
+
+describe('Admin: пользователи', () => {
+  afterEach(cleanup)
+
+  it('блокирует и разблокирует пользователя, обновляя список', async () => {
+    vi.spyOn(api, 'adminUsers')
+      .mockResolvedValueOnce([ANNA])
+      .mockResolvedValueOnce([{ ...ANNA, blocked: true }])
+      .mockResolvedValueOnce([ANNA])
+    const block = vi.spyOn(api, 'adminBlock').mockResolvedValue({ ...ANNA, blocked: true })
+    const unblock = vi.spyOn(api, 'adminUnblock').mockResolvedValue(ANNA)
     await show()
     fireEvent.click(await screen.findByRole('button', { name: 'Заблокировать' }))
+    expect(await screen.findByText('Заблокирован')).toBeTruthy()
     fireEvent.click(await screen.findByRole('button', { name: 'Разблокировать' }))
     expect(await screen.findByRole('button', { name: 'Заблокировать' })).toBeTruthy()
-    expect(setBlocked.mock.calls).toEqual([
-      ['u1', true],
-      ['u1', false],
-    ])
+    expect(block).toHaveBeenCalledWith('u1')
+    expect(unblock).toHaveBeenCalledWith('u1')
+  })
+
+  it('ошибка блокировки видна в строке, а выход возвращает к форме входа', async () => {
+    vi.spyOn(api, 'adminUsers').mockResolvedValue([{ ...ANNA, name: '', email: null, social: true }])
+    vi.spyOn(api, 'adminBlock').mockRejectedValue(new ApiError(404, 'Пользователь не найден'))
+    vi.spyOn(api, 'adminLogout').mockResolvedValue({ ok: true })
+    await show()
+    expect(await screen.findByText('Вход через ВКонтакте или Яндекс')).toBeTruthy()
+    expect(screen.getByText('—')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Заблокировать' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('Пользователь не найден')
+    fireEvent.click(screen.getByRole('button', { name: 'Выйти' }))
+    expect(await screen.findByLabelText('Логин')).toBeTruthy()
   })
 })
