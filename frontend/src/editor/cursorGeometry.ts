@@ -5,33 +5,47 @@ import type { CursorState } from './cursorHub'
 // номер поля по порядку и смещение в символах от начала поля.
 
 const FIELD = '[data-f]'
+// null — часть протокола курсоров: сервер сбрасывает поле и выделение у остальных.
 const NO_FIELD = { field: null, sel: null } satisfies Partial<CursorState>
+// Каретка в пустом поле не выше строки крупного заголовка.
+const MAX_CARET_PX = 40
 
 export function fieldsOf(root: Element): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>(FIELD)]
 }
 
-function offsetIn(el: HTMLElement, node: Node, offset: number): number {
+function offsetIn(element: HTMLElement, node: Node, offset: number): number {
   const r = document.createRange()
-  r.selectNodeContents(el)
+  r.selectNodeContents(element)
   r.setEnd(node, offset)
   return r.toString().length
 }
 
-/** Поле слайда с началом выделения; null — выделение вне полей или каретка в поле без фокуса. */
-function selectedField(stage: HTMLElement, sel: Selection, anchor: Node): HTMLElement | null {
-  const el = anchor instanceof Element ? anchor : anchor.parentElement
-  const field = el?.closest<HTMLElement>(FIELD)
+/** Поле слайда с началом выделения; false — выделение вне полей или каретка в поле без фокуса. */
+function selectedField(stage: HTMLElement, sel: Selection, anchor: Node): HTMLElement | false {
+  const start = anchor instanceof Element ? anchor : anchor.parentElement
+  const field = start?.closest<HTMLElement>(FIELD)
   if (!field || !stage.contains(field)) {
-    return null
+    return false
   }
-  return sel.isCollapsed && document.activeElement !== field ? null : field
+  if (sel.isCollapsed && document.activeElement !== field) {
+    return false
+  }
+  return field
+}
+
+/** Смещение конца выделения; конец вне поля — выделение схлопывается в начало. */
+function focusOffsetIn(field: HTMLElement, sel: Selection, start: number): number {
+  if (sel.focusNode && field.contains(sel.focusNode)) {
+    return offsetIn(field, sel.focusNode, sel.focusOffset)
+  }
+  return start
 }
 
 /** Что пользователь выделил на слайде; каретку показываем, только пока поле в фокусе. */
 export function selectionIn(stage: HTMLElement): Pick<CursorState, 'field' | 'sel'> {
-  const sel = window.getSelection()
-  const anchor = sel?.anchorNode ?? null
+  const sel = globalThis.getSelection()
+  const anchor = sel?.anchorNode
   if (!sel || !anchor) {
     return NO_FIELD
   }
@@ -40,15 +54,15 @@ export function selectionIn(stage: HTMLElement): Pick<CursorState, 'field' | 'se
     return NO_FIELD
   }
   const a = offsetIn(field, anchor, sel.anchorOffset)
-  const b = sel.focusNode && field.contains(sel.focusNode) ? offsetIn(field, sel.focusNode, sel.focusOffset) : a
+  const b = focusOffsetIn(field, sel, a)
   return { field: fieldsOf(stage).indexOf(field), sel: [Math.min(a, b), Math.max(a, b)] }
 }
 
 /** Точка в тексте поля по смещению в символах; смещение за концом — конец поля. */
-function pointAt(el: HTMLElement, offset: number): [Node, number] {
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+function pointAt(element: HTMLElement, offset: number): [Node, number] {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
   let left = offset
-  let last: Text | null = null
+  let last: Text | undefined
   for (let node = walker.nextNode(); node instanceof Text; node = walker.nextNode()) {
     if (left <= node.length) {
       return [node, left]
@@ -56,10 +70,18 @@ function pointAt(el: HTMLElement, offset: number): [Node, number] {
     left -= node.length
     last = node
   }
-  return last ? [last, last.length] : [el, el.childNodes.length]
+  if (last) {
+    return [last, last.length]
+  }
+  return [element, element.childNodes.length]
 }
 
-export type Box = { left: number; top: number; width: number; height: number }
+export interface Box {
+  left: number
+  top: number
+  width: number
+  height: number
+}
 
 const boxOf = (r: DOMRect, base: DOMRect): Box => ({ left: r.left - base.left, top: r.top - base.top, width: r.width, height: r.height })
 
@@ -68,13 +90,13 @@ export function selectionBoxes(field: HTMLElement, [a, b]: [number, number], bas
   const range = document.createRange()
   range.setStart(...pointAt(field, a))
   range.setEnd(...pointAt(field, Math.max(a, b)))
-  const rects = [...range.getClientRects()].filter((r) => r.width > 0 || a === b)
+  const rects = [...range.getClientRects()].filter(r => r.width > 0 || a === b)
   if (rects.length === 0) {
     // Пустое поле: каретка в его начале.
     const f = field.getBoundingClientRect()
-    return [{ left: f.left - base.left, top: f.top - base.top, width: 0, height: Math.min(f.height, 40) }]
+    return [{ left: f.left - base.left, top: f.top - base.top, width: 0, height: Math.min(f.height, MAX_CARET_PX) }]
   }
-  return rects.map((r) => boxOf(r, base))
+  return rects.map(r => boxOf(r, base))
 }
 
 export function fieldBox(field: HTMLElement, base: DOMRect): Box {
