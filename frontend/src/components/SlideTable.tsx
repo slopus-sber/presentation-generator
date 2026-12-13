@@ -13,17 +13,36 @@ const MAX_CELLS = 4
 
 const cellsOf = (it: Item) => it.cells ?? []
 
-type ColumnProps = { items: Item[]; c: number; actions: Actions }
+interface ColumnProperties {
+  items: Item[]
+  c: number
+  actions: Actions
+}
+
+/** Ячейка с числом выравнивается по правому краю. */
+function numberCell(segs: Segment[]): { className?: string } {
+  if (parseNumber(plain(segs)) === null) {
+    return {}
+  }
+  return { className: 'num' }
+}
+
+function cellPlaceholder(index: number): string {
+  if (index === 0) {
+    return 'Столбец'
+  }
+  return '—'
+}
 
 /** Кнопки столбца в шапке: «+» добавляет столбец справа, «×» удаляет этот столбец во всех строках. */
-function ColumnTools({ items, c, actions }: ColumnProps) {
+function ColumnTools({ items, c, actions }: Readonly<ColumnProperties>) {
   const { setItems } = actions
   const n = cellsOf(items[0] ?? { id: '', text: [], value: [] }).length
   const add = useCallback(() => {
-    setItems(items.map((it) => ({ ...it, cells: cellsOf(it).toSpliced(c + 1, 0, []) })))
+    setItems(items.map(it => ({ ...it, cells: cellsOf(it).toSpliced(c + 1, 0, []) })))
   }, [setItems, items, c])
   const remove = useCallback(() => {
-    setItems(items.map((it) => ({ ...it, cells: cellsOf(it).toSpliced(c, 1) })))
+    setItems(items.map(it => ({ ...it, cells: cellsOf(it).toSpliced(c, 1) })))
   }, [setItems, items, c])
   return (
     <span className="item-tools">
@@ -33,7 +52,7 @@ function ColumnTools({ items, c, actions }: ColumnProps) {
         </button>
       )}
       {n > 1 && (
-        <button type="button" className="item-del" title="Удалить столбец" aria-label={`Удалить столбец ${c + 2}`} onClick={remove}>
+        <button type="button" className="item-del" title="Удалить столбец" aria-label={`Удалить столбец ${String(c + 2)}`} onClick={remove}>
           <span aria-hidden="true">×</span>
         </button>
       )}
@@ -41,26 +60,49 @@ function ColumnTools({ items, c, actions }: ColumnProps) {
   )
 }
 
-export function Table({ slide, editing, actions }: KindProperties) {
-  const [head, ...rows] = slide.items
-  if (!head) {
-    return null
-  }
-  const n = Math.max(1, cellsOf(head).length)
-  const setCell = (i: number, c: number, v: Segment[]) => {
-    const it = slide.items[i]
+/** Поля таблицы: ячейка столбца c и первый столбец строки index (0 — шапка). */
+function tableFields({ slide, editing, actions }: Readonly<KindProperties>, n: number) {
+  const setCell = (index: number, c: number, segs: Segment[]) => {
+    const it = slide.items[index]
     if (it) {
       const cells = Array.from({ length: n }, (_, k) => cellsOf(it)[k] ?? [])
-      cells[c] = v
-      actions.setItem(i, { cells })
+      cells[c] = segs
+      actions.setItem(index, { cells })
     }
   }
-  const cell = (it: Item, i: number, c: number, label: string) => {
+  const cell = (it: Item, index: number, c: number, label: string) => {
     const segs = cellsOf(it)[c] ?? []
-    return field(editing, { segs, label, set: v => { setCell(i, c, v) }, placeholder: i === 0 ? 'Столбец' : '—', className: 'tcell' })
+    return field(editing, {
+      segs,
+      label,
+      set: next => {
+        setCell(index, c, next)
+      },
+      placeholder: cellPlaceholder(index),
+      className: 'tcell',
+    })
   }
-  const first = (it: Item, i: number, label: string, placeholder: string) =>
-    field(editing, { label, placeholder, segs: it.value, set: v => { actions.setItem(i, { value: v }) }, className: 'tcell' })
+  const first = (it: Item, index: number, label: string, placeholder: string) =>
+    field(editing, {
+      label,
+      placeholder,
+      segs: it.value,
+      set: segs => {
+        actions.setItem(index, { value: segs })
+      },
+      className: 'tcell',
+    })
+  return { cell, first }
+}
+
+export function Table(properties: Readonly<KindProperties>) {
+  const { slide, editing, actions } = properties
+  const [head, ...rows] = slide.items
+  if (!head) {
+    return false
+  }
+  const n = Math.max(1, cellsOf(head).length)
+  const { cell, first } = tableFields(properties, n)
   return (
     <table className="stable">
       <thead>
@@ -68,7 +110,7 @@ export function Table({ slide, editing, actions }: KindProperties) {
           <th scope="col">{first(head, 0, 'Название первого столбца', 'Столбец')}</th>
           {Array.from({ length: n }, (_, c) => (
             <th key={c} scope="col" data-item={`${head.id}-${String(c)}`}>
-              {cell(head, 0, c, `Название столбца ${c + 2}`)}
+              {cell(head, 0, c, `Название столбца ${String(c + 2)}`)}
               {editing && <ColumnTools items={slide.items} c={c} actions={actions} />}
             </th>
           ))}
@@ -77,10 +119,10 @@ export function Table({ slide, editing, actions }: KindProperties) {
       <tbody>
         {rows.map((it, r) => (
           <tr key={it.id} data-item={it.id}>
-            <th scope="row">{first(it, r + 1, `Строка ${r + 1}`, 'Строка')}</th>
+            <th scope="row">{first(it, r + 1, `Строка ${String(r + 1)}`, 'Строка')}</th>
             {Array.from({ length: n }, (_, c) => (
-              <td key={c} className={parseNumber(plain(cellsOf(it)[c] ?? [])) === null ? undefined : 'num'}>
-                {cell(it, r + 1, c, `Строка ${r + 1}, столбец ${c + 2}`)}
+              <td key={c} {...numberCell(cellsOf(it)[c] ?? [])}>
+                {cell(it, r + 1, c, `Строка ${String(r + 1)}, столбец ${String(c + 2)}`)}
                 {editing && c === n - 1 && <ItemTools slide={slide} i={r + 1} num={r + 1} actions={actions} />}
               </td>
             ))}
