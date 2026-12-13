@@ -414,17 +414,20 @@
 
 .spie .legend {
   display: grid;
-  gap: 1.2cqi;
+
+  /* столбец значения — по самому длинному значению, общий для всех строк */
+  grid-template-columns: 1.4cqi max-content 1fr;
+  gap: 1.2cqi 1cqi;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .spie .part {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: 1.4cqi 7cqi 1fr;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 1cqi;
 }
 
 .spie .mark {
@@ -458,6 +461,7 @@
 }
 
 .spie .pval {
+  white-space: nowrap;
   font-size: 20px;
   font-weight: 700;
   color: #006ca2;
