@@ -59,7 +59,7 @@ export function useCheck(state: EditorState, setChatOpen: (open: boolean) => voi
     document.querySelector<HTMLElement>('#check-toggle')?.focus()
   }, [])
   return useMemo(
-    () => ({ entries, unconfirmed, flagged, open, focus, show, hide, toggle, close, report: check, enabled, switching, setEnabled }),
+    () => ({ entries, unconfirmed, flagged, open, focus, show, hide, toggle, close, enabled, switching, setEnabled, report: check }),
     [entries, unconfirmed, flagged, open, focus, show, hide, toggle, close, check, enabled, switching, setEnabled],
   )
 }

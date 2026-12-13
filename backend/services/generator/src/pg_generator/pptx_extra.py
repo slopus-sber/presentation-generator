@@ -167,9 +167,16 @@ def _fill_table(
         table.columns[c].width = Emu(w)
     for r, (row, h) in enumerate(zip(rows, heights, strict=True)):
         table.rows[r].height = Emu(h)
-        fill = DEEP if r == 0 else (PALE if r % 2 == 0 else WHITE)
+        fill = _row_fill(r)
         for c, text in enumerate(row):
             _table_cell(table.cell(r, c), text, _cell_style(r, c, text, size), fill)
+
+
+def _row_fill(r: int) -> RGBColor:
+    """Заливка строки: шапка на синем, дальше строки через одну с подложкой."""
+    if r == 0:
+        return DEEP
+    return PALE if r % 2 == 0 else WHITE
 
 
 def _table_size(rows: list[list[str]], inner: list[int], height: int) -> float:
