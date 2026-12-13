@@ -1,6 +1,6 @@
 // Copyright (c) 2026 SLOPUS Team
 import type { CheckEntry, Slide } from '../api/types'
-import { exportFallback, plain } from '../lib/ops'
+import { exportFallback } from '../lib/ops'
 import type { EditorState } from './editorState'
 import { NotesField } from './NotesField'
 import { CheckHint, PickHint, Stage, type CursorHub, type Targets } from './Stage'
@@ -97,24 +97,6 @@ function RevealHint({ onSkip }: Readonly<{ onSkip: () => void }>) {
 
 const NONE: CheckEntry[] = []
 
-// Как Slide.speaker_notes в pg_core. До ручной правки текст следует за заголовком.
-function speakerNotes(slide: Slide) {
-  if (slide.notes.trim() !== '') {
-    return slide.notes
-  }
-  const title = plain(slide.title).trim().replaceAll(/\s+/gu, ' ')
-  if (slide.kind === 'title' && title === '') {
-    return 'Добрый день! Начнём наше выступление.'
-  }
-  if (slide.kind === 'title') {
-    return `Добрый день! Тема моего выступления — «${title}».`
-  }
-  if (slide.kind === 'closing' || /^спасибо за внимание[.!]*$/iu.test(title)) {
-    return 'Спасибо за внимание! С удовольствием отвечу на ваши вопросы.'
-  }
-  return ''
-}
-
 /** Что сказать о текущем слайде: значения, не подтверждённые докладом, и почему в PPTX он выйдет списком. */
 function slideNotes(slide: Slide | null, unconfirmed: Map<string, CheckEntry[]>): { here: CheckEntry[]; fallback: string | null } {
   const here = unconfirmed.get(slide?.id ?? '') ?? NONE
@@ -161,7 +143,7 @@ export function Workspace({ slides, slide, index, readOnly, flash, actions, dele
         <CheckHint entries={here} onOpen={onOpenCheck} />
         {fallback !== null && <p className="edit-hint warn">{fallback}</p>}
         {readOnly && <p className="edit-hint">У вас доступ только на просмотр. Скачать презентацию можно кнопкой «Скачать» сверху.</p>}
-        {slide && <NotesField key={slide.id} notes={speakerNotes(slide)} readOnly={readOnly} onCommit={actions.onNotes} />}
+        {slide && <NotesField key={slide.id} slide={slide} slides={slides} readOnly={readOnly} onCommit={actions.onNotes} />}
       </main>
       {deleted.deletedN !== null && <UndoToast n={deleted.deletedN} onRestore={deleted.restore} onClose={deleted.hide} />}
     </>

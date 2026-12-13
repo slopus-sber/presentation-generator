@@ -1,10 +1,29 @@
 // Copyright (c) 2026 SLOPUS Team
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import type { Slide } from '../api/types'
+import { deckSeconds, formatDuration, slideSeconds, speakerNotes } from '../lib/speech'
+
+// Сколько займёт слайд и всё выступление; others — время остальных слайдов.
+function SpeechTime({ notes, others }: Readonly<{ notes: string; others: number }>) {
+  const here = slideSeconds(notes)
+  return (
+    <span className="notes-time" title="Заметки читаются вслух в спокойном темпе, около 110 слов в минуту, плюс пауза на смену слайда">
+      <span>
+        Слайд: <b>{formatDuration(here)}</b>
+      </span>
+      <span>
+        Всё выступление: <b>{formatDuration(others + here)}</b>
+      </span>
+    </span>
+  )
+}
 
 // Заметки докладчика: черновик не сбрасывается, если документ обновился во время ввода,
 // а чужая правка видна сразу, пока поле не в фокусе.
-export function NotesField({ notes, readOnly, onCommit }: Readonly<{ notes: string; readOnly: boolean; onCommit: (notes: string) => void }>) {
-  // Null — поле не редактируется, показываем заметки документа.
+// Рядом — хронометраж: сколько займёт этот слайд и всё выступление. Время пересчитывается
+// по мере ввода.
+// Черновик заметок: null — поле не редактируется, показываем заметки документа.
+function useNotesDraft(notes: string, onCommit: (notes: string) => void) {
   const [editing, setEditing] = useState<string | null>(null)
   const latest = useRef({ editing, notes, onCommit })
   useLayoutEffect(() => {
@@ -33,11 +52,22 @@ export function NotesField({ notes, readOnly, onCommit }: Readonly<{ notes: stri
       onCommit(value)
     }
   }, [editing, notes, onCommit])
+  return { value: editing ?? notes, focus, change, blur }
+}
+
+export function NotesField({ slide, slides, readOnly, onCommit }: Readonly<{ slide: Slide; slides: Slide[]; readOnly: boolean; onCommit: (notes: string) => void }>) {
+  const id = useId()
+  const others = useMemo(() => deckSeconds(slides.filter(other => other.id !== slide.id)), [slides, slide.id])
+  const { value, focus, change, blur } = useNotesDraft(speakerNotes(slide), onCommit)
   return (
-    <label className="notes-field">
-      <span>Заметки докладчика</span>
+    <div className="notes-field">
+      <div className="notes-head">
+        <label htmlFor={id}>Заметки докладчика</label>
+        <SpeechTime notes={value} others={others} />
+      </div>
       <textarea
-        value={editing ?? notes}
+        id={id}
+        value={value}
         readOnly={readOnly}
         rows={3}
         placeholder="Что сказать на этом слайде — видно только вам и в режиме докладчика PowerPoint"
@@ -45,6 +75,6 @@ export function NotesField({ notes, readOnly, onCommit }: Readonly<{ notes: stri
         onChange={change}
         onBlur={blur}
       />
-    </label>
+    </div>
   )
 }
