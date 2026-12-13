@@ -84,6 +84,7 @@ class Conn:
 async def _role(
     project_uuid: uuid.UUID, principal_id: uuid.UUID
 ) -> tuple[access.Role | None, str]:
+    """Роль посетителя в проекте и режим доступа к нему; проекта нет — без роли."""
     async with Session() as db:
         project = await db.get(Project, project_uuid)
         if project is None:
@@ -92,6 +93,7 @@ async def _role(
 
 
 async def _authorize(ws: WebSocket, project_id: str) -> Conn | None:
+    """Пускает в сокет проекта только того, кому он открыт; иначе None."""
     pid = auth.principal_from_cookie(ws.cookies.get(auth.COOKIE))
     try:
         project_uuid = uuid.UUID(project_id)
@@ -129,6 +131,7 @@ async def _recheck(ws: WebSocket, conn: Conn, *, notify: bool = True) -> bool:
 
 
 async def _forward(ws: WebSocket, conn: Conn) -> None:
+    """Пересылает в сокет события канала проекта, пока соединение открыто."""
     pubsub = bus.r.pubsub()
     await pubsub.subscribe(project_channel(str(conn.project_id)))
     try:
@@ -161,12 +164,14 @@ async def _forward(ws: WebSocket, conn: Conn) -> None:
 
 
 async def _close(ws: WebSocket, code: int) -> None:
+    """Закрывает сокет с кодом; уже закрытый — не ошибка."""
     # RuntimeError — сокет уже закрыт.
     with contextlib.suppress(RuntimeError):
         await ws.close(code=code)
 
 
 async def _reject(ws: WebSocket, cid: str, error: str) -> None:
+    """Сообщает клиенту, что правка cid не принята, и почему."""
     await ws.send_json({"t": "reject", "cid": cid, "error": error})
 
 
@@ -257,6 +262,7 @@ def _unit(v: object) -> float | None:
 
 
 def _index(v: object, limit: int) -> int | None:
+    """Номер в пределах 0…limit; не целое или вне пределов — None."""
     if isinstance(v, bool) or not isinstance(v, int):
         return None
     return v if 0 <= v <= limit else None

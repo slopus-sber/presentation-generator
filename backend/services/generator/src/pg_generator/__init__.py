@@ -126,6 +126,7 @@ async def _process(r: redis.Redis, raw: bytes | str, deps: pipeline.Deps) -> Non
         stages: list[str] | None = None,
         draft: DraftDeck | None = None,
     ) -> None:
+        """Публикует ход запуска в канал проекта."""
         event = RunEvent(
             run_id=job.run_id,
             kind=job.kind,
@@ -216,6 +217,7 @@ async def _serve() -> None:
     tasks: set[asyncio.Task[None]] = set()
 
     def done(task: asyncio.Task[None]) -> None:
+        """Освобождает место для следующего задания, когда задача кончилась."""
         tasks.discard(task)
         sem.release()
 

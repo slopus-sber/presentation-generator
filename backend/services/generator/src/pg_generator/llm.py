@@ -79,6 +79,7 @@ def socks_proxy(base_url: str, host: str, port: str) -> str:
 
 
 async def _pause(attempt: int) -> None:
+    """Пауза перед повтором запроса; перед последней попыткой не ждём."""
     if attempt + 1 < _RETRY_LIMIT:
         await asyncio.sleep(_BACKOFF_SECONDS * 2**attempt)
 
@@ -87,6 +88,7 @@ def register_provider[T: LLMProvider](name: str) -> Callable[[type[T]], type[T]]
     """Декоратор: класс провайдера доступен под именем name в LLM_PROVIDER."""
 
     def deco(cls: type[T]) -> type[T]:
+        """Регистрирует класс провайдера под именем name."""
         _PROVIDERS[name] = cls
         return cls
 

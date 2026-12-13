@@ -9,14 +9,17 @@ from pg_core.models import Deck, Segment, Slide
 
 
 def _clean(text: str) -> str:
+    """Текст без управляющих символов, которых не бывает в документе Word."""
     return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", "", text).strip()
 
 
 def _text(parts: list[Segment]) -> str:
+    """Простой текст поля."""
     return _clean("".join(part.text for part in parts))
 
 
 def _speech(slide: Slide, title: str) -> str:
+    """Текст речи к слайду: заметки докладчика или пересказ слайда."""
     notes = _clean(slide.speaker_notes())
     if notes:
         return notes

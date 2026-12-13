@@ -20,10 +20,12 @@ depends_on = None
 
 
 def _id() -> sa.Column[Any]:
+    """Первичный ключ id (UUID)."""
     return sa.Column("id", pg.UUID(as_uuid=True), primary_key=True)
 
 
 def _created() -> sa.Column[Any]:
+    """Время создания строки, по умолчанию — now()."""
     return sa.Column(
         "created_at",
         sa.DateTime(timezone=True),
@@ -33,6 +35,7 @@ def _created() -> sa.Column[Any]:
 
 
 def _project_fk() -> sa.Column[Any]:
+    """Ссылка на проект; строка удаляется вместе с проектом."""
     return sa.Column(
         "project_id",
         pg.UUID(as_uuid=True),
@@ -42,8 +45,8 @@ def _project_fk() -> sa.Column[Any]:
     )
 
 
-def upgrade() -> None:
-    """Создаёт таблицы."""
+def _create_accounts() -> None:
+    """Таблицы учётных записей и проектов: users, principals, projects, sources."""
     op.create_table(
         "users",
         _id(),
@@ -93,6 +96,10 @@ def upgrade() -> None:
         sa.Column("size", sa.Integer, nullable=False),
         _created(),
     )
+
+
+def _create_project_data() -> None:
+    """Таблицы данных проекта: messages, runs, decks, deck_ops, exports."""
     op.create_table(
         "messages",
         _id(),
@@ -148,6 +155,12 @@ def upgrade() -> None:
         sa.Column("s3_key", sa.Text, nullable=False),
         _created(),
     )
+
+
+def upgrade() -> None:
+    """Создаёт таблицы."""
+    _create_accounts()
+    _create_project_data()
 
 
 def downgrade() -> None:

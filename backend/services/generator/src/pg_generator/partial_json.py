@@ -27,21 +27,27 @@ class _TruncatedError(Exception):
 
 
 class _Parser:
+    """Разбор JSON, который ещё дописывается: обрывает значения на конце текста."""
+
     def __init__(self, text: str) -> None:
+        """Начинает разбор текста с начала."""
         self.s = text
         self.i = 0
 
     def ws(self) -> None:
+        """Пропускает пробелы."""
         while self.i < len(self.s) and self.s[self.i] in _WS:
             self.i += 1
 
     def peek(self) -> str:
+        """Следующий значимый символ; текст кончился — _TruncatedError."""
         self.ws()
         if self.i >= len(self.s):
             raise _TruncatedError
         return self.s[self.i]
 
     def value(self) -> object:
+        """Любое значение JSON с текущего места."""
         c = self.peek()
         if c == "{":
             return self.obj()
@@ -52,6 +58,7 @@ class _Parser:
         return self.scalar()
 
     def obj(self) -> dict[str, Any]:
+        """Объект JSON; недописанный — те поля, что успели прийти."""
         self.i += 1
         out: dict[str, Any] = {}
         while True:
@@ -78,6 +85,7 @@ class _Parser:
                 return out
 
     def arr(self) -> list[Any]:
+        """Массив JSON; недописанный — те элементы, что успели прийти."""
         self.i += 1
         out: list[Any] = []
         while True:
@@ -126,6 +134,7 @@ class _Parser:
         return "".join(buf), False
 
     def scalar(self) -> object:
+        """Число, true, false или null."""
         start = self.i
         while self.i < len(self.s) and self.s[self.i] not in ",]} \t\r\n":
             self.i += 1

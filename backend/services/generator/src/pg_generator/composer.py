@@ -215,6 +215,7 @@ _WORD_RE = re.compile(r"[а-яёa-z]{4,}")
 
 
 def _stems(text: str) -> set[str]:
+    """Основы слов текста: начала слов для грубого сравнения по смыслу."""
     return {w[:_STEM] for w in _WORD_RE.findall(text.lower())}
 
 
@@ -288,6 +289,7 @@ class CaseFixer:
         """Текст, где слова со строчной получили написание источника."""
 
         def repl(m: re.Match[str]) -> str:
+            """Возвращает слову регистр из доклада."""
             word = m.group()
             if word != word.lower():
                 return word
@@ -369,6 +371,7 @@ class Checker:
         """
 
         def keep_ref(m: re.Match[str]) -> str:
+            """Число рядом с меткой совпадает с фактом — оставляет одну метку."""
             fid = m.group("fid")
             fact = self.facts.get(fid)
             if fact is not None and canon(m.group("num")) == canon(fact.raw):
@@ -376,6 +379,7 @@ class Checker:
             return m.group()
 
         def drop_unit(m: re.Match[str]) -> str:
+            """Убирает единицу после метки, если она уже есть в факте."""
             # «{F-3} тыс.» при факте «250 тыс.» дало бы «250 тыс. тыс.».
             fact = self.facts.get(m.group("fid"))
             unit = unit_key(f"1 {m.group('unit')}")
@@ -397,6 +401,7 @@ class Checker:
         words = _stems(FACT_TOKEN_RE.sub(" ", text))
 
         def repl(m: re.Match[str]) -> str:
+            """Заменяет число из доклада меткой его факта."""
             raw = norm(m.group())
             ids = self._by_raw.get(canon(m.group()))
             if not ids:
@@ -888,6 +893,7 @@ def keep_item_ids(items: list[Item], prev: list[Item]) -> None:
     """
 
     def text(i: Item) -> tuple[str, ...]:
+        """Текст пункта по частям, для сравнения пунктов между собой."""
         return tuple(_joined(p) for p in i.parts())
 
     free = {p.id: text(p) for p in prev}
@@ -1014,10 +1020,12 @@ def _draft_text(value: object, source: Source) -> list[Segment]:
     text = normalize_refs(_TAIL_TOKEN_RE.sub("", _s(value)))
 
     def fact(m: re.Match[str]) -> str:
+        """Число из доклада вместо метки факта; неизвестная метка — пусто."""
         found = source.facts.get(m.group(1))
         return found.raw if found else ""
 
     def person(m: re.Match[str]) -> str:
+        """Имя или учреждение вместо метки; контакты на слайд не попадают."""
         # Как в Checker: на слайд — ФИО и названия учреждений, контакты — никогда.
         label = m.group()
         return source.pii.restore(label) if label.startswith(SLIDE_LABELS) else ""
@@ -1083,6 +1091,7 @@ class _Drafting:
     """
 
     def __init__(self, llm: LLMProvider, source: Source, on_draft: DraftSink) -> None:
+        """Запоминает модель, источник и получателя черновика."""
         self.llm = llm
         self.source = source
         self.on_draft = on_draft
@@ -1090,6 +1099,7 @@ class _Drafting:
         self.parsed_at = 0.0
 
     async def _sink(self, text: str) -> None:
+        """Разбирает недописанный ответ и отдаёт черновик не чаще интервала."""
         # Разбор идёт с начала текста: на каждый кусок потока он был бы
         # квадратичным. Последний вариант всё равно приходит с complete.
         now = time.monotonic()
@@ -1106,6 +1116,7 @@ class _Drafting:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         on_text: TextSink | None = None,
     ) -> dict[str, Any]:
+        """Ответ модели по схеме; по ходу ответа отдаёт черновик слайдов."""
         if not self.first or on_text is not None:
             return await self.llm.complete_json(
                 messages, schema, name, max_tokens, on_text=on_text
@@ -1261,6 +1272,7 @@ async def generate(
     ]
 
     def build(data: dict[str, Any]) -> tuple[tuple[str, list[Slide]], Checker]:
+        """Слайды из ответа модели и проверка их чисел по докладу."""
         ch = Checker(source.facts, source.pii, mode, source=source.text)
         return _slides_from(data, ch, set(), ""), ch
 
@@ -1436,6 +1448,7 @@ async def edit(
     allowed = manual_numbers(deck)
 
     def build(data: dict[str, Any]) -> tuple[tuple[str, list[Slide]], Checker]:
+        """Правленые слайды из ответа модели и проверка их чисел по докладу."""
         ch = Checker(source.facts, source.pii, mode, allowed, source=source.text)
         return _slides_from(data, ch, set(keep), deck.title, old), ch
 
