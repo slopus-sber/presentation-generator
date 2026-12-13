@@ -1,6 +1,6 @@
 // Copyright (c) 2026 SLOPUS Team
 // Подсказка после удаления слайда; логика — useDeleteUndo в pageHooks.
-export function UndoToast({ n, onRestore, onClose }: { n: number; onRestore: () => void; onClose: () => void }) {
+export function UndoToast({ n, onRestore, onClose }: Readonly<{ n: number; onRestore: () => void; onClose: () => void }>) {
   return (
     <output className="undo-toast">
       <span>Слайд {n} удалён</span>
