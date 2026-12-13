@@ -121,6 +121,18 @@ export function itemActions(slide: Slide, edit?: EditProperties) {
   return { setItem, setItems, addItemAfter, insertAfter, removeItem }
 }
 
+/** Enter в подписи добавляет следующий пункт — только если вид это разрешает (look.enter). */
+function enterAdds(look: Readonly<ItemLook>, index: number, actions: Actions): Pick<FieldExtra, 'onEnter'> {
+  if (look.enter !== true) {
+    return {}
+  }
+  return {
+    onEnter: segs => {
+      actions.addItemAfter(index, segs)
+    },
+  }
+}
+
 /** Поля пункта визуального вида: значение (цифра, дата, заголовок блока) и текст (подпись, описание). */
 export function itemFields(editing: boolean, actions: Actions) {
   const value = (it: Item, index: number, look: Readonly<ItemLook>) =>
@@ -142,11 +154,7 @@ export function itemFields(editing: boolean, actions: Actions) {
           actions.removeItem(index)
         }
       },
-    }
-    if (look.enter === true) {
-      extra.onEnter = segs => {
-        actions.addItemAfter(index, segs)
-      }
+      ...enterAdds(look, index, actions),
     }
     return field(editing, {
       segs: it.text,
