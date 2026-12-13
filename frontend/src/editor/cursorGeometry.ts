@@ -50,7 +50,7 @@ export function selectionIn(stage: HTMLElement): Pick<CursorState, 'field' | 'se
     return NO_FIELD
   }
   const field = selectedField(stage, sel, anchor)
-  if (!field) {
+  if (field === false) {
     return NO_FIELD
   }
   const a = offsetIn(field, anchor, sel.anchorOffset)
