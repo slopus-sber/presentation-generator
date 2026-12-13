@@ -256,6 +256,7 @@ async def register(
     "/auth/login",
     responses={
         401: {"description": "Неверная почта или пароль"},
+        403: {"description": "Аккаунт заблокирован"},
         422: {"description": "Неверный адрес почты", "content": _VALIDATION},
     },
 )
@@ -272,6 +273,8 @@ async def login(
         or not auth.check_password(user.password_hash, body.password)
     ):
         raise HTTPException(401, "Неверная почта или пароль")
+    if user.blocked:
+        raise HTTPException(403, auth.BLOCKED)
     guest = await auth.known_principal(request, db)
     owner = await auth.principal_of(db, user)
     moved = await auth.claim(db, guest, owner)

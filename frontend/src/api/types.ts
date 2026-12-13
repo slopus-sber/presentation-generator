@@ -156,6 +156,9 @@ export interface YandexStatus { available: boolean; connected: boolean; login: s
 
 export interface User { id: string; email: string | null; name: string }
 
+// Аккаунт в админке; social — вход через ВКонтакте или Яндекс, без почты
+export interface AdminUser { id: string; email: string | null; name: string; social: boolean; blocked: boolean; created_at: string }
+
 // События WebSocket канала проекта
 export type ServerEvent =
   | { t: 'ack'; cid: string; revision: number }

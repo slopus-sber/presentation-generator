@@ -23,6 +23,9 @@ function loginError(reason: string | null) {
   if (reason === 'expired') {
     return 'Сеанс входа истёк. Начните вход заново.'
   }
+  if (reason === 'blocked') {
+    return 'Ваш аккаунт заблокирован. Обратитесь к администратору сервиса.'
+  }
   if (reason === 'disabled') {
     return 'Этот способ входа пока недоступен.'
   }

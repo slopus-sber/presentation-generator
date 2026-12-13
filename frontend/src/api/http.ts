@@ -1,5 +1,5 @@
 // Copyright (c) 2026 SLOPUS Team
-import type { AccessMode, ChatMessage, CheckReport, ExportFormat, Project, ProjectBrief, Role, Sharing, Target, User, YandexStatus } from './types'
+import type { AccessMode, AdminUser, ChatMessage, CheckReport, ExportFormat, Project, ProjectBrief, Role, Sharing, Target, User, YandexStatus } from './types'
 
 const SOMETHING_WRONG = 'Что-то пошло не так. Обновите страницу и попробуйте ещё раз.'
 
@@ -136,4 +136,10 @@ export const api = {
   // Вход через Яндекс ID: полная навигация, после согласия Яндекс вернёт на next с ?yandex=connected|denied|error
   yandexLoginUrl: (next: string) => `/api/integrations/yandex/login?next=${encodeURIComponent(next)}`,
   yandexDisconnect: () => call<undefined>('/integrations/yandex', { method: 'DELETE' }),
+
+  adminLogin: (login: string, password: string) => call<{ ok: boolean }>('/admin/login', json({ login, password })),
+  adminLogout: () => call<{ ok: boolean }>('/admin/logout', { method: 'POST' }),
+  adminUsers: () => call<AdminUser[]>('/admin/users'),
+  adminSetBlocked: (id: string, blocked: boolean) =>
+    call<AdminUser>(`/admin/users/${id}/${blocked ? 'block' : 'unblock'}`, { method: 'POST' }),
 }
