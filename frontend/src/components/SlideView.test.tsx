@@ -48,6 +48,7 @@ function sample(kind: SlideKind, n: number): Slide {
 }
 
 const html = (s: Slide) => render(<SlideView slide={s} n={3} />).container.innerHTML
+const plainView = (s: Slide) => render(<SlideView slide={s} />).container
 
 describe('SlideView: просмотр', () => {
   // Снимок фиксирует разметку всех видов: при рефакторинге компонентов она не должна меняться.
@@ -97,6 +98,85 @@ describe('SlideView: пункты', () => {
     expect(added?.items).toHaveLength(4)
     fireEvent.click(getByLabelText('Удалить пункт 2'))
     const [removed] = onChange.mock.calls.at(-1) ?? []
-    expect(removed?.items.map(i => i.id)).toEqual(['i0', 'i2'])
+    expect(removed?.items.map(entry => entry.id)).toEqual(['i0', 'i2'])
+  })
+})
+
+/** Последняя правка, ушедшая в onChange. */
+function lastChange(): Slide {
+  const [changed] = EDIT.onChange.mock.calls.at(-1) ?? []
+  if (!changed) {
+    throw new Error('правок не было')
+  }
+  return changed
+}
+
+function edited(container: HTMLElement, label: string): HTMLElement {
+  const box = container.querySelector<HTMLElement>(`[aria-label="${label}"]`)
+  if (!box) {
+    throw new Error(`нет поля «${label}»`)
+  }
+  return box
+}
+
+describe('SlideView: клавиши в пунктах', () => {
+  it('Enter в пункте добавляет следующий, Backspace в пустом — удаляет', () => {
+    const { container } = editable('bullets')
+    const second = edited(container, 'Пункт 2')
+    second.focus()
+    second.textContent = 'Второй'
+    fireEvent.keyDown(second, { key: 'Enter' })
+    expect(lastChange().items).toHaveLength(4)
+    const third = edited(container, 'Пункт 3')
+    third.textContent = ''
+    fireEvent.keyDown(third, { key: 'Backspace' })
+    expect(lastChange().items.map(entry => entry.id)).toEqual(['i0', 'i1'])
+  })
+
+  it('цифра и подпись KPI правятся отдельно; карточка с цифрой не удаляется Backspace', () => {
+    const { container } = editable('kpi')
+    const value = edited(container, 'Цифра 1')
+    value.textContent = '99'
+    fireEvent.blur(value)
+    expect(lastChange().items[0]?.value).toEqual([{ text: '99' }])
+    const caption = edited(container, 'Подпись к цифре 1')
+    caption.textContent = ''
+    fireEvent.keyDown(caption, { key: 'Backspace' })
+    fireEvent.blur(caption)
+    expect(lastChange().items).toHaveLength(3)
+  })
+})
+
+describe('SlideView: титульные и кегли', () => {
+  it('подзаголовок раздела: своя подсказка и правка; без правки пустой не показывается', () => {
+    const { container } = editable('section')
+    const sub = edited(container, 'Подзаголовок')
+    expect(sub.dataset['placeholder']).toBe('Подзаголовок раздела')
+    sub.textContent = 'Новый'
+    fireEvent.blur(sub)
+    expect(lastChange().subtitle).toEqual([{ text: 'Новый' }])
+    expect(plainView({ ...sample('title', 1), subtitle: [] }).querySelector('.ssub-box')).toBeNull()
+  })
+
+  it('длинный заголовок титульного и тезиса — мельче кегль', () => {
+    const long = 'Очень длинный заголовок слайда, который точно не помещается в одну строку макета'
+    const title = plainView({ ...sample('title', 0), title: [seg(long)] })
+    expect(title.querySelector('.stitle-box')?.className).toBe('stitle-box size-28')
+    const statement = plainView({ ...sample('statement', 0), title: [seg(long)] })
+    expect(statement.querySelector('.stitle-box')?.className).toBe('stitle-box size-36')
+    expect(statement.querySelector('.slide')?.className).toBe('slide k-statement dark')
+  })
+})
+
+describe('SlideView: масштаб и подгонка текста', () => {
+  it('холст масштабируется под ширину, переполненный текст ужимается', () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(480)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100)
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(200)
+    const canvas = plainView(sample('bullets', 2)).querySelector<HTMLElement>('.scanvas')
+    expect(canvas?.style.transform).toBe('scale(0.5)')
+    expect(canvas?.style.getPropertyValue('--unscale')).toBe('2')
+    const box = canvas?.querySelector<HTMLElement>('.sbody-box')
+    expect(box?.style.getPropertyValue('--fit')).toBe('0.50')
   })
 })
