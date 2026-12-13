@@ -1,16 +1,24 @@
 // Copyright (c) 2026 SLOPUS Team
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect } from 'react'
+import { canUndoAi, editorView, useWorkspace } from './editorLayout'
 import { EditorTop } from './EditorTop'
 import { NoDeck } from './GenerationProgress'
 import { LiveGeneration } from './LiveGeneration'
 import { Notice } from './Notices'
-import { useAgentView, useAiFlash, useChatOpen, useCheck, useDeleteUndo, useLeaveWarning, useLiveGeneration, useTargetedSend, useUndoKeys, useYandexDisk } from './pageHooks'
+import { useAgentView, useAiFlash, useChatOpen, useCheck, useLiveGeneration, useTargetedSend, useYandexDisk } from './pageHooks'
 import { SidePanel } from './SidePanel'
 import type { useEditor } from './useEditor'
-import { useSlideActions } from './useSlideActions'
 import { EditorToolbar, Workspace } from './Workspace'
 
 type Editor = ReturnType<typeof useEditor>
+
+// Номер открытого слайда для просьбы ассистенту; без презентации слайда нет.
+function slideNumber(hasDeck: boolean, index: number): number | undefined {
+  if (hasDeck) {
+    return index + 1
+  }
+  return undefined
+}
 
 function useChat(editor: Editor, index: number) {
   const [chatOpen, setChatOpen] = useChatOpen()
@@ -27,7 +35,7 @@ function useChat(editor: Editor, index: number) {
     // Кнопка «Скрыть чат» пропадает вместе с панелью — фокус переводим на кнопку «Чат».
     document.querySelector<HTMLElement>('#chat-toggle')?.focus()
   }, [setChatOpen])
-  const sendText = useCallback((t: string, targets: Parameters<typeof send>[2] = []) => send(t, hasDeck ? index + 1 : undefined, targets), [send, hasDeck, index])
+  const sendText = useCallback((text: string, targets: Parameters<typeof send>[2] = []) => send(text, slideNumber(hasDeck, index), targets), [send, hasDeck, index])
   return { chatOpen, toggleChat, openChat, closeChat, sendText, setChatOpen }
 }
 
@@ -49,60 +57,32 @@ function useSide(editor: Editor, index: number) {
   return { ...chat, toggleChatOnly, showChat, check }
 }
 
-// Документ, текущий слайд и действия над ним.
-function useWorkspace(editor: Editor) {
-  const { state, commit, undo, redo } = editor
-  const slides = useMemo(() => state.deck?.slides ?? [], [state.deck])
-  const [current, setCurrent] = useState(0)
-  const index = Math.min(current, Math.max(0, slides.length - 1))
-  const slide = slides[index] ?? null
-  const raw = useSlideActions({ slide, slides, index, commit, setCurrent })
-  const deleted = useDeleteUndo(state.undo.at(-1)?.label, undo, setCurrent)
-  const { remember } = deleted
-  const actions = useMemo(
-    () => ({
-      ...raw,
-      onDelete: () => {
-        remember(index)
-        raw.onDelete()
-      },
-    }),
-    [raw, remember, index],
-  )
-  const readOnly = state.project?.role === 'viewer' || state.revoked
-  useUndoKeys(undo, redo, readOnly)
-  useLeaveWarning(state.pending.length > 0 && !state.revoked)
-  return { slides, slide, index, setCurrent, actions, readOnly, deleted }
-}
-
-// Что показывать: документ, живую генерацию или заглушку; строка «Ассистент вносит правки»; классы страницы.
-function editorView(state: Editor['state'], gen: { show: boolean; entered: boolean }, readOnly: boolean, side: { chat: boolean; check: boolean }) {
-  const showDeck = state.deck !== null && !gen.show
-  // Справа открыт чат или отчёт проверки (он — только рядом со слайдами).
-  const sideOpen = side.chat || (side.check && showDeck)
-  return {
-    showDeck,
-    toolbar: showDeck && !readOnly,
-    idle: !showDeck && !gen.show,
-    aiStrip: state.run !== null && showDeck,
-    pageClass: `page editor${sideOpen ? ' with-chat' : ''}${gen.entered ? ' editor-enter' : ''}`,
-    bodyClass: `ebody${showDeck ? '' : ' no-deck'}`,
+function revokedText(owner: boolean): string {
+  if (owner) {
+    return 'Презентация недоступна: её удалили или вы вошли под другим аккаунтом. Правки не сохраняются — обновите страницу.'
   }
+  return 'Владелец закрыл доступ к презентации. Правки больше не сохраняются.'
 }
 
-function RevokedNotice({ owner }: { owner: boolean }) {
+function RevokedNotice({ owner }: Readonly<{ owner: boolean }>) {
   return (
     <div className="notice" role="alert">
-      <span>
-        {owner
-          ? 'Презентация недоступна: её удалили или вы вошли под другим аккаунтом. Правки не сохраняются — обновите страницу.'
-          : 'Владелец закрыл доступ к презентации. Правки больше не сохраняются.'}
-      </span>
+      <span>{revokedText(owner)}</span>
     </div>
   )
 }
 
-export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
+// Заголовок вкладки — название презентации.
+function useDocumentTitle({ project, deck }: Editor['state']) {
+  const title = deck?.title
+  useEffect(() => {
+    if (project) {
+      document.title = `${title ?? project.title} · Генератор презентаций`
+    }
+  }, [project, title])
+}
+
+export function ProjectEditor({ id, editor }: Readonly<{ id: string; editor: Editor }>) {
   const { state, commit, undo, redo, exportDeck, exportToDisk, notify, setSharing, dismissNotice } = editor
   const { deck, project, run } = state
   const { slides, slide, index, setCurrent, actions, readOnly, deleted } = useWorkspace(editor)
@@ -114,11 +94,7 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
   const gen = useLiveGeneration(state)
   const { showDeck, toolbar, idle, aiStrip, pageClass, bodyClass } = editorView(state, gen, readOnly, { chat: chatOpen, check: check.open })
 
-  useEffect(() => {
-    if (project) {
-      document.title = `${deck?.title ?? project.title} · Генератор презентаций`
-    }
-  }, [project, deck?.title])
+  useDocumentTitle(state)
 
   return (
     <div className={pageClass}>
@@ -138,7 +114,7 @@ export function ProjectEditor({ id, editor }: { id: string; editor: Editor }) {
             <NoDeck project={project} messages={state.messages} chatOpen={chatOpen} readOnly={readOnly} onOpenChat={openChat} onRetry={sendText} />
           </main>
         )}
-        <SidePanel chatOpen={chatOpen} check={check} showDeck={showDeck} messages={state.messages} run={run} hasDeck={deck !== null} canUndoAi={state.undo.at(-1)?.label === 'правка ассистента'} readOnly={readOnly} onUndoAi={undo} onShowAi={showAi} onSend={send} onCloseChat={closeChat} onSelect={setCurrent} slides={slides} sel={sel} />
+        <SidePanel chatOpen={chatOpen} check={check} showDeck={showDeck} messages={state.messages} run={run} hasDeck={deck !== null} canUndoAi={canUndoAi(state)} readOnly={readOnly} onUndoAi={undo} onShowAi={showAi} onSend={send} onCloseChat={closeChat} onSelect={setCurrent} slides={slides} sel={sel} />
       </div>
       {aiStrip && <output className="ai-strip">Ассистент вносит правки… можно продолжать работать, изменения появятся автоматически</output>}
     </div>

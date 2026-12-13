@@ -5,15 +5,15 @@ import { blankSlide, newId } from '../lib/ops'
 
 type Commit = (ops: Op[], label: string) => void
 
-type Ctx = {
+interface Context {
   slide: Slide | null
   slides: Slide[]
   index: number
   commit: Commit
-  setCurrent: (i: number) => void
+  setCurrent: (index: number) => void
 }
 
-function moveBy({ slide, slides, index, commit, setCurrent }: Ctx, delta: number) {
+function moveBy({ slide, slides, index, commit, setCurrent }: Context, delta: number) {
   if (!slide) {
     return
   }
@@ -25,7 +25,7 @@ function moveBy({ slide, slides, index, commit, setCurrent }: Ctx, delta: number
 }
 
 // Перетаскивание миниатюры: открытый слайд остаётся открытым и после перестановки.
-function dragTo({ slide, slides, commit, setCurrent }: Ctx, sid: string, to: number) {
+function dragTo({ slide, slides, commit, setCurrent }: Context, sid: string, to: number) {
   const openId = slide?.id
   commit([{ type: 'move_slide', id: sid, index: to }], 'перестановка слайда')
   if (openId === sid) {
@@ -33,38 +33,38 @@ function dragTo({ slide, slides, commit, setCurrent }: Ctx, sid: string, to: num
     return
   }
   if (openId !== undefined) {
-    const order = slides.filter((x) => x.id !== sid).map((x) => x.id)
+    const order = slides.filter(other => other.id !== sid).map(other => other.id)
     order.splice(to, 0, sid)
     setCurrent(Math.max(0, order.indexOf(openId)))
   }
 }
 
-function insertAfter({ index, commit, setCurrent }: Ctx, slide: Slide, label: string) {
+function insertAfter({ index, commit, setCurrent }: Context, slide: Slide, label: string) {
   commit([{ type: 'insert_slide', index: index + 1, slide }], label)
   setCurrent(index + 1)
 }
 
-function update({ slide, commit }: Ctx, patch: Partial<Slide>, label: string) {
+function update({ slide, commit }: Context, patch: Partial<Slide>, label: string) {
   if (slide) {
     commit([{ type: 'update_slide', slide: { ...slide, ...patch } }], label)
   }
 }
 
 // Действия над текущим слайдом для панели инструментов, миниатюр и полей.
-export function useSlideActions(ctx: Ctx) {
-  const { slide, slides, index, commit, setCurrent } = ctx
+export function useSlideActions(current: Context) {
+  const { slide, slides, index, commit, setCurrent } = current
   return useMemo(() => {
-    const c: Ctx = { slide, slides, index, commit, setCurrent }
+    const context: Context = { slide, slides, index, commit, setCurrent }
     return {
       onTransition: (transition: Transition) => {
-        update(c, { transition }, 'смена перехода')
+        update(context, { transition }, 'смена перехода')
       },
       onAdd: (kind: SlideKind) => {
-        insertAfter(c, blankSlide(kind), 'новый слайд')
+        insertAfter(context, blankSlide(kind), 'новый слайд')
       },
       onDuplicate: () => {
         if (slide) {
-          insertAfter(c, { ...structuredClone(slide), id: newId(), items: slide.items.map((i) => ({ ...i, id: newId() })) }, 'дублирование слайда')
+          insertAfter(context, { ...structuredClone(slide), id: newId(), items: slide.items.map(item => ({ ...item, id: newId() })) }, 'дублирование слайда')
         }
       },
       onDelete: () => {
@@ -74,17 +74,17 @@ export function useSlideActions(ctx: Ctx) {
         }
       },
       onMove: (delta: number) => {
-        moveBy(c, delta)
+        moveBy(context, delta)
       },
       onThumbMove: (sid: string, to: number) => {
-        dragTo(c, sid, to)
+        dragTo(context, sid, to)
       },
       onNotes: (notes: string) => {
-        update(c, { notes }, 'заметки')
+        update(context, { notes }, 'заметки')
       },
       edit: {
-        onChange: (s: Slide) => {
-          commit([{ type: 'update_slide', slide: s }], 'правка текста')
+        onChange: (changed: Slide) => {
+          commit([{ type: 'update_slide', slide: changed }], 'правка текста')
         },
       },
     }
