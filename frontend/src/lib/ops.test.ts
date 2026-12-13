@@ -16,12 +16,11 @@ import {
   inverseOp,
   isNote,
   newId,
-  parseNumber,
   plain,
   splitMixed,
   text,
-  unitKey,
 } from './ops'
+import { parseNumber, unitKey } from './numbers'
 
 const isKind = (k: string): k is SlideKind => k in KIND_LABEL
 const KINDS = Object.keys(KIND_LABEL).filter((k) => isKind(k))

@@ -21,9 +21,17 @@ function offsetIn(element: HTMLElement, node: Node, offset: number): number {
   return r.toString().length
 }
 
+/** Элемент узла: текстовый узел — его родитель. */
+function elementOf(node: Node): Element | null {
+  if (node instanceof Element) {
+    return node
+  }
+  return node.parentElement
+}
+
 /** Поле слайда с началом выделения; false — выделение вне полей или каретка в поле без фокуса. */
 function selectedField(stage: HTMLElement, sel: Selection, anchor: Node): HTMLElement | false {
-  const start = anchor instanceof Element ? anchor : anchor.parentElement
+  const start = elementOf(anchor)
   const field = start?.closest<HTMLElement>(FIELD)
   if (!field || !stage.contains(field)) {
     return false

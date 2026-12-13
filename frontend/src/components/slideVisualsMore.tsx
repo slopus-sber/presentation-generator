@@ -1,7 +1,8 @@
 // Copyright (c) 2026 SLOPUS Team
 import { useCallback } from 'react'
 import type { Item, Segment, Slide } from '../api/types'
-import { blankNote, KIND_ITEMS, parseNumber, plain, splitMixed } from '../lib/ops'
+import { parseNumber } from '../lib/numbers'
+import { blankNote, KIND_ITEMS, plain, splitMixed } from '../lib/ops'
 import { ItemTools } from './ItemTools'
 import { barHeight, classes } from './slide-classes'
 import { field, itemFields, plainLength, type Actions, type KindProperties } from './slideParts'
@@ -97,7 +98,7 @@ interface NoteLook { label: string; className: string }
 /** Поле пояснения со своим Enter (новое пояснение) и Backspace в пустом поле (удалить). */
 function noteField({ editing, actions }: { editing: boolean; actions: Actions }, it: Item, index: number, { label, className }: NoteLook) {
   const set = (v: Segment[]) => { actions.setItem(index, { text: noteText(v) }) }
-  return field(editing, { segs: it.text, set: set, label: `${label} ${String(index + 1)}`, placeholder: label.toLowerCase(), className: className, extra: {
+  return field(editing, { segs: it.text, set, label: `${label} ${String(index + 1)}`, placeholder: label.toLowerCase(), className, extra: {
     onBackspaceEmpty: () => { actions.removeItem(index) },
     onEnter: segs => { actions.addItemAfter(index, noteText(segs)) },
   } })

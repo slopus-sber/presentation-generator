@@ -11,21 +11,21 @@ export function SharedLink() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    let cancelled = false
+    const visit = new AbortController()
     void (async () => {
       try {
-        const r = await api.openShared(token)
-        if (!cancelled) {
-          await navigate(`/p/${r.id}`, { replace: true })
+        const shared = await api.openShared(token)
+        if (!visit.signal.aborted) {
+          await navigate(`/p/${shared.id}`, { replace: true })
         }
-      } catch (e) {
-        if (!cancelled) {
-          setError(errorText(e))
+      } catch (openError) {
+        if (!visit.signal.aborted) {
+          setError(errorText(openError))
         }
       }
     })()
     return () => {
-      cancelled = true
+      visit.abort()
     }
   }, [token, navigate])
 
@@ -36,9 +36,8 @@ export function SharedLink() {
         <AccountNav />
       </header>
       <main className="wrap narrow center-box">
-        {error === null ? (
-          <p className="lead">Открываем презентацию…</p>
-        ) : (
+        {error === null && <p className="lead">Открываем презентацию…</p>}
+        {error !== null && (
           <>
             <h1>Не получается открыть презентацию</h1>
             <p className="lead">{error.replace(/\.$/u, '')}. Попросите у автора новую ссылку.</p>

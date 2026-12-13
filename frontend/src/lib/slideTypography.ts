@@ -217,10 +217,10 @@ const fromTemplate: Sizer = (heads, texts, slide) => templateSizes(slide, heads,
 
 // Кегли по виду слайда; у титульного, финального, раздела, фразы, круга и сравнения — из CSS.
 const SIZERS: Partial<Record<Slide['kind'], Sizer>> = {
-  columns: (heads, texts) => columns(heads.slice(0, COLUMNS.max), texts.slice(0, COLUMNS.max)),
   kpi,
-  bullets: (_heads, texts) => bullets(texts),
   cards,
+  columns: (heads, texts) => columns(heads.slice(0, COLUMNS.max), texts.slice(0, COLUMNS.max)),
+  bullets: (_heads, texts) => bullets(texts),
   process: heads => steps(heads),
   chart: heads => ({ head: either(heads.length > CHART.manyBars, MIN_PT, CHART.labelPt), body: MIN_PT }),
   progress: (heads, texts) => ({

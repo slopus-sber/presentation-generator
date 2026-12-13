@@ -1,7 +1,8 @@
 // Copyright (c) 2026 SLOPUS Team
 import type { ReactNode } from 'react'
 import type { Item, Slide } from '../api/types'
-import { chartHorizontal, parseNumber, plain } from '../lib/ops'
+import { parseNumber } from '../lib/numbers'
+import { chartHorizontal, plain } from '../lib/ops'
 import { comparisonStyle } from '../lib/slideTypography'
 import { ItemTools } from './ItemTools'
 import { Table } from './SlideTable'

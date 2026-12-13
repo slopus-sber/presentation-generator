@@ -1,7 +1,9 @@
 // Copyright (c) 2026 SLOPUS Team
 import { Component, type ReactNode } from 'react'
 
-type State = { failed: boolean }
+interface State {
+  failed: boolean
+}
 
 // Сбой отрисовки не должен оставлять пустой белый экран: показываем понятный текст и кнопку.
 // Правки к этому моменту уже ушли на сервер или остались в очереди редактора.
@@ -13,7 +15,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
   }
 
   private readonly reload = () => {
-    window.location.reload()
+    globalThis.location.reload()
   }
 
   override render() {

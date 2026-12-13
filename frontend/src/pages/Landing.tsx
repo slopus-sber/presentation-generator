@@ -61,8 +61,8 @@ export function Landing() {
       try {
         const project = await api.createProject(value)
         await navigate(`/p/${project.id}`)
-      } catch (e) {
-        setError(errorText(e))
+      } catch (createError) {
+        setError(errorText(createError))
         setBusy(false)
       }
     })()

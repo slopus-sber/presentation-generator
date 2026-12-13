@@ -1,7 +1,8 @@
 // Copyright (c) 2026 SLOPUS Team
 import { useCallback } from 'react'
 import type { Item, Segment } from '../api/types'
-import { parseNumber, plain } from '../lib/ops'
+import { parseNumber } from '../lib/numbers'
+import { plain } from '../lib/ops'
 import { ItemTools } from './ItemTools'
 import { field, type Actions, type KindProperties } from './slideParts'
 
@@ -123,7 +124,7 @@ export function Table(properties: Readonly<KindProperties>) {
             {Array.from({ length: n }, (_, c) => (
               <td key={c} {...numberCell(cellsOf(it)[c] ?? [])}>
                 {cell(it, r + 1, c, `Строка ${String(r + 1)}, столбец ${String(c + 2)}`)}
-                {editing && c === n - 1 && <ItemTools slide={slide} i={r + 1} num={r + 1} actions={actions} />}
+                {editing && c === n - 1 && <ItemTools slide={slide} i={r + 1} position={r + 1} actions={actions} />}
               </td>
             ))}
           </tr>

@@ -102,8 +102,10 @@ function layout(root: HTMLElement, base: DOMRect, entries: CheckEntry[]): Mark[]
   const marks = new Map<string, Mark>()
   for (const entry of entries) {
     const scope = scopeOf(root, entry)
-    const ranges = scope ? rangesOf(scope, entry.text) : []
-    for (const range of ranges) {
+    if (!scope) {
+      continue
+    }
+    for (const range of rangesOf(scope, entry.text)) {
       const lines = linesOf(range, base)
       const first = lines[0]
       if (first) {
