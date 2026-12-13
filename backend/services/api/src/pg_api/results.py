@@ -209,19 +209,24 @@ async def _edited(db: AsyncSession, res: JobResult, project: Project) -> list[Ev
     ]
 
 
+async def _export_failed(res: JobResult) -> list[Event]:
+    """Файл не собрался: ошибка для кнопки скачивания или для Яндекс Диска."""
+    if await disk.recall(res.run_id) is not None:
+        return [{"t": "disk", "ok": False, "error": res.error}]
+    return [
+        {
+            "t": "export",
+            "ok": False,
+            "error": res.error,
+            "format": res.export_format,
+        }
+    ]
+
+
 async def _exported(db: AsyncSession, res: JobResult, project: Project) -> list[Event]:
     """Запоминает собранный PPTX."""
     if not res.ok or not res.export_key:
-        if await disk.recall(res.run_id) is not None:
-            return [{"t": "disk", "ok": False, "error": res.error}]
-        return [
-            {
-                "t": "export",
-                "ok": False,
-                "error": res.error,
-                "format": res.export_format,
-            }
-        ]
+        return await _export_failed(res)
     fmt = res.export_format or "pptx"
     export = Export(
         project_id=project.id,

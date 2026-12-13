@@ -174,26 +174,26 @@ async def _feed(on_text: TextSink, text: str) -> None:
         log.warning("Не удалось показать черновик ответа", exc_info=True)
 
 
-def _stream_delta(line: str) -> tuple[str, str | None, dict[str, Any]] | None:
-    """Кусок текста, причина остановки и расход токенов из строки SSE."""
-    if not line.startswith("data:"):
-        return None
-    data = line[len("data:") :].strip()
-    if not data or data == "[DONE]":
-        return None
-    chunk = json.loads(data)
-    if not isinstance(chunk, dict):
-        return None
-    if "error" in chunk:
+def _stream_chunk(line: str) -> dict[str, Any] | None:
+    """JSON-кусок из строки SSE; служебная строка, конец потока или ошибка — None."""
+    data = line.removeprefix("data:").strip() if line.startswith("data:") else ""
+    chunk = json.loads(data) if data and data != "[DONE]" else None
+    if isinstance(chunk, dict) and "error" in chunk:
         # Провайдер оборвал поток ошибкой: ответ не дописан, повтор решит
         # complete_json; причину — в журнал.
         log.warning("LLM прислала ошибку в потоке: %s", str(chunk["error"])[:300])
+        chunk = None
+    return chunk if isinstance(chunk, dict) else None
+
+
+def _stream_delta(line: str) -> tuple[str, str | None, dict[str, Any]] | None:
+    """Кусок текста, причина остановки и расход токенов из строки SSE."""
+    chunk = _stream_chunk(line)
+    if chunk is None:
         return None
     usage = chunk.get("usage") or {}
     choices = chunk.get("choices") or []
-    if not choices:
-        return "", None, usage
-    choice = choices[0]
+    choice = choices[0] if choices else {}
     delta = choice.get("delta") or {}
     return delta.get("content") or "", choice.get("finish_reason"), usage
 

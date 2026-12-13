@@ -97,20 +97,25 @@ async def _take_job(r: redis.Redis, raw: bytes | str) -> Job | None:
         await r.lpush(JOBS_KEY, raw)
         await asyncio.sleep(FOREIGN_RETRY_SECONDS)
         return None
-    try:
-        job = JobEnvelope.model_validate_json(raw).job
-    except ValidationError:
-        log.exception("Не удалось разобрать задание")
-        return None
-    if job.contract_version != CONTRACT_VERSION:
+    job = _parse_job(raw)
+    if job is not None and job.contract_version != CONTRACT_VERSION:
         log.error(
             "Задание %s с версией контракта %s, ожидалась %s",
             job.run_id,
             job.contract_version,
             CONTRACT_VERSION,
         )
-        return None
+        job = None
     return job
+
+
+def _parse_job(raw: bytes | str) -> Job | None:
+    """Задание из сообщения очереди; не разобралось — None и запись в журнал."""
+    try:
+        return JobEnvelope.model_validate_json(raw).job
+    except ValidationError:
+        log.exception("Не удалось разобрать задание")
+        return None
 
 
 async def _process(r: redis.Redis, raw: bytes | str, deps: pipeline.Deps) -> None:

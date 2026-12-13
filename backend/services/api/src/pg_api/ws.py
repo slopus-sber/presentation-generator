@@ -39,6 +39,7 @@ from pg_core.ops import OpError
 from pg_core.queue import APPLIED_TTL, applied_key, project_channel
 from pydantic import ValidationError
 from sqlalchemy.exc import NoResultFound
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import access, auth, bus, checks, service
 from .db import DeckRow, Project, Session
@@ -92,14 +93,19 @@ async def _role(
         return await access.resolve(db, project, principal_id), project.access
 
 
+def _project_uuid(project_id: str) -> uuid.UUID | None:
+    """Id проекта из адреса сокета; не UUID — None."""
+    try:
+        return uuid.UUID(project_id)
+    except ValueError:
+        return None
+
+
 async def _authorize(ws: WebSocket, project_id: str) -> Conn | None:
     """Пускает в сокет проекта только того, кому он открыт; иначе None."""
     pid = auth.principal_from_cookie(ws.cookies.get(auth.COOKIE))
-    try:
-        project_uuid = uuid.UUID(project_id)
-    except ValueError:
-        return None
-    if pid is None:
+    project_uuid = _project_uuid(project_id)
+    if pid is None or project_uuid is None:
         return None
     role, _ = await _role(project_uuid, pid)
     if role is None:
@@ -182,18 +188,81 @@ async def _parse_ops(
     # Роль перепроверяем по БД: событие о смене доступа могло не дойти.
     if not await _recheck(ws, conn, notify=False):
         return None
-    if conn.role == "viewer":
-        await _reject(ws, cid, "У вас доступ только на просмотр")
-        return None
     raw_ops = data.get("ops", [])
+    error = _ops_error(conn, raw_ops)
+    ops = None if error else _envelopes(raw_ops)
+    if ops is None:
+        await _reject(ws, cid, error or "Неверный формат правки")
+    return ops
+
+
+def _ops_error(conn: Conn, raw_ops: object) -> str:
+    """Почему правки нельзя принять, ещё не разбирая их; можно — пусто."""
+    if conn.role == "viewer":
+        return "У вас доступ только на просмотр"
     if not isinstance(raw_ops, list) or len(raw_ops) > MAX_OPS_PER_MESSAGE:
-        await _reject(ws, cid, "Слишком много изменений за раз")
-        return None
+        return "Слишком много изменений за раз"
+    return ""
+
+
+def _envelopes(raw_ops: list[Any]) -> list[Op] | None:
+    """Операции из сообщения; неверный формат — None."""
     try:
         return [OpEnvelope(op=o).op for o in raw_ops]
     except ValidationError:
-        await _reject(ws, cid, "Неверный формат правки")
         return None
+
+
+async def _already_applied(ws: WebSocket, project_id: uuid.UUID, cid: str) -> bool:
+    """Повторная отправка после обрыва связи: правка уже применена, шлём ack."""
+    done = await bus.r.get(applied_key(str(project_id), cid)) if cid else None
+    if done is not None:
+        await ws.send_json({"t": "ack", "cid": cid, "revision": int(done)})
+    return done is not None
+
+
+async def _save(
+    ws: WebSocket, project_id: uuid.UUID, ops: list[Op], cid: str
+) -> tuple[int, dict[str, Any] | None] | None:
+    """Сохраняет правки: новая версия и событие проверки; отказ — None."""
+    saved = None
+    async with Session() as db:
+        if await db.get(DeckRow, project_id) is None:
+            await _reject(ws, cid, "Презентация ещё не готова")
+        else:
+            saved = await _commit_ops(ws, db, project_id, ops, cid)
+    return saved
+
+
+async def _commit_ops(
+    ws: WebSocket, db: AsyncSession, project_id: uuid.UUID, ops: list[Op], cid: str
+) -> tuple[int, dict[str, Any] | None] | None:
+    """Применяет правки в транзакции; ошибку сообщает клиенту и возвращает None."""
+    try:
+        revision, deck = await service.apply_ops(db, project_id, ops, "user")
+        check = checks.event(await db.get(DeckRow, project_id), deck)
+        await db.commit()
+    except NoResultFound:
+        # Проект удалили, пока его правили.
+        await ws.send_json({"t": "access", "role": None, "access": "private"})
+        await _close(ws, 4404)
+        return None
+    except OpError as e:
+        await db.rollback()
+        row = await db.get(DeckRow, project_id)
+        await ws.send_json(
+            {
+                "t": "reject",
+                "cid": cid,
+                "error": str(e),
+                "revision": row.revision if row else 0,
+                "deck": Deck.model_validate(row.document).model_dump(mode="json")
+                if row
+                else None,
+            }
+        )
+        return None
+    return revision, check
 
 
 async def _apply(ws: WebSocket, conn: Conn, data: dict[str, Any]) -> None:
@@ -201,41 +270,12 @@ async def _apply(ws: WebSocket, conn: Conn, data: dict[str, Any]) -> None:
     project_id = conn.project_id
     cid = str(data.get("cid", ""))[:64]
     ops = await _parse_ops(ws, conn, data, cid)
-    if ops is None:
+    if ops is None or await _already_applied(ws, project_id, cid):
         return
-    # Повторная отправка после обрыва связи: правка уже применена.
-    done = await bus.r.get(applied_key(str(project_id), cid)) if cid else None
-    if done is not None:
-        await ws.send_json({"t": "ack", "cid": cid, "revision": int(done)})
+    saved = await _save(ws, project_id, ops, cid)
+    if saved is None:
         return
-    async with Session() as db:
-        if await db.get(DeckRow, project_id) is None:
-            await _reject(ws, cid, "Презентация ещё не готова")
-            return
-        try:
-            revision, deck = await service.apply_ops(db, project_id, ops, "user")
-            check = checks.event(await db.get(DeckRow, project_id), deck)
-            await db.commit()
-        except NoResultFound:
-            # Проект удалили, пока его правили.
-            await ws.send_json({"t": "access", "role": None, "access": "private"})
-            await _close(ws, 4404)
-            return
-        except OpError as e:
-            await db.rollback()
-            row = await db.get(DeckRow, project_id)
-            await ws.send_json(
-                {
-                    "t": "reject",
-                    "cid": cid,
-                    "error": str(e),
-                    "revision": row.revision if row else 0,
-                    "deck": Deck.model_validate(row.document).model_dump(mode="json")
-                    if row
-                    else None,
-                }
-            )
-            return
+    revision, check = saved
     if cid:
         await bus.r.set(applied_key(str(project_id), cid), revision, ex=APPLIED_TTL)
     await ws.send_json({"t": "ack", "cid": cid, "revision": revision})
