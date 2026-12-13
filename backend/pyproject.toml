@@ -63,3 +63,8 @@ strict = true
 warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
 files = ["libs", "services", "tests"]
+
+[tool.coverage.run]
+# Асинхронный SQLAlchemy продолжает код после await в greenlet: без этого
+# coverage теряет строки после запросов к базе.
+concurrency = ["greenlet", "thread"]
