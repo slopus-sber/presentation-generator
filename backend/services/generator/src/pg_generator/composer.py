@@ -658,9 +658,8 @@ async def edit(
     focus: Focus | None = None,
 ) -> tuple[str, list[Slide], str, list[str]]:
     """Название, слайды, ответ пользователю и предупреждения после правки."""
-    mode = deck.mode
     messages = [
-        {"role": "system", "content": SYSTEM_EDIT[mode]},
+        {"role": "system", "content": SYSTEM_EDIT[deck.mode]},
         {"role": "user", "content": _edit_prompt(deck, instruction, source, focus)},
     ]
     old = {s.id: s for s in deck.slides}
@@ -668,7 +667,7 @@ async def edit(
 
     def build(data: dict[str, Any]) -> tuple[tuple[str, list[Slide]], Checker]:
         """Правленые слайды из ответа модели и проверка их чисел по докладу."""
-        ch = Checker(source.facts, source.pii, mode, allowed, source=source.text)
+        ch = Checker(source.facts, source.pii, deck.mode, allowed, source=source.text)
         return _slides_from(data, ch, set(old), deck.title, old), ch
 
     data, (title, slides), warnings = await _ask(
