@@ -3,22 +3,17 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Slide, Target } from '../api/types'
 import { pruneTargets, targetKey, toggleTargets } from '../lib/targets'
 
-const NO_CLEANUP = () => null
-
 // Esc выходит из режима выделения, где бы ни был фокус.
 function useEscape(active: boolean, onEscape: () => void) {
   useEffect(() => {
-    if (!active) {
-      return NO_CLEANUP
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+    const onKey = (event: KeyboardEvent) => {
+      if (active && event.key === 'Escape') {
         onEscape()
       }
     }
-    window.addEventListener('keydown', onKey)
+    globalThis.addEventListener('keydown', onKey)
     return () => {
-      window.removeEventListener('keydown', onKey)
+      globalThis.removeEventListener('keydown', onKey)
     }
   }, [active, onEscape])
 }
@@ -43,13 +38,13 @@ export function useTargets(slides: Slide[], onPicked: () => void) {
   )
   const remove = useCallback((t: Target) => {
     const key = targetKey(t)
-    setRaw((cur) => cur.filter((x) => targetKey(x) !== key))
+    setRaw(current => current.filter(item => targetKey(item) !== key))
   }, [])
   const clear = useCallback(() => {
     setRaw([])
   }, [])
   const togglePicking = useCallback(() => {
-    setPicking((p) => !p)
+    setPicking(on => !on)
   }, [])
   const stopPicking = useCallback(() => {
     setPicking(false)
