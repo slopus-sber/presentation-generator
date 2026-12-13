@@ -218,8 +218,14 @@ async def callback(provider: Provider, request: Request) -> RedirectResponse:
     found = await _social(provider, request, pending)
     if isinstance(found, RedirectResponse):
         return found
-    social_id, name = found
+    return await _sign_in(provider, request, target, found)
 
+
+async def _sign_in(
+    provider: Provider, request: Request, target: str, found: tuple[str, str]
+) -> RedirectResponse:
+    """Вход пользователя провайдера; заблокированного возвращает на форму."""
+    social_id, name = found
     response = RedirectResponse(
         target,
         303,
