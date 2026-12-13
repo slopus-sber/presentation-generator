@@ -64,9 +64,10 @@ class _Parser:
         """Объект JSON; недописанный — те поля, что успели прийти."""
         self.i += 1
         out: dict[str, Any] = {}
+        more = True
         with contextlib.suppress(_TruncatedError):
-            while self._field(out):
-                pass
+            while more:
+                more = self._field(out)
         return out
 
     def _field(self, out: dict[str, Any]) -> bool:
