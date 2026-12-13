@@ -2,12 +2,16 @@
 
 import base64
 import hashlib
+import uuid
 from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
-from pg_api import app, bus, oauth
+from fastapi import Response
+from pg_api import app, auth, bus, oauth
+
+real_client = httpx.AsyncClient
 
 
 @pytest.mark.asyncio
@@ -70,3 +74,66 @@ async def test_identity(
     monkeypatch.setattr(httpx, "AsyncClient", lambda **_kwargs: client)
     result = await oauth.identity(provider, "code", "verifier", "state", "device")
     assert result == (f"{provider}:45", "Ира")
+
+
+@pytest.mark.asyncio
+async def test_identity_rejects_bad_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+    answers: list[dict[str, object]] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return httpx.Response(200, json=answers.pop(0))
+        return httpx.Response(200, json=answers.pop(0))
+
+    transport = httpx.MockTransport(respond)
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **_kwargs: real_client(transport=transport)
+    )
+    # VK без device_id: обмен кода не начинаем.
+    with pytest.raises(ValueError, match=r"^$"):
+        await oauth.identity("vk", "code", "verifier", "state", "")
+    # Пустой токен и ID не из цифр — вход не засчитывается.
+    answers.append({"access_token": ""})
+    with pytest.raises(ValueError, match=r"^$"):
+        await oauth.identity("yandex", "code", "verifier", "state", "")
+    answers += [{"access_token": "t"}, {"id": "../admin", "login": "ira"}]
+    with pytest.raises(ValueError, match=r"^$"):
+        await oauth.identity("yandex", "code", "verifier", "state", "")
+    # Без имени в профиле — понятная подпись вместо пустоты.
+    answers += [{"access_token": "t"}, {"id": "7"}]
+    assert await oauth.identity("yandex", "c", "v", "s", "") == (
+        "yandex:7",
+        "Пользователь Яндекса",
+    )
+
+
+@pytest.mark.asyncio
+async def test_callback_cancel_and_foreign_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("YANDEX_LOGIN_CLIENT_ID", "123")
+    redis = AsyncMock()
+    states: dict[str, str] = {}
+    redis.set.side_effect = lambda k, v, **_kwargs: states.update({k: v})
+    redis.getdel.side_effect = lambda k: states.pop(k, None)
+    monkeypatch.setattr(bus, "r", redis)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://slides.localhost"
+    ) as client:
+        base = "/api/auth/yandex"
+        start = await client.get(f"{base}/start")
+        state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+        # Пользователь отказался на странице Яндекса.
+        denied = await client.get(f"{base}/callback?error=access_denied&state={state}")
+        assert "cancelled" in denied.headers["location"]
+
+        start = await client.get(f"{base}/start")
+        state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+        # Ответ пришёл в другой сессии браузера: вход не продолжаем.
+        response = Response()
+        auth.set_cookie(response, uuid.uuid4())
+        signed = response.headers["set-cookie"].split(";")[0].split("=", 1)[1]
+        client.cookies.set(auth.COOKIE, signed)
+        monkeypatch.setattr(oauth, "identity", AsyncMock(side_effect=AssertionError))
+        foreign = await client.get(f"{base}/callback?code=c&state={state}")
+        assert "expired" in foreign.headers["location"]
