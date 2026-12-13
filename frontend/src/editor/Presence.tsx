@@ -8,7 +8,7 @@ import type { CursorHub } from './cursorHub'
 const ROLE = { owner: 'владелец', editor: 'редактирует', viewer: 'смотрит' } as const
 const SHOWN = 4
 
-type Props = { users: PresenceUser[]; me: string | null; cursors: CursorHub; slides: Slide[]; onSelect: (i: number) => void }
+type Props = { users: PresenceUser[]; me: string | undefined; cursors: CursorHub; slides: Slide[]; onSelect: (i: number) => void }
 
 function Avatar({ user, at, onSelect }: { user: PresenceUser; at: number; onSelect: (i: number) => void }) {
   const go = useCallback(() => {
