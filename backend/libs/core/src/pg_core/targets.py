@@ -12,6 +12,16 @@ from .models import Deck, Item, Slide, Target, TargetPart
 # Больше этого выделенных элементов в одной просьбе не принимаем.
 MAX_TARGETS = 30
 
+# Подписи частей слайда, которые не зависят от номера пункта.
+_PART_LABELS: dict[str, str] = {"title": "заголовок", "subtitle": "подзаголовок"}
+
+
+def _row_label(slide: Slide, index: int) -> str:
+    """Подпись пункта: у таблицы — строка или шапка, у остальных — пункт по счёту."""
+    if slide.kind != "table":
+        return f"пункт {index + 1}"
+    return "шапка таблицы" if index == 0 else f"строка {index}"
+
 
 @dataclass(frozen=True, slots=True)
 class Resolved:
@@ -41,15 +51,12 @@ class Resolved:
 
     def what(self) -> str:
         """Что выделено на слайде: «заголовок», «пункт 2», «весь слайд»."""
-        if self.part == "title":
-            return "заголовок"
-        if self.part == "subtitle":
-            return "подзаголовок"
+        label = _PART_LABELS.get(self.part)
+        if label is not None:
+            return label
         if self.index is None:
             return "весь слайд"
-        if self.slide.kind == "table":
-            return "шапка таблицы" if self.index == 0 else f"строка {self.index}"
-        return f"пункт {self.index + 1}"
+        return _row_label(self.slide, self.index)
 
     def label(self) -> str:
         """Подпись для чата: «Слайд 3 · заголовок»."""

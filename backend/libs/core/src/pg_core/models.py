@@ -125,6 +125,16 @@ class Item(BaseModel):
         return [self.value, self.text, *self.cells]
 
 
+_FAREWELL = "Спасибо за внимание! С удовольствием отвечу на ваши вопросы."
+
+
+def _greeting(title: str) -> str:
+    """Начало речи на титульном слайде: с темой, если она есть."""
+    if title:
+        return f"Добрый день! Тема моего выступления — «{title}»."
+    return "Добрый день! Начнём наше выступление."
+
+
 class Slide(BaseModel):
     """Слайд документа."""
 
@@ -142,13 +152,10 @@ class Slide(BaseModel):
             return self.notes
         title = " ".join("".join(part.text for part in self.title).split())
         if self.kind == "title":
-            if title:
-                return f"Добрый день! Тема моего выступления — «{title}»."
-            return "Добрый день! Начнём наше выступление."
+            return _greeting(title)
         thanks = title.casefold().rstrip(".!") == "спасибо за внимание"
-        if self.kind == "closing" or thanks:
-            return "Спасибо за внимание! С удовольствием отвечу на ваши вопросы."
-        return ""
+        closing = self.kind == "closing" or thanks
+        return _FAREWELL if closing else ""
 
 
 class Deck(BaseModel):
