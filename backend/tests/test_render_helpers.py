@@ -2,7 +2,8 @@
 
 import pytest
 from pg_core.models import Item, Segment, Slide
-from pg_generator.render_pptx import AREA, _cards_grid, _kpi_sizes, hyphenate
+from pg_generator.pptx_base import AREA, hyphenate
+from pg_generator.pptx_kinds import _cards_grid, _kpi_sizes
 
 SHY = "­"
 

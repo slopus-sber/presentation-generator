@@ -3,7 +3,7 @@ import io
 
 import pytest
 from pg_core.models import Deck, Item, Segment, Slide, SlideKind
-from pg_generator import a11y, render_pptx
+from pg_generator import a11y, pptx_base, render_pptx
 from pptx import Presentation
 from pptx.util import Cm
 
@@ -88,8 +88,8 @@ def test_rendered_deck_passes_wcag_aa() -> None:
 
 
 def test_hyphenate_by_syllables() -> None:
-    shy = render_pptx.SHY
-    assert render_pptx.hyphenate("общеобразовательных").split(shy) == [
+    shy = pptx_base.SHY
+    assert pptx_base.hyphenate("общеобразовательных").split(shy) == [
         "об",
         "щеоб",
         "ра",
@@ -98,14 +98,14 @@ def test_hyphenate_by_syllables() -> None:
         "тель",
         "ных",
     ]
-    assert render_pptx.hyphenate("район") == f"рай{shy}он"
-    assert shy not in render_pptx.hyphenate("мир")
+    assert pptx_base.hyphenate("район") == f"рай{shy}он"
+    assert shy not in pptx_base.hyphenate("мир")
 
 
 def test_long_words_hyphenated_not_shrunk() -> None:
     word = "общеобразовательных"
     narrow = Cm(4)
-    assert render_pptx.text_lines(word, narrow, 18) > 1
+    assert pptx_base.text_lines(word, narrow, 18) > 1
     item = Item(value=_segs("1 200"), text=_segs(f"{word} организаций"))
     deck = Deck(
         title="Т", slides=[Slide(kind="kpi", title=_segs("т"), items=[item] * 4)]
@@ -119,7 +119,7 @@ def test_long_words_hyphenated_not_shrunk() -> None:
         for r in p.runs
     ]
     caption = next(r for r in runs if "организаций" in r.text)
-    assert render_pptx.SHY in caption.text
+    assert pptx_base.SHY in caption.text
     assert caption.font.size is not None
     assert caption.font.size.pt >= a11y.MIN_BODY_PT
 
