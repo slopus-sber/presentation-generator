@@ -3,19 +3,32 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errorText } from '../api/http'
 
 export type VoiceState = 'idle' | 'recording' | 'sending'
-export type Voice = { state: VoiceState; error: string | null; toggle: () => void }
+export interface Voice {
+  state: VoiceState
+  error: string | null
+  toggle: () => void
+}
 
 // Дольше — запись останавливается сама: длинную речь надёжнее распознавать частями.
 export const MAX_SECONDS = 300
 
 // Без микрофона в браузере (или на странице не по https) кнопку не показываем.
-export const voiceSupported = () => typeof MediaRecorder !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function'
+// На странице не по https mediaDevices нет вовсе, хотя по типам он есть всегда.
+export const voiceSupported = () => typeof MediaRecorder !== 'undefined' && 'mediaDevices' in navigator && typeof navigator.mediaDevices.getUserMedia === 'function'
 
 // Надиктованное дописывается к набранному через пробел.
-export const joinText = (current: string, add: string) => (current === '' || /\s$/u.test(current) ? current + add : `${current} ${add}`)
+export function joinText(current: string, add: string): string {
+  if (current === '' || /\s$/u.test(current)) {
+    return current + add
+  }
+  return `${current} ${add}`
+}
 
-const micError = (e: unknown) => {
-  const name = e instanceof DOMException ? e.name : ''
+const micError = (failure: unknown) => {
+  let name = ''
+  if (failure instanceof DOMException) {
+    name = failure.name
+  }
   if (name === 'NotAllowedError' || name === 'SecurityError') {
     return 'Нет доступа к микрофону. Разрешите его в настройках браузера — значок слева от адреса сайта — и нажмите на микрофон ещё раз.'
   }
@@ -29,21 +42,33 @@ const micError = (e: unknown) => {
 const fileName = (mime: string) => `voice.${/^audio\/(\w+)/u.exec(mime)?.[1] ?? 'webm'}`
 
 const release = (stream: MediaStream) => {
-  stream.getTracks().forEach((t) => {
-    t.stop()
-  })
+  for (const track of stream.getTracks()) {
+    track.stop()
+  }
 }
+
+// Как часто обновляется счётчик секунд записи.
+const TICK_MS = 250
+const SECOND_MS = 1000
 
 // Секунды с момента since; null — запись не идёт.
 function useSeconds(since: number | null) {
   const [now, setNow] = useState(0)
   useEffect(() => {
-    const id = since === null ? undefined : setInterval(() => { setNow(Date.now()) }, 250)
+    let timer: ReturnType<typeof setInterval> | undefined
+    if (since !== null) {
+      timer = setInterval(() => {
+        setNow(Date.now())
+      }, TICK_MS)
+    }
     return () => {
-      clearInterval(id)
+      clearInterval(timer)
     }
   }, [since])
-  return since === null ? 0 : Math.max(0, Math.floor((now - since) / 1000))
+  if (since === null) {
+    return 0
+  }
+  return Math.max(0, Math.floor((now - since) / SECOND_MS))
 }
 
 function useTranscribe(onText: (text: string) => void) {
@@ -63,8 +88,8 @@ function useTranscribe(onText: (text: string) => void) {
         } else {
           latest.current(text)
         }
-      } catch (e) {
-        setError(errorText(e))
+      } catch (sendError) {
+        setError(errorText(sendError))
       }
       setSending(false)
     })()
@@ -76,8 +101,8 @@ function useTranscribe(onText: (text: string) => void) {
 function record(stream: MediaStream, onStop: (rec: MediaRecorder, blob: Blob) => void) {
   const rec = new MediaRecorder(stream)
   const chunks: Blob[] = []
-  rec.addEventListener('dataavailable', (e) => {
-    chunks.push(e.data)
+  rec.addEventListener('dataavailable', event => {
+    chunks.push(event.data)
   })
   rec.addEventListener('stop', () => {
     release(stream)
@@ -99,8 +124,8 @@ function useRecorder(onBlob: (blob: Blob) => void, onError: (text: string | null
     }
     onError(null)
     opening.current = true
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true }).catch((e: unknown) => {
-      onError(micError(e))
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true }).catch((openError: unknown) => {
+      onError(micError(openError))
     })
     opening.current = false
     if (!stream || !alive.current) {
@@ -141,7 +166,10 @@ function voiceState(since: number | null, sending: boolean): VoiceState {
   if (since !== null) {
     return 'recording'
   }
-  return sending ? 'sending' : 'idle'
+  if (sending) {
+    return 'sending'
+  }
+  return 'idle'
 }
 
 // Голосовой ввод: запись с микрофона, распознавание на сервере, текст — в onText.
