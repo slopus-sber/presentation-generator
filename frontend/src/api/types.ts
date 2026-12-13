@@ -1,9 +1,9 @@
 // Copyright (c) 2026 SLOPUS Team
 // Типы повторяют pg_core.models и ответы pg_api.
 
-export type Segment = { text: string; fact?: string | null }
+export interface Segment { text: string; fact?: string | null }
 // cells — ячейки строки таблицы после первого столбца; у других видов их нет
-export type Item = { id: string; text: Segment[]; value: Segment[]; cells?: Segment[][] }
+export interface Item { id: string; text: Segment[]; value: Segment[]; cells?: Segment[][] }
 export type SlideKind =
   | 'title'
   | 'section'
@@ -28,12 +28,12 @@ export type SlideKind =
   | 'insights'
   | 'quote'
 export type Transition = 'none' | 'fade' | 'cover' | 'wipe'
-export type Slide = { id: string; kind: SlideKind; title: Segment[]; subtitle: Segment[]; items: Item[]; notes: string; transition?: Transition }
+export interface Slide { id: string; kind: SlideKind; title: Segment[]; subtitle: Segment[]; items: Item[]; notes: string; transition?: Transition }
 // Элемент слайда, выделенный мышью для просьбы ассистенту (pg_core.models.Target)
 export type TargetPart = 'slide' | 'title' | 'subtitle' | 'item'
-export type Target = { slide_id: string; part: TargetPart; item_id?: string | null }
-export type Fact = { id: string; raw: string; value: number | null; ref: { source: string; block: number }; context: string }
-export type Deck = {
+export interface Target { slide_id: string; part: TargetPart; item_id?: string | null }
+export interface Fact { id: string; raw: string; value: number | null; ref: { source: string; block: number }; context: string }
+export interface Deck {
   schema_version: number
   title: string
   mode: 'grounded' | 'topic'
@@ -55,10 +55,12 @@ export type Op =
 export type AccessMode = 'private' | 'view' | 'edit'
 export type Role = 'owner' | 'editor' | 'viewer'
 
-export type ProjectBrief = {
+export type ProjectStatus = 'generating' | 'ready' | 'error'
+
+export interface ProjectBrief {
   id: string
   title: string
-  status: 'generating' | 'ready' | 'error'
+  status: ProjectStatus
   slide_count: number
   created_at: string
   updated_at: string
@@ -67,12 +69,12 @@ export type ProjectBrief = {
   access?: AccessMode
 }
 
-export type Sharing = { role: Role; access: AccessMode; share_token?: string | null | undefined }
+export interface Sharing { role: Role; access: AccessMode; share_token?: string | null | undefined }
 
 // Кто сейчас в редакторе (одна запись — одна вкладка)
-export type PresenceUser = { conn: string; principal: string; name: string; role: Role }
+export interface PresenceUser { conn: string; principal: string; name: string; role: Role }
 
-export type ChatMessage = {
+export interface ChatMessage {
   id: string
   role: 'user' | 'assistant'
   text: string
@@ -81,7 +83,7 @@ export type ChatMessage = {
 }
 
 // Черновик слайдов, пока модель пишет ответ (pg_core.models.DraftDeck): только для показа.
-export type DraftDeck = {
+export interface DraftDeck {
   title: string
   speaker: string
   slides: Slide[]
@@ -93,10 +95,13 @@ export type DraftDeck = {
   total: number
 }
 
-export type RunInfo = {
+export type RunKind = 'generate' | 'edit' | 'export'
+export type RunStatus = 'queued' | 'running' | 'done' | 'error'
+
+export interface RunInfo {
   run_id: string
-  kind: 'generate' | 'edit' | 'export'
-  status: 'queued' | 'running' | 'done' | 'error'
+  kind: RunKind
+  status: RunStatus
   stage: number
   stages?: string[]
   message: string
@@ -104,16 +109,19 @@ export type RunInfo = {
 }
 
 // Отчёт проверки цифр, дат и фамилий по докладу (pg_core.factcheck.CheckReport).
-export type CheckEntry = {
+export type CheckPart = 'title' | 'subtitle' | 'value' | 'text' | 'cell'
+export type CheckKind = 'number' | 'date' | 'name'
+
+export interface CheckEntry {
   slide_id: string
   slide: number
   item_id: string | null
-  part: 'title' | 'subtitle' | 'value' | 'text' | 'cell'
+  part: CheckPart
   cell: number | null
   // Место значения в тексте поля, в символах.
   start: number
   end: number
-  kind: 'number' | 'date' | 'name'
+  kind: CheckKind
   text: string
   ok: boolean
   // Что нашлось в докладе — для сотрудника.
@@ -122,7 +130,7 @@ export type CheckEntry = {
   quote: string
 }
 
-export type CheckReport = {
+export interface CheckReport {
   revision: number
   // false — презентация по теме, без доклада: сверить не с чем.
   has_report: boolean
@@ -142,9 +150,9 @@ export type Project = ProjectBrief & Sharing & {
 export type ExportFormat = 'pptx' | 'pdf' | 'docx'
 // Что сейчас собирается: файл для скачивания или PPTX для Яндекс Диска
 export type ExportTarget = ExportFormat | 'disk'
-export type YandexStatus = { available: boolean; connected: boolean; login: string }
+export interface YandexStatus { available: boolean; connected: boolean; login: string }
 
-export type User = { id: string; email: string | null; name: string }
+export interface User { id: string; email: string | null; name: string }
 
 // События WebSocket канала проекта
 export type ServerEvent =
