@@ -502,6 +502,12 @@ def test_common_word_with_other_form_in_report_is_not_a_surname() -> None:
     assert [e.kind for e in report.entries] == ["number"]
 
 
+def test_word_with_surname_suffix_inside_is_not_a_surname() -> None:
+    # «Стр-ук-тура»: суффикс фамилии внутри слова, дальше не падежное окончание.
+    report = _check(["Бюджет программы 300 тысяч рублей."], ["Структура бюджета"])
+    assert report.entries == []
+
+
 def test_changed_surname_at_sentence_start_is_flagged() -> None:
     source = ["В обсуждении приняли участие Лаврова и Сомов."]
     report = _check(source, ["Соколов выступил первым", "Сомов выступил вторым"])
