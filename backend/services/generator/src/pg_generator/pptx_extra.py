@@ -444,15 +444,7 @@ def _blocks(slide: SlideType, s: Slide) -> None:
     left_w = int(area.w * 0.38) if texts else area.w
     n = len(numbers)
     block_h = int((area.h - gap * (n - 1)) / max(1, n))
-    pad = Cm(0.6)
-    inner = left_w - 2 * pad
-    value_size = common_size(
-        [_text(i.value) for i in numbers], (inner, int(block_h * 0.5)), 40, 24
-    )
-    cap_h = block_h - 2 * pad - Pt(value_size * LINE)
-    cap_size = common_size(
-        [_text(i.text) for i in numbers], (inner, cap_h), 20, LAST_PT
-    )
+    value_size, cap_size = _block_sizes(numbers, left_w, block_h)
     look = Look(fill=WHITE, line=BLUE, line_width=BLOCK_LINE_PT)
     _number_blocks(
         slide,
@@ -466,6 +458,20 @@ def _blocks(slide: SlideType, s: Slide) -> None:
         _texts_block(slide, texts, Box(x, area.y, area.x + area.w - x, area.h), look)
 
 
+def _block_sizes(numbers: list[Item], width: int, height: int) -> tuple[float, float]:
+    """Общие кегли цифр и подписей в блоках заданного размера."""
+    pad = Cm(0.6)
+    inner = width - 2 * pad
+    value_size = common_size(
+        [_text(i.value) for i in numbers], (inner, int(height * 0.5)), 40, 24
+    )
+    cap_h = height - 2 * pad - Pt(value_size * LINE)
+    cap_size = common_size(
+        [_text(i.text) for i in numbers], (inner, cap_h), 20, LAST_PT
+    )
+    return value_size, cap_size
+
+
 def _number_blocks(
     slide: SlideType,
     numbers: list[Item],
@@ -477,12 +483,11 @@ def _number_blocks(
     gap, value_size, cap_size = sizes
     pad = Cm(0.6)
     inner = first.w - 2 * pad
-    block_h = first.h
-    cap_h = block_h - 2 * pad - Pt(value_size * LINE)
+    value_h = Pt(value_size * LINE)
+    cap_h = first.h - 2 * pad - value_h
     for k, item in enumerate(numbers):
-        y = first.y + k * (block_h + gap)
-        _block(slide, Box(first.x, y, first.w, block_h), look)
-        value_h = Pt(value_size * LINE)
+        y = first.y + k * (first.h + gap)
+        _block(slide, Box(first.x, y, first.w, first.h), look)
         _textbox(
             slide,
             Box(first.x + pad, y + pad, inner, value_h),
