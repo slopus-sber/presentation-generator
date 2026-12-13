@@ -4,19 +4,27 @@ import type { CheckEntry } from '../api/types'
 import { entryKey, liveEntries, unconfirmedBySlide } from '../lib/check'
 import type { EditorState } from './editorState'
 
+// Какую запись отчёта подсветить; null — отчёт целиком.
+function focusKey(entry: CheckEntry | null): string | null {
+  if (entry === null) {
+    return null
+  }
+  return entryKey(entry)
+}
+
 // Отчёт проверки по докладу: записи для текущего текста слайдов и видимость панели отчёта.
 // Панель отчёта и чат занимают одно место справа: открывая отчёт, закрываем чат.
 export function useCheck(state: EditorState, setChatOpen: (open: boolean) => void) {
   const { check, deck } = state
   const entries = useMemo(() => liveEntries(check, deck), [check, deck])
   const unconfirmed = useMemo(() => unconfirmedBySlide(entries), [entries])
-  const flagged = useMemo(() => entries.filter((e) => !e.ok).length, [entries])
+  const flagged = useMemo(() => entries.filter(entry => !entry.ok).length, [entries])
   const [open, setOpen] = useState(false)
   const [focus, setFocus] = useState<string | null>(null)
   const show = useCallback(
-    (e: CheckEntry | null) => {
+    (entry: CheckEntry | null) => {
       setOpen(true)
-      setFocus(e ? entryKey(e) : null)
+      setFocus(focusKey(entry))
       setChatOpen(false)
     },
     [setChatOpen],

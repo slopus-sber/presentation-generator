@@ -4,7 +4,13 @@ import type { Slide, Target } from '../api/types'
 import { targetKey, targetLabel } from '../lib/targets'
 import type { Targets } from './useTargets'
 
-function TargetChip({ label, target, onRemove }: { label: string; target: Target; onRemove: (t: Target) => void }) {
+interface ChipProperties {
+  label: string
+  target: Target
+  onRemove: (target: Target) => void
+}
+
+function TargetChip({ label, target, onRemove }: Readonly<ChipProperties>) {
   const remove = useCallback(() => {
     onRemove(target)
   }, [onRemove, target])
@@ -19,13 +25,16 @@ function TargetChip({ label, target, onRemove }: { label: string; target: Target
 }
 
 // Над полем ввода: что выделено на слайдах — к этому относится просьба.
-export function TargetChips({ slides, sel }: { slides: Slide[]; sel: Targets }) {
-  const items = sel.targets.flatMap((t) => {
-    const label = targetLabel(slides, t)
-    return label === undefined ? [] : [{ t, label }]
+export function TargetChips({ slides, sel }: Readonly<{ slides: Slide[]; sel: Targets }>) {
+  const items = sel.targets.flatMap(target => {
+    const label = targetLabel(slides, target)
+    if (label === undefined) {
+      return []
+    }
+    return [{ target, label }]
   })
   if (items.length === 0) {
-    return null
+    return false
   }
   return (
     <div className="chat-targets">
@@ -36,8 +45,8 @@ export function TargetChips({ slides, sel }: { slides: Slide[]; sel: Targets }) 
         </button>
       </div>
       <ul>
-        {items.map(({ t, label }) => (
-          <TargetChip key={targetKey(t)} label={label} target={t} onRemove={sel.remove} />
+        {items.map(({ target, label }) => (
+          <TargetChip key={targetKey(target)} label={label} target={target} onRemove={sel.remove} />
         ))}
       </ul>
     </div>

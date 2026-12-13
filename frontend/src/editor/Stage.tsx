@@ -17,7 +17,7 @@ import { useSlideWheel } from './useSlideWheel'
 
 export type { CursorHub } from './cursorHub'
 
-type Props = {
+interface Properties {
   count: number
   onSelect: (index: number) => void
   cursors: CursorHub
@@ -26,7 +26,7 @@ type Props = {
   edit: ComponentProps<typeof SlideView>['edit']
   // Значения этого слайда, не подтверждённые докладом.
   unconfirmed: CheckEntry[]
-  onOpenCheck: (e: CheckEntry) => void
+  onOpenCheck: (entry: CheckEntry) => void
   // Выделение для ассистента; нет — только просмотр.
   sel: Targets | undefined
   // Курсор ассистента над слайдом: думает над правкой или печатает её.
@@ -35,7 +35,7 @@ type Props = {
 
 // Открытый слайд с правкой на месте и курсорами других участников поверх него.
 // Курсоры лежат рядом со слайдом, а не внутри: их перерисовка не считается изменением текста.
-export function Stage({ cursors, slide, n, edit, count, onSelect, unconfirmed, onOpenCheck, sel, agent }: Props) {
+export function Stage({ cursors, slide, n, edit, count, onSelect, unconfirmed, onOpenCheck, sel, agent }: Readonly<Properties>) {
   const stage = useSlideWheel(n - 1, count, onSelect)
   const [box, setBox] = useState<HTMLDivElement | null>(null)
   useLocalCursor(cursors, slide.id, box)
