@@ -8,35 +8,40 @@ import { slideText } from '../lib/slideTypography'
 // сегменты остаются как есть (вместе со ссылками на факты источника). DOM обновляется вручную:
 // React не управляет содержимым contentEditable, иначе курсор прыгает при каждом вводе.
 
-function readText(el: HTMLElement): string {
-  return (el.textContent ?? '').replaceAll(/\s+/gu, ' ').trim()
+function readText(element: HTMLElement): string {
+  return element.textContent.replaceAll(/\s+/gu, ' ').trim()
 }
 
-/** Сегменты после правки: без изменений — исходные, иначе — один текстовый сегмент. */
-function nextSegments(el: HTMLElement, segs: Segment[]): Segment[] | null {
-  const value = readText(el)
+/** Сегменты после правки: один текстовый сегмент или пусто; false — текст не меняли. */
+function nextSegments(element: HTMLElement, segs: Segment[]): Segment[] | false {
+  const value = readText(element)
   if (value === plain(segs).replaceAll(/\s+/gu, ' ').trim()) {
-    return null
+    return false
   }
-  return value === '' ? [] : [{ text: value }]
+  if (value === '') {
+    return []
+  }
+  return [{ text: value }]
 }
 
 // Вставка из буфера — только текст одной строкой, на место выделения.
-function pastePlain(e: ClipboardEvent) {
-  e.preventDefault()
-  const sel = window.getSelection()
-  if (!sel || sel.rangeCount === 0) {
+function pastePlain(event: ClipboardEvent) {
+  event.preventDefault()
+  const selection = globalThis.getSelection()
+  if (!selection || selection.rangeCount === 0) {
     return
   }
-  const range = sel.getRangeAt(0)
+  const range = selection.getRangeAt(0)
   range.deleteContents()
-  range.insertNode(document.createTextNode(e.clipboardData.getData('text/plain').replaceAll(/\s+/gu, ' ')))
+  range.insertNode(document.createTextNode(event.clipboardData.getData('text/plain').replaceAll(/\s+/gu, ' ')))
   range.collapse(false)
-  sel.removeAllRanges()
-  sel.addRange(range)
+  selection.removeAllRanges()
+  selection.addRange(range)
 }
 
-type Props = {
+type FieldTag = 'div' | 'h3' | 'p' | 'b' | 'span'
+
+interface Properties {
   segs: Segment[]
   onCommit: (segs: Segment[]) => void
   // Enter: сохранить текст и создать следующий пункт одной правкой.
@@ -45,99 +50,122 @@ type Props = {
   placeholder: string
   className?: string
   label: string
-  tag?: 'div' | 'h3' | 'p' | 'b' | 'span'
+  tag?: FieldTag
 }
 
 // Поле убрали из DOM посреди ввода (переход на другой слайд): blur не придёт, сохраняем текст здесь.
 // Layout-эффект: его очистка идёт до удаления узла, пока фокус ещё в поле.
-function useCommitOnUnmount(ref: RefObject<HTMLElement | null>, segs: Segment[], onCommit: (segs: Segment[]) => void) {
+function useCommitOnUnmount(fieldReference: RefObject<HTMLElement | null>, segs: Segment[], onCommit: (segs: Segment[]) => void) {
   const latest = useRef({ segs, onCommit })
   useLayoutEffect(() => {
     latest.current = { segs, onCommit }
   }, [segs, onCommit])
   useLayoutEffect(() => {
-    const el = ref.current
+    const element = fieldReference.current
     return () => {
-      if (!el || document.activeElement !== el) {
+      if (!element || document.activeElement !== element) {
         return
       }
-      const next = nextSegments(el, latest.current.segs)
-      if (next) {
+      const next = nextSegments(element, latest.current.segs)
+      if (next !== false) {
         latest.current.onCommit(next)
       }
     }
-  }, [ref])
+  }, [fieldReference])
 }
 
-function useKeys(segs: Segment[], skipBlurRef: RefObject<boolean>, onEnter: Props['onEnter'], onBackspaceEmpty: Props['onBackspaceEmpty']) {
+function useKeys(segs: Segment[], skipNextBlur: () => void, onEnter: Properties['onEnter'], onBackspaceEmpty: Properties['onBackspaceEmpty']) {
   return useCallback(
-    (e: KeyboardEvent<HTMLElement>) => {
+    (event: KeyboardEvent<HTMLElement>) => {
       // Подтверждение слова в IME — не новый пункт.
-      if (e.nativeEvent.isComposing) {
+      if (event.nativeEvent.isComposing) {
         return
       }
-      switch (e.key) {
-        case 'Enter':
-          e.preventDefault()
+      switch (event.key) {
+        case 'Enter': {
+          event.preventDefault()
           if (onEnter) {
-            skipBlurRef.current = true
-            onEnter(nextSegments(e.currentTarget, segs) ?? segs)
+            skipNextBlur()
+            const next = nextSegments(event.currentTarget, segs)
+            onEnter(next === false ? segs : next)
           }
-          e.currentTarget.blur()
+          event.currentTarget.blur()
           break
-        case 'Escape':
-          e.currentTarget.textContent = slideText(segs)
-          e.currentTarget.blur()
+        }
+        case 'Escape': {
+          event.currentTarget.textContent = slideText(segs)
+          event.currentTarget.blur()
           break
-        case 'Backspace':
-          if ((e.currentTarget.textContent ?? '') === '' && onBackspaceEmpty) {
-            e.preventDefault()
+        }
+        case 'Backspace': {
+          if (event.currentTarget.textContent === '' && onBackspaceEmpty) {
+            event.preventDefault()
             onBackspaceEmpty()
           }
           break
-        default:
+        }
+        default: {
           break
+        }
       }
     },
-    [segs, skipBlurRef, onEnter, onBackspaceEmpty],
+    [segs, skipNextBlur, onEnter, onBackspaceEmpty],
   )
 }
 
-export function EditableText({ segs, onCommit, onEnter, onBackspaceEmpty, placeholder, className, label, tag: Tag = 'div' }: Props) {
-  const ref = useRef<HTMLElement | null>(null)
-  const skipBlurRef = useRef(false)
-  useCommitOnUnmount(ref, segs, onCommit)
-
+/** Узел поля; пока поле не в фокусе, его текст следует за segs. */
+function useFieldNode(segs: Segment[]) {
+  const fieldReference = useRef<HTMLElement | null>(null)
   useLayoutEffect(() => {
-    const el = ref.current
-    if (el && document.activeElement !== el) {
-      el.textContent = slideText(segs)
+    const element = fieldReference.current
+    if (element && document.activeElement !== element) {
+      element.textContent = slideText(segs)
     }
   }, [segs])
-
-  const setRef = useCallback((el: HTMLElement | null) => {
-    ref.current = el
+  const setReference = useCallback((element: HTMLElement | null) => {
+    fieldReference.current = element
   }, [])
+  return { fieldReference, setReference }
+}
+
+/** Пропуск одного blur: Enter уже сохранил текст через onEnter. */
+function useSkipBlur() {
+  const skipReference = useRef(false)
+  const skip = useCallback(() => {
+    skipReference.current = true
+  }, [])
+  const consume = useCallback(() => {
+    const skipped = skipReference.current
+    skipReference.current = false
+    return skipped
+  }, [])
+  return { skip, consume }
+}
+
+export function EditableText({ segs, onCommit, onEnter, onBackspaceEmpty, placeholder, className, label, tag: Tag = 'div' }: Readonly<Properties>) {
+  const { fieldReference, setReference } = useFieldNode(segs)
+  const { skip, consume } = useSkipBlur()
+  useCommitOnUnmount(fieldReference, segs, onCommit)
+
   const blur = useCallback(
-    (e: FocusEvent<HTMLElement>) => {
-      if (skipBlurRef.current) {
-        skipBlurRef.current = false
+    (event: FocusEvent<HTMLElement>) => {
+      if (consume()) {
         return
       }
-      const next = nextSegments(e.currentTarget, segs)
-      if (next) {
-        onCommit(next)
+      const next = nextSegments(event.currentTarget, segs)
+      if (next === false) {
+        event.currentTarget.textContent = slideText(segs)
       } else {
-        e.currentTarget.textContent = slideText(segs)
+        onCommit(next)
       }
     },
-    [segs, onCommit],
+    [segs, onCommit, consume],
   )
-  const keyDown = useKeys(segs, skipBlurRef, onEnter, onBackspaceEmpty)
+  const keyDown = useKeys(segs, skip, onEnter, onBackspaceEmpty)
 
   return (
     <Tag
-      ref={setRef}
+      ref={setReference}
       className={`edit ${className ?? ''}`}
       contentEditable
       suppressContentEditableWarning
