@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef } from 'react'
 import type { Slide } from '../api/types'
 import { slideStyle } from '../lib/slideTypography'
 import { ItemTools } from './ItemTools'
+import { classes } from './slide-classes'
 import { field, itemActions, plainLength, type EditProperties, type KindProperties } from './slideParts'
 import { SlideVisual } from './slideVisuals'
 import './slide.css'
@@ -24,7 +25,10 @@ const FIT_STEP = 0.05
 function titleSizeClass(slide: Slide): string {
   const n = plainLength(slide.title)
   if (slide.kind === 'title' || slide.kind === 'closing') {
-    return n > TITLE_SLIDE_LONG_CHARS ? ' size-28' : ' size-32'
+    if (n > TITLE_SLIDE_LONG_CHARS) {
+      return ' size-28'
+    }
+    return ' size-32'
   }
   if (slide.kind === 'statement' && n > STATEMENT_LONG_CHARS) {
     return ' size-36'
@@ -38,8 +42,11 @@ function titleSizeClass(slide: Slide): string {
  */
 function fitText(canvas: HTMLElement | null) {
   // Кнопки пунктов выступают за края пункта: на время замера прячем, чтобы не ужимать текст из-за них
-  canvas?.classList.add('measuring')
-  for (const box of Array.from(canvas?.querySelectorAll<HTMLElement>('[data-fit]') ?? [])) {
+  if (!canvas) {
+    return
+  }
+  canvas.classList.add('measuring')
+  for (const box of canvas.querySelectorAll<HTMLElement>('[data-fit]')) {
     let k = 1
     box.style.setProperty('--fit', '1')
     while (box.scrollHeight > box.clientHeight + 1 && k > MIN_FIT) {
@@ -47,7 +54,7 @@ function fitText(canvas: HTMLElement | null) {
       box.style.setProperty('--fit', k.toFixed(2))
     }
   }
-  canvas?.classList.remove('measuring')
+  canvas.classList.remove('measuring')
 }
 
 function useCanvas() {
@@ -57,9 +64,13 @@ function useCanvas() {
     const update = () => {
       if (frame.current && canvas.current) {
         const scale = frame.current.clientWidth / CANVAS_WIDTH
-        canvas.current.style.transform = `scale(${scale})`
+        canvas.current.style.transform = `scale(${String(scale)})`
         // Кнопки правки на холсте держат экранный размер при любом масштабе слайда
-        canvas.current.style.setProperty('--unscale', String(scale > 0 ? 1 / scale : 1))
+        let unscale = 1
+        if (scale > 0) {
+          unscale = 1 / scale
+        }
+        canvas.current.style.setProperty('--unscale', String(unscale))
       }
     }
     update()
@@ -68,15 +79,15 @@ function useCanvas() {
       observer.observe(frame.current)
     }
     // Пока грузится Geologica, текст меряется запасным шрифтом: перемеряем после загрузки.
-    let alive = true
-    void document.fonts.ready.then(() => {
-      if (alive) {
+    const unmounted = new AbortController()
+    void (async () => {
+      await document.fonts.ready
+      if (!unmounted.signal.aborted) {
         fitText(canvas.current)
       }
-      return null
-    })
+    })()
     return () => {
-      alive = false
+      unmounted.abort()
       observer.disconnect()
     }
   }, [])
@@ -87,17 +98,30 @@ function useCanvas() {
   return { frame, canvas }
 }
 
-function Bullets({ slide, editing, actions }: KindProperties) {
+function Bullets({ slide, editing, actions }: Readonly<KindProperties>) {
   return (
     <div className="sbody-box" data-fit="">
       <ul className="sbullets">
-        {slide.items.map((it, i) => (
+        {slide.items.map((it, index) => (
           <li key={it.id} data-item={it.id}>
-            {field(editing, { segs: it.text, set: v => { actions.setItem(i, { text: v }) }, label: `Пункт ${i + 1}`, placeholder: 'Текст пункта', className: 'sitem', extra: {
-              onEnter: (segs) => { actions.addItemAfter(i, segs) },
-              onBackspaceEmpty: () => { actions.removeItem(i) },
-            } })}
-            {editing && <ItemTools slide={slide} i={i} actions={actions} />}
+            {field(editing, {
+              segs: it.text,
+              set: segs => {
+                actions.setItem(index, { text: segs })
+              },
+              label: `Пункт ${String(index + 1)}`,
+              placeholder: 'Текст пункта',
+              className: 'sitem',
+              extra: {
+                onEnter: segs => {
+                  actions.addItemAfter(index, segs)
+                },
+                onBackspaceEmpty: () => {
+                  actions.removeItem(index)
+                },
+              },
+            })}
+            {editing && <ItemTools slide={slide} i={index} actions={actions} />}
           </li>
         ))}
       </ul>
@@ -105,23 +129,41 @@ function Bullets({ slide, editing, actions }: KindProperties) {
   )
 }
 
-function Kpi({ slide, editing, actions }: KindProperties) {
+function Kpi({ slide, editing, actions }: Readonly<KindProperties>) {
   // Раскладка и кегли — как в _kpi_cards генератора: больше трёх карточек — мельче шрифт
   const n = slide.items.length
   return (
-    <div className={`skpi cols-${Math.max(1, n)}`}>
-      {slide.items.map((it, i) => (
+    <div className={`skpi cols-${String(Math.max(1, n))}`}>
+      {slide.items.map((it, index) => (
         <div key={it.id} className="card" data-item={it.id}>
-          {field(editing, { segs: it.value, set: v => { actions.setItem(i, { value: v }) }, label: `Цифра ${i + 1}`, placeholder: '0', className: 'kval', extra: { tag: 'b' } })}
-          {field(editing, { segs: it.text, set: v => { actions.setItem(i, { text: v }) }, label: `Подпись к цифре ${i + 1}`, placeholder: 'подпись', className: 'cap', extra: {
-            // пустая карточка удаляется Backspace, карточка с цифрой — нет
-            onBackspaceEmpty: () => {
-              if (!plainLength(it.value)) {
-                actions.removeItem(i)
-              }
+          {field(editing, {
+            segs: it.value,
+            set: segs => {
+              actions.setItem(index, { value: segs })
             },
-          } })}
-          {editing && <ItemTools slide={slide} i={i} actions={actions} />}
+            label: `Цифра ${String(index + 1)}`,
+            placeholder: '0',
+            className: 'kval',
+            extra: { tag: 'b' },
+          })}
+          {field(editing, {
+            segs: it.text,
+            set: segs => {
+              actions.setItem(index, { text: segs })
+            },
+            label: `Подпись к цифре ${String(index + 1)}`,
+            placeholder: 'подпись',
+            className: 'cap',
+            extra: {
+              // пустая карточка удаляется Backspace, карточка с цифрой — нет
+              onBackspaceEmpty: () => {
+                if (!plainLength(it.value)) {
+                  actions.removeItem(index)
+                }
+              },
+            },
+          })}
+          {editing && <ItemTools slide={slide} i={index} actions={actions} />}
         </div>
       ))}
     </div>
@@ -136,22 +178,39 @@ function slideLogo(kind: Slide['kind']): string {
   if (kind === 'statement' || kind === 'quote') {
     return '/brand/sign-white.png'
   }
-  return FULL_KINDS.has(kind) ? '/brand/logo-color.svg' : '/brand/sign-color.png'
+  if (FULL_KINDS.has(kind)) {
+    return '/brand/logo-color.svg'
+  }
+  return '/brand/sign-color.png'
 }
 
-function Subtitle({ slide, edit }: { slide: Slide; edit?: EditProperties | undefined }) {
-  const editing = edit !== undefined
-  if (!editing && slide.subtitle.length === 0) {
-    return null
+function subtitlePlaceholder(kind: Slide['kind']): string {
+  if (kind === 'section') {
+    return 'Подзаголовок раздела'
   }
+  return 'Докладчик, должность'
+}
+
+function Subtitle({ slide, edit }: Readonly<{ slide: Slide; edit?: EditProperties | undefined }>) {
+  const editing = edit !== undefined
   return (
-    <div className="ssub-box" data-fit="">
-      {field(editing, { segs: slide.subtitle, set: v => { edit?.onChange({ ...slide, subtitle: v }) }, label: 'Подзаголовок', placeholder: slide.kind === 'section' ? 'Подзаголовок раздела' : 'Докладчик, должность', className: 'ssub' })}
-    </div>
+    (editing || slide.subtitle.length > 0) && (
+      <div className="ssub-box" data-fit="">
+        {field(editing, {
+          segs: slide.subtitle,
+          set: segs => {
+            edit?.onChange({ ...slide, subtitle: segs })
+          },
+          label: 'Подзаголовок',
+          placeholder: subtitlePlaceholder(slide.kind),
+          className: 'ssub',
+        })}
+      </div>
+    )
   )
 }
 
-export function SlideView({ slide, n, edit }: { slide: Slide; n?: number; edit?: EditProperties | undefined }) {
+export function SlideView({ slide, n, edit }: Readonly<{ slide: Slide; n?: number; edit?: EditProperties | undefined }>) {
   const dark = slide.kind === 'statement'
   const logo = slideLogo(slide.kind)
   const { frame, canvas } = useCanvas()
@@ -159,11 +218,20 @@ export function SlideView({ slide, n, edit }: { slide: Slide; n?: number; edit?:
   const editing = edit !== undefined
 
   return (
-    <div ref={frame} className={`slide k-${slide.kind}${dark ? ' dark' : ''}${edit ? ' editing' : ''}`}>
+    <div ref={frame} className={classes('slide', `k-${slide.kind}`, dark && 'dark', editing && 'editing')}>
       <div ref={canvas} className="scanvas" style={slideStyle(slide)}>
         <img className="slogo" src={logo} alt="" />
         <div className={`stitle-box${titleSizeClass(slide)}`} data-fit="">
-          {field(editing, { segs: slide.title, set: v => { edit?.onChange({ ...slide, title: v }) }, label: 'Заголовок слайда', placeholder: 'Заголовок', className: 'stitle', extra: { tag: 'h3' } })}
+          {field(editing, {
+            segs: slide.title,
+            set: segs => {
+              edit?.onChange({ ...slide, title: segs })
+            },
+            label: 'Заголовок слайда',
+            placeholder: 'Заголовок',
+            className: 'stitle',
+            extra: { tag: 'h3' },
+          })}
         </div>
         {FULL_KINDS.has(slide.kind) && <Subtitle slide={slide} edit={edit} />}
         {slide.kind === 'bullets' && <Bullets slide={slide} editing={editing} actions={actions} />}
