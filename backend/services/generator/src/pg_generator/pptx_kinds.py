@@ -89,35 +89,49 @@ def _kpi_sizes(
 def _kpi_cards(slide: SlideType, s: Slide) -> None:
     """Слайд «Ключевые цифры»: карточки с крупной цифрой и подписью."""
     area = _take_area(slide)
-    left, top, width, height = area.x, area.y + Cm(0.5), area.w, area.h
     n = len(s.items)
     gap = Cm(0.8)
-    card_w = int((width - gap * (n - 1)) / n)
-    inner = card_w - Cm(1.0)
+    card_w = int((area.w - gap * (n - 1)) / n)
     values = [_text(i.value) for i in s.items]
     texts = [_text(i.text) for i in s.items]
     # Цифра и подпись делят высоту карточки; кегль общий для всех карточек,
     # чтобы ряд выглядел ровно.
-    v_size, t_size = _kpi_sizes(n, values, texts, area)
-    # Карточка 7,5 см, а с длинной подписью — выше, но в пределах области.
+    sizes = _kpi_sizes(n, values, texts, area)
+    card_h = _kpi_height(texts, card_w - Cm(1.0), sizes, area.h)
+    y = area.y + Cm(0.5) + max(0, int((area.h - card_h) / 2) - Cm(1))
+    for i in range(n):
+        x = area.x + i * (card_w + gap)
+        _kpi_card(slide, Box(x, y, card_w, card_h), (values[i], texts[i]), sizes)
+
+
+def _kpi_height(
+    texts: list[str], inner: int, sizes: tuple[float, float], height: int
+) -> int:
+    """Карточка 7,5 см, а с длинной подписью — выше, но в пределах области."""
+    v_size, t_size = sizes
     tallest = max((text_height(t, inner, t_size) for t in texts), default=0)
     need = Cm(1.4) + Pt(v_size * LINE + 6) + tallest
-    card_h = max(Cm(7.5), min(height - Cm(0.5), need))
-    y = top + max(0, int((height - card_h) / 2) - Cm(1))
-    for i in range(n):
-        x = left + i * (card_w + gap)
-        card = _block(slide, Box(x, y, card_w, card_h), Look(fill=CARD))
-        tf = card.text_frame
-        tf.word_wrap = True
-        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
-        tf.margin_left = tf.margin_right = Cm(0.5)
-        p = tf.paragraphs[0]
-        p.alignment = PP_ALIGN.LEFT
-        _run(p, values[i], TextStyle(v_size, DEEP, bold=True))
-        p2 = tf.add_paragraph()
-        p2.alignment = PP_ALIGN.LEFT
-        p2.space_before = Pt(6)
-        _run(p2, texts[i], TextStyle(t_size))
+    return max(Cm(7.5), min(height - Cm(0.5), need))
+
+
+def _kpi_card(
+    slide: SlideType, box: Box, content: tuple[str, str], sizes: tuple[float, float]
+) -> None:
+    """Карточка: крупная цифра и подпись под ней."""
+    value, text = content
+    v_size, t_size = sizes
+    card = _block(slide, box, Look(fill=CARD))
+    tf = card.text_frame
+    tf.word_wrap = True
+    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+    tf.margin_left = tf.margin_right = Cm(0.5)
+    p = tf.paragraphs[0]
+    p.alignment = PP_ALIGN.LEFT
+    _run(p, value, TextStyle(v_size, DEEP, bold=True))
+    p2 = tf.add_paragraph()
+    p2.alignment = PP_ALIGN.LEFT
+    p2.space_before = Pt(6)
+    _run(p2, text, TextStyle(t_size))
 
 
 def number_format(raws: list[str]) -> str:
@@ -359,52 +373,88 @@ def _share(item: Item, top_value: float) -> float:
     return max(0.0, min(1.0, v / top_value)) if top_value > 0 else 0.0
 
 
+# Полосы «Доли в процентах»: колонка значения справа и толщина полосы.
+_VALUE_W = Cm(5.0)
+_BAR_H = Cm(0.9)
+
+
+@dataclass(frozen=True, slots=True)
+class _Bars:
+    """Раскладка полос: ширина дорожки, высота подписи, кегли, наибольшее значение."""
+
+    track_w: int
+    label_h: int
+    label_size: float
+    value_size: float
+    top_value: float
+
+
 def _progress(slide: SlideType, s: Slide) -> None:
     """Слайд «Доли в процентах»: полосы с заполнением по значению."""
     left, top, width, height = _take_area(slide)
     n = len(s.items)
     row = min(Cm(3.0), int(height / n))
     y0 = top + int((height - row * n) / 2)
-    value_w = Cm(5.0)
-    track_w = width - value_w - Cm(0.6)
-    bar_h = Cm(0.9)
-    top_value = max((_number(i.value) or 0.0) for i in s.items)
-    label_h = row - bar_h - Cm(0.55)
-    label_size = common_size([_text(i.text) for i in s.items], (track_w, label_h), 20)
-    value_box_h = bar_h + Cm(1.1)
-    value_size = common_size(
-        [_text(i.value) for i in s.items], (value_w, value_box_h), 32, 20
-    )
-    bar_look = Look(fill=BLUE, radius=bar_h // 2)
+    bars = _progress_layout(s, width, row)
     for k, item in enumerate(s.items):
-        y = y0 + k * row
-        _textbox(
-            slide,
-            Box(left, y, track_w, label_h),
-            _text(item.text),
-            TextStyle(label_size, anchor=MSO_ANCHOR.BOTTOM, min_size=LAST_PT),
-        )
-        bar_y = y + label_h + Cm(0.2)
+        _progress_row(slide, item, (left, y0 + k * row), bars)
+
+
+def _progress_layout(s: Slide, width: int, row: int) -> _Bars:
+    """Общая раскладка полос: кегли подписей и значений одни на всех."""
+    track_w = width - _VALUE_W - Cm(0.6)
+    label_h = row - _BAR_H - Cm(0.55)
+    return _Bars(
+        track_w=track_w,
+        label_h=label_h,
+        label_size=common_size(
+            [_text(i.text) for i in s.items], (track_w, label_h), 20
+        ),
+        value_size=common_size(
+            [_text(i.value) for i in s.items], (_VALUE_W, _BAR_H + Cm(1.1)), 32, 20
+        ),
+        top_value=max((_number(i.value) or 0.0) for i in s.items),
+    )
+
+
+def _progress_row(
+    slide: SlideType, item: Item, at: tuple[int, int], bars: _Bars
+) -> None:
+    """Подпись, дорожка с заполнением по значению и само значение справа."""
+    left, y = at
+    _textbox(
+        slide,
+        Box(left, y, bars.track_w, bars.label_h),
+        _text(item.text),
+        TextStyle(bars.label_size, anchor=MSO_ANCHOR.BOTTOM, min_size=LAST_PT),
+    )
+    bar_y = y + bars.label_h + Cm(0.2)
+    _block(
+        slide,
+        Box(left, bar_y, bars.track_w, _BAR_H),
+        Look(fill=CARD, radius=_BAR_H // 2),
+    )
+    share = _share(item, bars.top_value)
+    if share > 0:
+        bar_w = max(_BAR_H, int(bars.track_w * share))
         _block(
-            slide, Box(left, bar_y, track_w, bar_h), Look(fill=CARD, radius=bar_h // 2)
+            slide, Box(left, bar_y, bar_w, _BAR_H), Look(fill=BLUE, radius=_BAR_H // 2)
         )
-        share = _share(item, top_value)
-        if share > 0:
-            bar_w = max(bar_h, int(track_w * share))
-            _block(slide, Box(left, bar_y, bar_w, bar_h), bar_look)
-        _textbox(
-            slide,
-            Box(left + track_w + Cm(0.6), bar_y - Cm(0.55), value_w, value_box_h),
-            _text(item.value),
-            TextStyle(
-                value_size,
-                DEEP,
-                bold=True,
-                heading=True,
-                anchor=MSO_ANCHOR.MIDDLE,
-                min_size=LAST_PT,
-            ),
-        )
+    _textbox(
+        slide,
+        Box(
+            left + bars.track_w + Cm(0.6), bar_y - Cm(0.55), _VALUE_W, _BAR_H + Cm(1.1)
+        ),
+        _text(item.value),
+        TextStyle(
+            bars.value_size,
+            DEEP,
+            bold=True,
+            heading=True,
+            anchor=MSO_ANCHOR.MIDDLE,
+            min_size=LAST_PT,
+        ),
+    )
 
 
 def _compare(slide: SlideType, s: Slide) -> None:
@@ -414,38 +464,42 @@ def _compare(slide: SlideType, s: Slide) -> None:
     card_w = int((width - arrow_gap) / 2)
     card_h = min(height - Cm(1.0), Cm(9.0))
     y = top + int((height - card_h) / 2)
-    pad = Cm(0.9)
-    value_h = Cm(3.6)
-    text_y = y + int(card_h / 2) - Cm(0.2)
     for k, item in enumerate(s.items[:2]):
         x = left + k * (card_w + arrow_gap)
-        after = k == 1
-        look = Look(fill=DEEP) if after else Look(fill=CARD)
-        _block(slide, Box(x, y, card_w, card_h), look)
-        _textbox(
-            slide,
-            Box(x + pad, text_y - value_h, card_w - 2 * pad, value_h),
-            _text(item.value),
-            TextStyle(
-                60,
-                WHITE if after else DEEP,
-                bold=True,
-                heading=True,
-                anchor=MSO_ANCHOR.BOTTOM,
-                min_size=28,
-            ),
-        )
-        _textbox(
-            slide,
-            Box(x + pad, text_y + Cm(0.4), card_w - 2 * pad, card_h // 2 - Cm(1.2)),
-            _text(item.text),
-            TextStyle(22, WHITE if after else INK),
-        )
+        _compare_card(slide, item, Box(x, y, card_w, card_h), after=k == 1)
     aw, ah = Cm(2.2), Cm(1.8)
     arrow = Box(
         left + card_w + int((arrow_gap - aw) / 2), y + int((card_h - ah) / 2), aw, ah
     )
     _shape(slide, MSO_SHAPE.RIGHT_ARROW, arrow, Look(fill=SOFT_BLUE, radius=None))
+
+
+def _compare_card(slide: SlideType, item: Item, box: Box, *, after: bool) -> None:
+    """Карточка «было» на светлом или «стало» на тёмном: значение и подпись."""
+    pad = Cm(0.9)
+    value_h = Cm(3.6)
+    text_y = box.y + int(box.h / 2) - Cm(0.2)
+    look = Look(fill=DEEP) if after else Look(fill=CARD)
+    _block(slide, box, look)
+    _textbox(
+        slide,
+        Box(box.x + pad, text_y - value_h, box.w - 2 * pad, value_h),
+        _text(item.value),
+        TextStyle(
+            60,
+            WHITE if after else DEEP,
+            bold=True,
+            heading=True,
+            anchor=MSO_ANCHOR.BOTTOM,
+            min_size=28,
+        ),
+    )
+    _textbox(
+        slide,
+        Box(box.x + pad, text_y + Cm(0.4), box.w - 2 * pad, box.h // 2 - Cm(1.2)),
+        _text(item.text),
+        TextStyle(22, WHITE if after else INK),
+    )
 
 
 def _timeline(slide: SlideType, s: Slide) -> None:
