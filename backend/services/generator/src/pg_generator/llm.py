@@ -151,7 +151,7 @@ def _parse_json(content: str) -> dict[str, Any]:
     return data
 
 
-@dataclass
+@dataclass(slots=True)
 class _Reply:
     """Ответ API: код, текст ответа модели, причина остановки, расход токенов."""
 
@@ -259,7 +259,7 @@ def _check_reply(reply: _Reply) -> None:
 
 
 @register_provider("openai_compat")
-@dataclass
+@dataclass(slots=True)
 class OpenAICompatProvider:
     """Любой OpenAI-совместимый Chat Completions API со structured output.
 

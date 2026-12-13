@@ -142,7 +142,7 @@ async def _merge_user_ops(
         try:
             op = OpEnvelope.model_validate({"op": entry.op}).op
             deck = apply_op(deck, op, trusted=entry.author == "assistant")
-        except (OpError, ValueError):
+        except ValueError:  # и OpError: он наследует ValueError
             lost += 1
     return deck, merged, lost
 
@@ -337,7 +337,7 @@ async def _reap_once() -> None:
                 .with_for_update(skip_locked=True)
             )
         ).scalars()
-        for run in list(stale):
+        for run in stale.all():
             project = await db.get(Project, run.project_id)
             if project is None:
                 continue

@@ -25,9 +25,8 @@ def _speech(slide: Slide, title: str) -> str:
         value, text = _text(item.value), _text(item.text)
         lines.append(" — ".join(filter(None, (value, text))))
     endings = (".", "!", "?", "…")
-    sentences = [s if s.endswith(endings) else s + "." for s in lines if s]
-    if title:
-        sentences.insert(0, f"Рассмотрим тему «{title}».")
+    sentences = [f"Рассмотрим тему «{title}»."] if title else []
+    sentences.extend(s if s.endswith(endings) else f"{s}." for s in lines if s)
     return " ".join(sentences) or "[На слайде нет текста и заметок.]"
 
 

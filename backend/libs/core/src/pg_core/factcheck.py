@@ -576,14 +576,16 @@ def _fields(slide: Slide, n: int) -> list[_Field]:
         _Field(slide, n, "subtitle", _plain(slide.subtitle)),
     ]
     for item in slide.items:
-        fields += [
-            _Field(slide, n, "value", _plain(item.value), item.id),
-            _Field(slide, n, "text", _plain(item.text), item.id),
-        ]
-        fields += [
+        fields.extend(
+            (
+                _Field(slide, n, "value", _plain(item.value), item.id),
+                _Field(slide, n, "text", _plain(item.text), item.id),
+            )
+        )
+        fields.extend(
             _Field(slide, n, "cell", _plain(cell), item.id, k)
             for k, cell in enumerate(item.cells)
-        ]
+        )
     return fields
 
 

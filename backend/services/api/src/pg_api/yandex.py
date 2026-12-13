@@ -105,7 +105,7 @@ def unseal(token: str) -> str:
 # --- OAuth ---
 
 
-@dataclass
+@dataclass(slots=True)
 class Tokens:
     """Токены доступа к Диску и срок действия access."""
 
@@ -249,7 +249,7 @@ def _candidates(stem: str, ext: str) -> Iterator[str]:
         yield f"{stem} ({n}).{ext}"
 
 
-@dataclass
+@dataclass(slots=True)
 class Uploaded:
     """Загруженный на Диск файл и ссылки на него."""
 

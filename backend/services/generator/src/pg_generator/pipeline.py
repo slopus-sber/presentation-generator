@@ -51,7 +51,7 @@ MIN_SOURCE_CHARS = 200
 MIN_NUMBERS_FOR_DOCUMENT = 3
 
 
-@dataclass
+@dataclass(slots=True)
 class Deps:
     """Внешние зависимости заданий: LLM, хранилище и шаблон PPTX."""
 
@@ -94,7 +94,7 @@ def _used_facts(slides: list[Slide]) -> set[str]:
     }
 
 
-@dataclass
+@dataclass(slots=True)
 class Materials:
     """Прочитанные материалы: режим, блоки текста и просьба пользователя."""
 

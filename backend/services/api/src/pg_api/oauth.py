@@ -159,7 +159,7 @@ async def identity(
                 or profile.get("login")
                 or "Пользователь Яндекса"
             )
-    if not re.fullmatch(r"[0-9]{1,64}", str(uid)):
+    if not re.fullmatch(r"\d{1,64}", str(uid), flags=re.ASCII):
         raise ValueError
     return f"{provider}:{uid}", str(name)[:200]
 

@@ -37,7 +37,7 @@ from .privacy import SLIDE_LABELS, PiiMap, anonymize
 log = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class KindSpec:
     """Сколько пунктов на слайде и что лежит в items[].value.
 
@@ -318,7 +318,7 @@ def _cap(segs: list[Segment]) -> list[Segment]:
     return segs
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Source:
     """Материал, на который опирается LLM: текст источника, факты и карта ПДн."""
 
@@ -389,7 +389,7 @@ class Checker:
         text = re.sub(before, keep_ref, text)
         text = re.sub(after, keep_ref, text)
         text = _UNIT_AFTER_REF_RE.sub(drop_unit, text)
-        return re.sub(r"\{(F-\d+)\}(?:[\s\u00a0]*\{\1\})+", r"{\1}", text)
+        return re.sub(r"\{(F-\d+)\}(?:\s*\{\1\})+", r"{\1}", text)
 
     def _autofix(self, text: str) -> str:
         """Число, написанное моделью вручную, заменяем ссылкой на однозначный факт."""
@@ -487,7 +487,7 @@ class Checker:
 
 def norm(raw: str) -> str:
     """Число без пробелов (в том числе неразрывных) в нижнем регистре."""
-    return re.sub(r"[\s\u00a0\u202f]", "", raw).lower()
+    return re.sub(r"\s", "", raw).lower()
 
 
 _DATE_RE = re.compile(r"\d{1,2}\.\d{1,2}\.\d{2,4}")
@@ -677,8 +677,9 @@ def _table_lines(items: list[Item]) -> list[Item]:
         cells = [c for c in i.cells if _joined(c).strip()]
         text: list[Segment] = []
         for n, c in enumerate(cells):
-            text += [Segment(text=", ")] if n else []
-            text += c
+            if n:
+                text.append(Segment(text=", "))
+            text.extend(c)
         out.append(_merge(Item(id=i.id, value=i.value, text=text)))
     return [i for i in out if _joined(i.text).strip()]
 
@@ -1002,7 +1003,7 @@ DRAFT_PARSE_INTERVAL = 0.25
 # Получает черновик для экрана: название, готовые слайды, «пишется ещё один».
 DraftSink = Callable[[DraftDeck], Awaitable[None]]
 # Недописанная ссылка на факт или метка ПДн в конце черновика.
-_TAIL_TOKEN_RE = re.compile(r"(?:\{[^}]*|⟦[^⟧]*|\[[A-ZА-ЯЁF_\d-]*)$")
+_TAIL_TOKEN_RE = re.compile(r"(?:\{[^}]*|⟦[^⟧]*|\[[A-ZА-ЯЁ_\d-]*)$")
 
 
 def _draft_text(value: object, source: Source) -> list[Segment]:
@@ -1328,7 +1329,7 @@ def deck_to_llm(deck: Deck, pii: PiiMap) -> dict[str, Any]:
     }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Focus:
     """На что указывает пользователь: открытый слайд и выделенные элементы."""
 
