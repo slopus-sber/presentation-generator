@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, api } from '../api/http'
 import type { ChatMessage, Op, Project } from '../api/types'
 import { deck, slide } from '../test/factories'
+import { later } from '../test/later'
 import { useEditor } from './useEditor'
 
 const socket = vi.hoisted(() => ({ sendOps: vi.fn<(cid: string, base: number, ops: unknown[]) => boolean>(), close: vi.fn<() => void>() }))
@@ -41,17 +42,6 @@ function project(over: Partial<Project> = {}): Project {
 
 const TITLE: Op = { type: 'set_title', title: 'Новое' }
 const MESSAGE: ChatMessage = { id: 'm1', role: 'user', text: 'сократи', meta: {}, created_at: '' }
-
-// Ответ сервера, который приходит, когда тест его отпустит.
-function later<T>(value: T) {
-  const handle: { release?: () => void } = {}
-  const promise = new Promise<T>(resolve => {
-    handle.release = () => {
-      resolve(value)
-    }
-  })
-  return { promise, release: () => handle.release?.() }
-}
 
 async function opened(over: Partial<Project> = {}) {
   vi.spyOn(api, 'project').mockResolvedValue(project(over))
