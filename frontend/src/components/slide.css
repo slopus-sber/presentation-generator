@@ -252,31 +252,35 @@
   flex-direction: column;
 }
 
-/* Доли: подпись, полоса, крупное значение справа */
+/* Доли: подпись, полоса, крупное значение справа. Строка — как в _progress (pptx_kinds.py):
+   высота min(3 см, область / n), подпись над полосой 0,9 см, значение по центру полосы. */
 .sprogress {
   margin: auto 0;
   display: grid;
-  gap: 1.8cqi;
+  grid-auto-rows: min(85.04px, calc(342.625px / var(--n, 1)));
 }
 
 .sprogress .row {
   display: grid;
-  grid-template-columns: 1fr 15cqi;
-  grid-template-areas: 'label .' 'track value';
-  column-gap: 1.8cqi;
+  grid-template:
+    'label .' minmax(0, 1fr)
+    'track value' 25.51px / 1fr 15cqi;
+  gap: 5.67px 1.8cqi;
+  padding-bottom: 9.92px;
   align-items: center;
 }
 
 .sprogress .plabel {
   grid-area: label;
+  align-self: end;
   font-size: var(--slide-body);
   font-weight: 600;
-  margin-bottom: 0.5cqi;
+  line-height: 1.2;
 }
 
 .sprogress .track {
   grid-area: track;
-  height: 2.6cqi;
+  height: 100%;
   border-radius: 1.3cqi;
   background: var(--light);
   overflow: hidden;
@@ -295,6 +299,7 @@
   font-weight: 700;
   color: #006ca2;
   line-height: 1;
+  white-space: nowrap;
 }
 
 /* Диаграмма: вертикальные столбцы или горизонтальные полосы */
@@ -1210,8 +1215,10 @@
 /* Цифры и пояснения: блоки с цифрами слева, пояснения одним блоком справа */
 .sblocks {
   flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: 38% 1fr;
+  grid-template-rows: minmax(0, 1fr);
   gap: 22.7px;
 }
 
@@ -1221,7 +1228,7 @@
 
 .sblocks .nums {
   display: grid;
-  grid-auto-rows: 1fr;
+  grid-auto-rows: minmax(0, 1fr);
   gap: 22.7px;
 }
 
@@ -1257,7 +1264,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 14px;
+  gap: 0.6em;
   font-size: var(--slide-point);
   line-height: 1.2;
   counter-reset: note;
