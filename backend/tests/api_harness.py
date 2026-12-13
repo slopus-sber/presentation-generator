@@ -16,6 +16,7 @@ import pytest_asyncio
 from pg_api import app, bus, routes
 from pg_api.db import Base
 from pg_core.models import Job
+from sqlalchemy import BigInteger
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
@@ -34,6 +35,12 @@ PASSWORD = f"pw-{uuid.uuid4().hex}"
 def _jsonb_as_json(_type: JSONB, _compiler: TypeCompiler, **_kw: Any) -> str:
     """В SQLite нет JSONB: тот же документ хранится как JSON."""
     return "JSON"
+
+
+@compiles(BigInteger, "sqlite")
+def _bigint_as_integer(_type: BigInteger, _compiler: TypeCompiler, **_kw: Any) -> str:
+    """Автоинкремент в SQLite есть только у INTEGER PRIMARY KEY (журнал правок)."""
+    return "INTEGER"
 
 
 class MemoryStorage:
