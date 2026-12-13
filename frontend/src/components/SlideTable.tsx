@@ -2,7 +2,7 @@
 import { useCallback } from 'react'
 import type { Item, Segment } from '../api/types'
 import { parseNumber } from '../lib/numbers'
-import { plain } from '../lib/ops'
+import { plain, tableFits } from '../lib/ops'
 import { ItemTools } from './ItemTools'
 import { field, type Actions, type KindProperties } from './slideParts'
 
@@ -47,7 +47,7 @@ function ColumnTools({ items, c, actions }: Readonly<ColumnProperties>) {
   }, [setItems, items, c])
   return (
     <span className="item-tools">
-      {n < MAX_CELLS && (
+      {n < MAX_CELLS && tableFits(n + 1, items.length - 1) && (
         <button type="button" className="item-add" title="Добавить столбец" aria-label={`Добавить столбец после ${String(c + 2)}-го`} onClick={add}>
           <span aria-hidden="true">+</span>
         </button>

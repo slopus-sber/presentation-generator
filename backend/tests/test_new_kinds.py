@@ -119,3 +119,55 @@ def test_quote_keeps_author() -> None:
     [slide] = slides
     assert slide.kind == "quote"
     assert slide.items[0].value[0].text == "Министр"
+
+
+# Подписи на пределе длины из prompts/kinds_rules.txt: проверка генератора
+# меряет слайд той же раскладкой, что и выгрузка (pptx_extra).
+_WIDE = "Показатель 2025 | Показатель 2024 | Показатель 2023 | Изменение"
+
+
+def _table(head: str, cell: str, rows: int) -> list[dict[str, str]]:
+    n = head.count("|") + 1
+    return [{"value": "Территория", "text": head}] + [
+        {"value": f"Муниципальный округ {k}", "text": " | ".join([cell] * n)}
+        for k in range(rows)
+    ]
+
+
+def test_wide_table_that_does_not_fit_goes_back_to_model() -> None:
+    ch, slides = _slides("table", _table(_WIDE, "работа без доплаты", 7))
+    [slide] = slides
+    # строки не выброшены: замечание мягкое, модель переделывает слайд
+    assert slide.kind == "table"
+    assert len(slide.items) == 8
+    assert any("таблица не помещается" in s for s in ch.soft)
+    assert ch.bad == {1}
+
+
+def test_tables_that_fit_pass() -> None:
+    for items in (
+        _table(_WIDE, "работа без доплаты", 5),
+        _table("2023 | 2024 | 2025 | Итог", "есть", 7),
+        _table("Было | Стало", "работа без доплаты", 7),
+    ):
+        ch, _ = _slides("table", items)
+        assert not ch.soft, items
+
+
+def _blocks(numbers: int) -> list[dict[str, str]]:
+    caption = "педагогов прошли курсы повышения квалиф"  # 40 символов
+    return [{"value": "1 240", "text": caption} for _ in range(numbers)] + [
+        {"value": "", "text": "Курсы прошли все школы округа"}
+    ]
+
+
+def test_three_number_blocks_go_back_to_model() -> None:
+    ch, slides = _slides("blocks", _blocks(3))
+    assert slides[0].kind == "blocks"
+    assert any("не помещаются в блоки" in s for s in ch.soft)
+
+
+def test_two_number_blocks_fit() -> None:
+    ch, slides = _slides("blocks", _blocks(2))
+    assert slides[0].kind == "blocks"
+    assert not ch.soft

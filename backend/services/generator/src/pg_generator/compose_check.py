@@ -27,6 +27,7 @@ from .compose_rules import (
     is_glued,
 )
 from .facts import FACT_TOKEN_RE, normalize_refs, strip_marks
+from .pptx_extra import blocks_fit, table_fits
 from .privacy import SLIDE_LABELS, PiiMap
 
 
@@ -473,6 +474,11 @@ def _checked_table(
     table = _table_items(items, where, ch)
     if table is None or len(table) < SPECS["table"].min_items:
         return "bullets", _table_lines(items)[: SPECS["bullets"].max_items]
+    if not table_fits(table):
+        ch.soft.append(
+            f"{where}: таблица не помещается на слайд — оставь до 5 самых важных "
+            "строк или сократи названия столбцов и ячейки"
+        )
     return "table", table
 
 
@@ -546,6 +552,12 @@ def _mixed(
     if len(numbers) < n_min or problem or not (explained or fits_plain):
         return "bullets", _as_bullets(items)
     if explained:
+        if kind == "blocks" and not blocks_fit(numbers + texts):
+            ch.soft.append(
+                f"{where}: цифры с подписями не помещаются в блоки — оставь "
+                "одну или две цифры с короткими подписями, остальное перенеси "
+                "в пояснения"
+            )
         return kind, numbers + texts
     return plain_kind, numbers[: SPECS[plain_kind].max_items]
 

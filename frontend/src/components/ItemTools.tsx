@@ -1,7 +1,7 @@
 // Copyright (c) 2026 SLOPUS Team
 import { useCallback } from 'react'
 import type { Slide } from '../api/types'
-import { KIND_ITEMS } from '../lib/ops'
+import { canAddAfter, KIND_ITEMS } from '../lib/ops'
 import type { Actions } from './slideParts'
 
 // Кнопки пункта при правке слайда: «+» на стыке с соседним пунктом добавляет новый сразу после этого,
@@ -33,7 +33,7 @@ export function ItemTools({ slide, i, actions, position = i + 1 }: Readonly<Prop
   const removeLabel = add.replace('Добавить', 'Удалить')
   return (
     <span className="item-tools">
-      {n < spec.max && (
+      {canAddAfter(slide, i) && (
         <button type="button" className="item-add" title={add} aria-label={`${add} после номера ${String(position)}`} onClick={insert}>
           <span aria-hidden="true">+</span>
         </button>

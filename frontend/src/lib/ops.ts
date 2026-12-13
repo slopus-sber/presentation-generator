@@ -163,6 +163,29 @@ export function splitMixed(items: Item[]) {
   return { numbers, notes }
 }
 
+// Сверх этого слайд не помещается и в скачанной презентации (pptx_extra.table_fits, blocks_fit):
+// при 3–4 столбцах таблицы — 5 строк, на слайде «цифры и пояснения» — 2 цифры.
+export const WIDE_TABLE = { columns: 3, rows: 5 }
+export const BLOCK_NUMBERS_MAX = 2
+
+/** Поместится ли таблица с columns столбцами после первого и rows строками без шапки. */
+export const tableFits = (columns: number, rows: number) => columns < WIDE_TABLE.columns || rows <= WIDE_TABLE.rows
+
+/** Можно ли добавить пункт после index-го: пунктов меньше предела, и слайд ещё поместится. */
+export function canAddAfter(slide: Slide, index: number): boolean {
+  if (slide.items.length >= (KIND_ITEMS[slide.kind]?.max ?? 1)) {
+    return false
+  }
+  if (slide.kind === 'table') {
+    return tableFits(slide.items[0]?.cells?.length ?? 0, slide.items.length)
+  }
+  const current = slide.items[index]
+  if (slide.kind === 'blocks' && current && !isNote(current)) {
+    return splitMixed(slide.items).numbers.length < BLOCK_NUMBERS_MAX
+  }
+  return true
+}
+
 /** Есть ли в пункте хоть какой-то текст, включая ячейки таблицы. */
 const filled = (it: Item) => [it.value, it.text, ...(it.cells ?? [])].some(p => plain(p).trim())
 
