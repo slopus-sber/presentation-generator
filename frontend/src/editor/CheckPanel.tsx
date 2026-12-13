@@ -2,12 +2,13 @@
 import { useCallback, useEffect, useRef } from 'react'
 import type { CheckEntry, CheckReport } from '../api/types'
 import { KIND_LABEL, entryKey } from '../lib/check'
+import { classes } from '../components/slide-classes'
 import { plural } from '../lib/plural'
 
 // Отчёт проверки: что на слайдах не подтверждено докладом и почему, ниже — что подтверждено
 // и каким фрагментом доклада. Отметки на слайдах и этот отчёт описывают одно и то же.
 
-type Props = {
+interface Properties {
   report: CheckReport | null
   entries: CheckEntry[]
   focus: string | null
@@ -15,7 +16,7 @@ type Props = {
   onClose: () => void
 }
 
-function Summary({ report, total, bad }: { report: CheckReport | null; total: number; bad: number }) {
+function Summary({ report, total, bad }: Readonly<{ report: CheckReport | null; total: number; bad: number }>) {
   if (!report) {
     return <p className="check-sum">Проверка цифр, дат и фамилий появится у новых презентаций. Чтобы проверить эту, создайте её заново из того же доклада.</p>
   }
@@ -40,33 +41,33 @@ function Summary({ report, total, bad }: { report: CheckReport | null; total: nu
   )
 }
 
-function Entry({ e, focused, onSelect }: { e: CheckEntry; focused: boolean; onSelect: (i: number) => void }) {
-  const ref = useRef<HTMLLIElement>(null)
+function Entry({ entry, focused, onSelect }: Readonly<{ entry: CheckEntry; focused: boolean; onSelect: (index: number) => void }>) {
+  const row = useRef<HTMLLIElement>(null)
   const select = useCallback(() => {
-    onSelect(e.slide - 1)
-  }, [onSelect, e.slide])
+    onSelect(entry.slide - 1)
+  }, [onSelect, entry.slide])
   useEffect(() => {
     if (focused) {
-      ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+      row.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
     }
   }, [focused])
   return (
-    <li ref={ref}>
-      <button type="button" className={`check-row${e.ok ? ' ok' : ''}${focused ? ' focus' : ''}`} onClick={select}>
-        <span className="check-val">{e.text}</span>
+    <li ref={row}>
+      <button type="button" className={classes('check-row', entry.ok && 'ok', focused && 'focus')} onClick={select}>
+        <span className="check-val">{entry.text}</span>
         <span className="check-kind">
-          {KIND_LABEL[e.kind]} · слайд {e.slide}
+          {KIND_LABEL[entry.kind]} · слайд {entry.slide}
         </span>
-        <span className="check-note">{e.note}</span>
-        {e.quote !== '' && <q className="check-quote">{e.quote}</q>}
+        <span className="check-note">{entry.note}</span>
+        {entry.quote !== '' && <q className="check-quote">{entry.quote}</q>}
       </button>
     </li>
   )
 }
 
-export function CheckPanel({ report, entries, focus, onSelect, onClose }: Props) {
-  const bad = entries.filter((e) => !e.ok)
-  const good = entries.filter((e) => e.ok)
+export function CheckPanel({ report, entries, focus, onSelect, onClose }: Readonly<Properties>) {
+  const bad = entries.filter(entry => !entry.ok)
+  const good = entries.filter(entry => entry.ok)
   return (
     <aside className="chat check" aria-label="Проверка по докладу">
       <div className="chat-head">
@@ -81,8 +82,8 @@ export function CheckPanel({ report, entries, focus, onSelect, onClose }: Props)
           <>
             <h3 className="check-h">Не подтверждено</h3>
             <ul className="check-list">
-              {bad.map((e) => (
-                <Entry key={entryKey(e)} e={e} focused={focus === entryKey(e)} onSelect={onSelect} />
+              {bad.map(entry => (
+                <Entry key={entryKey(entry)} entry={entry} focused={focus === entryKey(entry)} onSelect={onSelect} />
               ))}
             </ul>
           </>
@@ -94,8 +95,8 @@ export function CheckPanel({ report, entries, focus, onSelect, onClose }: Props)
             </summary>
             <p className="check-hint">У каждого значения — фрагмент доклада, откуда оно взято.</p>
             <ul className="check-list">
-              {good.map((e) => (
-                <Entry key={entryKey(e)} e={e} focused={focus === entryKey(e)} onSelect={onSelect} />
+              {good.map(entry => (
+                <Entry key={entryKey(entry)} entry={entry} focused={focus === entryKey(entry)} onSelect={onSelect} />
               ))}
             </ul>
           </details>
