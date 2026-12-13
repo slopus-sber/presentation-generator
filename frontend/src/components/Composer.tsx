@@ -56,7 +56,7 @@ function PromptField({ prompt, busy, onChange, onSubmit }: Readonly<PromptProper
         onChange={onChange}
         onKeyDown={keyDown}
         placeholder="Напишите тему одной фразой или вставьте текст доклада"
-        rows={4}
+        rows={3}
         disabled={busy}
       />
     </>
@@ -89,8 +89,9 @@ function ComposerBar({ slides, busy, showSpeaker, voice, onFiles, onSlides, onSh
   )
   return (
     <div className="composer-bar">
-      <button type="button" className="btn ghost" onClick={pick} disabled={busy}>
-        <span className="clip" aria-hidden="true" /> Прикрепить файлы
+      <button type="button" className="btn ghost" aria-label="Прикрепить файлы" onClick={pick} disabled={busy}>
+        <span className="clip" aria-hidden="true" />
+        <span>Прикрепить<span className="file-word"> файлы</span></span>
       </button>
       <input ref={input} type="file" accept={ACCEPT} multiple hidden onChange={picked} />
       <SlidesPicker slides={slides} busy={busy} onChange={onSlides} />
@@ -101,9 +102,9 @@ function ComposerBar({ slides, busy, showSpeaker, voice, onFiles, onSlides, onSh
       )}
       <div className="composer-actions">
         {voice && <VoiceButton state={voice.state} disabled={busy} onToggle={voice.toggle} />}
-        <button className="btn primary send" type="submit" disabled={busy}>
+        <button className="btn primary send" aria-label={busy ? 'Создаём…' : 'Создать презентацию'} type="submit" disabled={busy}>
           {busy && 'Создаём…'}
-          {!busy && 'Создать презентацию'}
+          {!busy && 'Создать'}
         </button>
       </div>
     </div>

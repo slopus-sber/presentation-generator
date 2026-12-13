@@ -5,44 +5,23 @@ import { api, errorText } from '../api/http'
 import { Composer, type ComposerValue } from '../components/Composer'
 import { Header } from '../components/Header'
 
-// Три шага от темы до файла: человек сразу видит, где он и что будет дальше.
-function Guide() {
-  return (
-    <ol className="guide" aria-label="Как это работает">
-      <li className="now">
-        <b>Опишите задачу</b>
-        <span>Тема, текст доклада или файлы</span>
-      </li>
-      <li>
-        <b>Проверьте слайды</b>
-        <span>Правьте на слайде или попросите ассистента</span>
-      </li>
-      <li>
-        <b>Скачайте</b>
-        <span>Файл для PowerPoint, готовый к выступлению</span>
-      </li>
-    </ol>
-  )
-}
-
-// Описание сервиса под формой: статичный текст.
 function About() {
   return (
     <section className="features" aria-label="Возможности">
       <div>
-        <span className="feat-ico f-doc" aria-hidden="true" />
-        <h2>По докладу или по теме</h2>
-        <p>Прикрепите доклад — слайды соберутся по нему. Доклада нет — напишите тему, и содержание подготовит ассистент.</p>
+        <span className="feat-ico f-brand" aria-hidden="true" />
+        <h2>Редактирование</h2>
+        <p>Правьте слайды на сайте или в PowerPoint.</p>
       </div>
       <div>
-        <span className="feat-ico f-brand" aria-hidden="true" />
-        <h2>Фирменный стиль министерства</h2>
-        <p>Шрифт, цвета и логотип — как в фирменном стиле министерства. Файл открывается в PowerPoint, весь текст можно править.</p>
+        <span className="feat-ico f-doc" aria-hidden="true" />
+        <h2>Текст выступления</h2>
+        <p>Скачайте речь для каждого слайда в одном файле Word.</p>
       </div>
       <div>
         <span className="feat-ico f-lock" aria-hidden="true" />
-        <h2>Без персональных данных</h2>
-        <p>ФИО, телефоны и адреса почты из ваших материалов не покидают сервис.</p>
+        <h2>Защита данных</h2>
+        <p>Скроем имена и контакты перед отправкой ассистенту.</p>
       </div>
     </section>
   )
@@ -73,9 +52,8 @@ export function Landing() {
       <Header />
       <main>
         <section className="hero">
-          <h1>Презентация по докладу или по теме — за пару минут</h1>
-          <p className="lead">Опишите, о чём выступление, — слайды соберутся сами. Потом их можно поправить и скачать для PowerPoint.</p>
-          <Guide />
+          <h1>Из доклада <span className="hero-accent">в презентацию</span></h1>
+          <p className="lead">Прикрепите файл или напишите тему. Ассистент создаст презентацию в фирменном стиле Министерства образования Свердловской области.</p>
           <Composer value={value} onChange={setValue} onSubmit={submit} busy={busy} error={error} />
         </section>
 
