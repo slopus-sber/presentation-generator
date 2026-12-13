@@ -214,10 +214,12 @@ export function Admin() {
       )}
       {view === 'login' && <AdminLogin onDone={loggedIn} />}
       {view === 'users' && (
-        <main className="wrap">
-          <h1 className="auth-title">Пользователи</h1>
+        <main className="wrap admin-panel">
+          <h1>Пользователи</h1>
           <p className="hint">Заблокированный пользователь не может войти, а открытые им страницы сразу перестают работать. Его презентации сохраняются.</p>
-          <UserTable users={users} onChange={load} />
+          <div className="admin-table">
+            <UserTable users={users} onChange={load} />
+          </div>
         </main>
       )}
     </div>

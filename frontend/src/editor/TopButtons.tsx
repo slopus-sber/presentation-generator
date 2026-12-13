@@ -17,8 +17,8 @@ export function ShareButton({ project, onSharing }: Readonly<{ project: Project;
   const sharing = useMemo<Sharing>(() => ({ role: project.role, access: project.access, share_token: project.share_token }), [project.role, project.access, project.share_token])
   return (
     <>
-      <button type="button" className={classes('btn ghost small', project.access !== 'private' && 'on')} onClick={show} aria-haspopup="dialog">
-        <span className="ico i-share" aria-hidden="true" /> Поделиться
+      <button type="button" className={classes('btn ghost small', project.access !== 'private' && 'on')} onClick={show} title="Поделиться" aria-haspopup="dialog">
+        <span className="ico i-share" aria-hidden="true" /> <span className="action-text">Поделиться</span>
       </button>
       {open && <ShareDialog projectId={project.id} sharing={sharing} onChange={onSharing} onClose={hide} />}
     </>
@@ -59,8 +59,8 @@ export function CheckButton({ open, enabled, flagged, onToggle }: Readonly<{ ope
 
 export function ChatButton({ open, onToggle }: Readonly<{ open: boolean; onToggle: () => void }>) {
   return (
-    <button id="chat-toggle" type="button" className={classes('btn ghost small', open && 'on')} onClick={onToggle} aria-pressed={open}>
-      <span className="ico i-chat" aria-hidden="true" /> Ассистент
+    <button id="chat-toggle" type="button" title="Ассистент" className={classes('btn ghost small', open && 'on')} onClick={onToggle} aria-pressed={open}>
+      <span className="ico i-chat" aria-hidden="true" /> <span className="action-text">Ассистент</span>
     </button>
   )
 }

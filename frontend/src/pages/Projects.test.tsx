@@ -50,7 +50,7 @@ describe('Projects: разделы', () => {
       project('b', { role: 'viewer', status: 'generating' }),
     ])
     await show()
-    expect(screen.getByText('Мои')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Мои', level: 2 })).toBeTruthy()
     expect(screen.getByText('Доступные по ссылке')).toBeTruthy()
     expect(screen.getByText(/открыт доступ по ссылке/u)).toBeTruthy()
     expect(screen.getByText(/только просмотр/u)).toBeTruthy()
