@@ -539,22 +539,31 @@ def _as_item(it: object) -> dict[str, Any]:
 
 def _number_ok(kind: str, item: Item, where: str, ch: Checker) -> bool:
     """Пункт с цифрой: ссылка на факт в value и подпись без чисел."""
+    error = _number_error(kind, item, ch.mode)
+    if error:
+        ch.errors.append(f"{where}: {error}")
+    return not error
+
+
+def _number_error(kind: str, item: Item, mode: str) -> str:
+    """Первая ошибка пункта с цифрой; пусто — ошибок нет."""
     value_facts = {s.fact for s in item.value if s.fact}
-    if any(s.fact in value_facts for s in item.text):
-        ch.errors.append(
-            f"{where}: в подписи повторено число из value — оставь его только в value"
-        )
-        return False
-    if ch.mode == "grounded" and not any(s.fact for s in item.value):
-        ch.errors.append(f"{where}: в value нужна ровно одна ссылка вида {{F-n}}")
-        return False
-    if (
-        kind in {"chart", "pie", "progress", "line", "insights"}
-        and parse_value(_joined(item.value).strip()) is None
-    ):
-        ch.errors.append(f"{where}: для диаграммы нужно число, а не дата")
-        return False
-    return True
+    checks = (
+        (
+            any(s.fact in value_facts for s in item.text),
+            "в подписи повторено число из value — оставь его только в value",
+        ),
+        (
+            mode == "grounded" and not any(s.fact for s in item.value),
+            "в value нужна ровно одна ссылка вида {F-n}",
+        ),
+        (
+            kind in {"chart", "pie", "progress", "line", "insights"}
+            and parse_value(_joined(item.value).strip()) is None,
+            "для диаграммы нужно число, а не дата",
+        ),
+    )
+    return next((message for bad, message in checks if bad), "")
 
 
 def _date_ok(item: Item, where: str, ch: Checker) -> bool:
@@ -581,8 +590,12 @@ def _item(
     value = ch.segments(_s(it.get("value")), f"{where}, значение {k}")
     if text is None or value is None:
         return None
-    item = Item(value=value, text=text)
-    rule = _item_rule(spec.value, k, value)
+    return _valued_item(kind, k, Item(value=value, text=text), where, ch)
+
+
+def _valued_item(kind: str, k: int, item: Item, where: str, ch: Checker) -> Item | None:
+    """Пункт по правилу значения его вида; None — значение не подошло."""
+    rule = _item_rule(SPECS[kind].value, k, item.value)
     if rule in _TEXT_RULES:
         return _text_item(kind, rule, item)
     return item if _value_ok(kind, rule, item, f"{where}, пункт {k}", ch) else None
@@ -630,8 +643,19 @@ TABLE_CELL_CHARS = 40
 def _table_row(k: int, it: dict[str, Any], where: str, ch: Checker) -> Item | None:
     """Строка таблицы: value — первый столбец, text — ячейки через «|»."""
     value = ch.segments(_s(it.get("value")), f"{where}, строка {k}")
+    cells = _table_cells(k, _s(it.get("text")), where, ch)
+    if value is None or cells is None:
+        return None
+    empty = not _joined(value).strip() and not any(_joined(c).strip() for c in cells)
+    return None if empty else Item(value=_cap(value), cells=cells)
+
+
+def _table_cells(
+    k: int, raw_text: str, where: str, ch: Checker
+) -> list[list[Segment]] | None:
+    """Ячейки строки таблицы после первого столбца; None — ячейка с ошибкой."""
     cells: list[list[Segment]] = []
-    for c, raw in enumerate(_s(it.get("text")).split(CELL_SEP), 2):
+    for c, raw in enumerate(raw_text.split(CELL_SEP), 2):
         cell = ch.segments(raw.strip(), f"{where}, строка {k}, столбец {c}")
         if cell is None:
             return None
@@ -642,11 +666,7 @@ def _table_row(k: int, it: dict[str, Any], where: str, ch: Checker) -> Item | No
                 f"поместится до {TABLE_CELL_CHARS * 3 // 4}"
             )
         cells.append(cell)
-    if value is None:
-        return None
-    if not _joined(value).strip() and not any(_joined(c).strip() for c in cells):
-        return None
-    return Item(value=_cap(value), cells=cells)
+    return cells
 
 
 def _table_items(items: list[Item], where: str, ch: Checker) -> list[Item] | None:
@@ -696,9 +716,7 @@ def _value_ok(kind: str, rule: str, item: Item, where: str, ch: Checker) -> bool
         return False
     if rule == "number":
         return _number_ok(kind, item, where, ch)
-    if kind == "timeline":
-        return _date_ok(item, where, ch)
-    return True
+    return kind != "timeline" or _date_ok(item, where, ch)
 
 
 def _items(
@@ -738,22 +756,36 @@ def _checked(
     kind: SlideKind, items: list[Item], where: str, ch: Checker
 ) -> tuple[SlideKind, list[Item]]:
     """Итоговый вид по проверенным пунктам: данных на рисунок может не хватить."""
-    spec = SPECS[kind]
     if kind == "table":
-        table = _table_items(items, where, ch)
-        if table is None or len(table) < spec.min_items:
-            return "bullets", _table_lines(items)[: SPECS["bullets"].max_items]
-        return kind, table
+        return _checked_table(items, where, ch)
     if kind == "quote":
         items = [i for i in items if _has(i.text)]
-    if spec.value == "mixed":
+    if SPECS[kind].value == "mixed":
         return _mixed(kind, items, where, ch)
-    if len(items) < spec.min_items or (
+    return _checked_plain(kind, items, where, ch)
+
+
+def _checked_table(
+    items: list[Item], where: str, ch: Checker
+) -> tuple[SlideKind, list[Item]]:
+    """Таблица, если строк хватает; иначе — список из строк таблицы."""
+    table = _table_items(items, where, ch)
+    if table is None or len(table) < SPECS["table"].min_items:
+        return "bullets", _table_lines(items)[: SPECS["bullets"].max_items]
+    return "table", table
+
+
+def _checked_plain(
+    kind: SlideKind, items: list[Item], where: str, ch: Checker
+) -> tuple[SlideKind, list[Item]]:
+    """Слайд выбранного вида или список, если пунктов мало или цифры не сходятся."""
+    too_few = len(items) < SPECS[kind].min_items or (
         kind == "focus" and not _joined(items[0].value).strip()
-    ):
-        return "bullets", _as_bullets(items)
-    if problem := _numbers_problem(kind, items):
+    )
+    problem = "" if too_few else _numbers_problem(kind, items)
+    if problem:
         ch.errors.append(f"{where}: {problem}")
+    if too_few or problem:
         return "bullets", _as_bullets(items)
     return kind, items
 
@@ -782,9 +814,7 @@ def _numbers_problem(kind: str, items: list[Item]) -> str:
             "в диаграмме величины разного порядка — маленьких столбцов не будет "
             "видно; оставь сопоставимые величины или выбери другой вид"
         )
-    if kind == "pie":
-        return _pie_problem(items)
-    return ""
+    return _pie_problem(items) if kind == "pie" else ""
 
 
 # Сколько цифр и пояснений бывает на слайдах «цифры и пояснения» и
@@ -804,16 +834,19 @@ def _mixed(
     numbers = [i for i in items if _has(i.value)][:n_max]
     texts = [i for i in items if not _has(i.value)][:t_max]
     plain_kind: SlideKind = "kpi" if kind == "blocks" else "chart"
-    if len(numbers) < n_min:
+    problem = ""
+    if len(numbers) >= n_min and kind == "insights":
+        problem = _numbers_problem(kind, numbers)
+        if problem:
+            ch.errors.append(f"{where}: {problem}")
+    # Без пояснений — карточки цифр или диаграмма, если цифр на них хватает.
+    explained = len(texts) >= t_min
+    fits_plain = SPECS[plain_kind].min_items <= len(numbers)
+    if len(numbers) < n_min or problem or not (explained or fits_plain):
         return "bullets", _as_bullets(items)
-    if kind == "insights" and (problem := _numbers_problem(kind, numbers)):
-        ch.errors.append(f"{where}: {problem}")
-        return "bullets", _as_bullets(items)
-    if len(texts) < t_min:
-        if SPECS[plain_kind].min_items <= len(numbers):
-            return plain_kind, numbers[: SPECS[plain_kind].max_items]
-        return "bullets", _as_bullets(items)
-    return kind, numbers + texts
+    if explained:
+        return kind, numbers + texts
+    return plain_kind, numbers[: SPECS[plain_kind].max_items]
 
 
 # Сумма долей круговой диаграммы в процентах: источник округляет доли,
@@ -827,10 +860,9 @@ def _pie_problem(items: list[Item]) -> str:
     values = [parse_value(_joined(i.value).strip()) or 0.0 for i in items]
     if any(v <= 0 for v in values):
         return "в круговой диаграмме нужны положительные части целого"
-    if unit_key(_joined(items[0].value)) != "%":
-        return ""
     total = sum(values)
-    if not _PIE_PERCENT_MIN <= total <= _PIE_PERCENT_MAX:
+    percent = unit_key(_joined(items[0].value)) == "%"
+    if percent and not _PIE_PERCENT_MIN <= total <= _PIE_PERCENT_MAX:
         return (
             f"доли круговой диаграммы в сумме дают {total:g} %, а не 100 % — "
             "возьми все части одного целого или выбери другой вид"

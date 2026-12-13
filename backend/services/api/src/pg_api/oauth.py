@@ -164,30 +164,51 @@ async def identity(
     return f"{provider}:{uid}", str(name)[:200]
 
 
-@router.get("/{provider}/callback")
-async def callback(provider: Provider, request: Request) -> RedirectResponse:
-    """Проверяет ответ провайдера и переносит проекты гостя в аккаунт."""
-    params = request.query_params
+async def _pending(
+    provider: Provider, request: Request
+) -> tuple[str, str, str] | RedirectResponse:
+    """Начатый этим браузером вход: verifier, куда вернуться и state; иначе — отказ."""
     nonce = request.cookies.get("oauth_nonce")
-    state = params.get("state")
-    if not nonce or not state or not client_id(provider):
-        return failure("expired")
-    raw = await bus.r.getdel(key(provider, state, nonce))
-    if not raw:
+    state = request.query_params.get("state")
+    raw = None
+    if nonce and state and client_id(provider):
+        raw = await bus.r.getdel(key(provider, state, nonce))
+    if not raw or not state:
         return failure("expired")
     verifier, target, session = json.loads(raw)
     if session != str(auth.principal_from_cookie(request.cookies.get(auth.COOKIE))):
         return failure("expired", target)
+    return verifier, target, state
+
+
+async def _social(
+    provider: Provider, request: Request, pending: tuple[str, str, str]
+) -> tuple[str, str] | RedirectResponse:
+    """Id и имя пользователя у провайдера; отказ или сбой — переход с причиной."""
+    verifier, target, state = pending
+    params = request.query_params
     if params.get("error") or not params.get("code"):
-        return failure(
-            "cancelled" if params.get("error") == "access_denied" else "failed", target
-        )
+        reason = "cancelled" if params.get("error") == "access_denied" else "failed"
+        return failure(reason, target)
     try:
-        social_id, name = await identity(
+        return await identity(
             provider, params["code"], verifier, state, params.get("device_id", "")
         )
     except (httpx.HTTPError, KeyError, TypeError, ValueError):
         return failure("failed", target)
+
+
+@router.get("/{provider}/callback")
+async def callback(provider: Provider, request: Request) -> RedirectResponse:
+    """Проверяет ответ провайдера и переносит проекты гостя в аккаунт."""
+    pending = await _pending(provider, request)
+    if isinstance(pending, RedirectResponse):
+        return pending
+    target = pending[1]
+    found = await _social(provider, request, pending)
+    if isinstance(found, RedirectResponse):
+        return found
+    social_id, name = found
 
     response = RedirectResponse(
         target,
