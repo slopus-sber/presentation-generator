@@ -1,5 +1,6 @@
 // Copyright (c) 2026 SLOPUS Team
 import type { Deck, Item, Op, Segment, Slide, SlideKind } from '../api/types'
+import { parseNumber, unitKey } from './numbers'
 import { AXIS_KINDS, EXPORT_MIN, KIND_ITEMS, MIXED_KINDS, NUMBER_KINDS } from './slide-kinds'
 
 export { KIND_ITEMS, KIND_LABEL, MIXED_KINDS } from './slide-kinds'
@@ -139,19 +140,6 @@ export function blankItem(): Item {
   return { id: newId(), text: [], value: [] }
 }
 
-/** Число из текста так же, как его читает генератор (pg_core.numbers.parse_value): «1 742,5 %» → 1742.5. */
-export function parseNumber(raw: string): number | null {
-  if (/^\d{1,2}\.\d{1,2}\.\d{2,4}$/u.test(raw.trim())) {
-    return null
-  }
-  const m = /^\s*[-−]?(?:\d{1,3}(?:[\u0020\u00A0\u202F]\d{3})+|\d+)(?:[.,]\d+)?/u.exec(raw)
-  if (!m) {
-    return null
-  }
-  const n = Number(m[0].trim().replaceAll(/[\u0020\u00A0\u202F]/gu, '').replace(',', '.').replace('−', '-'))
-  return Number.isFinite(n) ? n : null
-}
-
 /**
  * Пояснение на слайде «цифры и пояснения» или «диаграмма с выводами»: пункт без цифры с подписью.
  * Новое пустое пояснение отличается от пустой цифры тем, что у него есть пустой фрагмент текста.
@@ -237,25 +225,6 @@ export function exportFallback(slide: Slide): string | null {
     return `${AS_LIST}заполните больше пунктов.`
   }
   return layoutProblem(slide.kind, items) ?? valuesProblem(slide.kind, items)
-}
-
-/** Единица после числа для сравнения, как pg_core.numbers.unit_key: «98,7 %» → «%», «1,4 млрд» → «млрд». */
-export function unitKey(raw: string): string {
-  const m = /^[-−]?(?:\d{1,3}(?:[\u0020\u00A0\u202F]\d{3})+|\d+)(?:[.,]\d+)?/u.exec(raw.trim())
-  const tail = (m ? raw.trim().slice(m[0].length) : '').trim().toLowerCase()
-  // Точки в конце снимаем циклом: регулярка /\.+$/ перебирает с возвратом на строках из точек
-  let end = tail.length
-  while (tail.endsWith('.', end)) {
-    end -= 1
-  }
-  const unit = tail.slice(0, end)
-  const same: [string, string][] = [
-    ['процент', '%'],
-    ['тыс', 'тыс'],
-    ['миллиард', 'млрд'],
-    ['миллион', 'млн'],
-  ]
-  return same.find(([p]) => unit.startsWith(p))?.[1] ?? unit
 }
 
 /** Столбцы диаграммы лежат горизонтально, если их много или подписи длинные (как в экспорте). */

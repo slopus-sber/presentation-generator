@@ -208,14 +208,15 @@ function ProjectCard({ p, onRemove }: Readonly<{ p: ProjectBrief; onRemove?: ((p
 }
 
 function ProjectGrid({ items, onRemove, withNew = false }: Readonly<{ items: ProjectBrief[]; onRemove?: (p: ProjectBrief) => void; withNew?: boolean }>) {
+  if (items.length === 0) {
+    return false
+  }
   return (
-    items.length > 0 && (
-      <ul className="grid">
-        {withNew && <NewCard />}
-        {items.map(p => (
-          <ProjectCard key={p.id} p={p} onRemove={onRemove} />
-        ))}
-      </ul>
-    )
+    <ul className="grid">
+      {withNew && <NewCard />}
+      {items.map(p => (
+        <ProjectCard key={p.id} p={p} onRemove={onRemove} />
+      ))}
+    </ul>
   )
 }

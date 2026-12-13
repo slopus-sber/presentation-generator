@@ -5,9 +5,9 @@ import type { ChatMessage, Project } from '../api/types'
 const RETRY_TEXT = 'Попробуй ещё раз.'
 
 // Причина последней ошибки генерации — сообщение ассистента с пометкой error.
-const lastError = (messages: ChatMessage[]) => messages.findLast((m) => m.role === 'assistant' && m.meta.error === true)?.text ?? ''
+const lastError = (messages: ChatMessage[]) => messages.findLast(message => message.role === 'assistant' && message.meta.error === true)?.text ?? ''
 
-type Props = {
+interface Properties {
   project: Project | null
   messages: ChatMessage[]
   chatOpen: boolean
@@ -17,7 +17,7 @@ type Props = {
 }
 
 // Документа нет и генерация не идёт: загрузка проекта или ошибка генерации с повтором.
-export function NoDeck({ project, messages, chatOpen, readOnly, onOpenChat, onRetry }: Props) {
+export function NoDeck({ project, messages, chatOpen, readOnly, onOpenChat, onRetry }: Readonly<Properties>) {
   const [retrying, setRetrying] = useState(false)
   const retry = useCallback(() => {
     setRetrying(true)
@@ -42,7 +42,8 @@ export function NoDeck({ project, messages, chatOpen, readOnly, onOpenChat, onRe
       {!readOnly && (
         <div className="gen-actions">
           <button type="button" className="btn primary" onClick={retry} disabled={retrying}>
-            {retrying ? 'Запускаем…' : 'Попробовать ещё раз'}
+            {retrying && 'Запускаем…'}
+            {!retrying && 'Попробовать ещё раз'}
           </button>
           {!chatOpen && (
             <button type="button" className="btn" onClick={onOpenChat}>

@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { Slide } from '../api/types'
+import { stubDialog } from '../test/dialog'
 import { slide } from '../test/factories'
 import { Slideshow } from './Slideshow'
 
@@ -12,19 +13,7 @@ vi.mock('../components/SlideView', () => ({ SlideView: ({ n }: { n: number }) =>
 const SLIDES: Slide[] = [slide('a'), { ...slide('b'), transition: 'fade' }, slide('c')]
 
 beforeAll(() => {
-  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
-    configurable: true,
-    value(this: HTMLDialogElement) {
-      this.open = true
-    },
-  })
-  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
-    configurable: true,
-    value(this: HTMLDialogElement) {
-      this.open = false
-      this.dispatchEvent(new Event('close'))
-    },
-  })
+  stubDialog()
 })
 
 afterEach(() => {

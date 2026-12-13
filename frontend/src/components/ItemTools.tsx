@@ -8,10 +8,15 @@ import type { Actions } from './slideParts'
 // «×» в углу удаляет пункт. Появляются при наведении на пункт и когда курсор в нём; лишних нет:
 // у полного слайда нет «+», у слайда с минимумом пунктов — «×».
 
-// num — номер пункта для подсказок, если он не i + 1 (у таблицы шапка не считается строкой)
-type Props = { slide: Slide; i: number; actions: Actions; num?: number }
+interface Properties {
+  slide: Slide
+  i: number
+  actions: Actions
+  // Номер пункта для подсказок, если он не i + 1 (у таблицы шапка не считается строкой).
+  position?: number
+}
 
-export function ItemTools({ slide, i, actions, num = i + 1 }: Props) {
+export function ItemTools({ slide, i, actions, position = i + 1 }: Readonly<Properties>) {
   const { insertAfter, removeItem } = actions
   const insert = useCallback(() => {
     insertAfter(i)
@@ -29,12 +34,12 @@ export function ItemTools({ slide, i, actions, num = i + 1 }: Props) {
   return (
     <span className="item-tools">
       {n < spec.max && (
-        <button type="button" className="item-add" title={add} aria-label={`${add} после номера ${String(num)}`} onClick={insert}>
+        <button type="button" className="item-add" title={add} aria-label={`${add} после номера ${String(position)}`} onClick={insert}>
           <span aria-hidden="true">+</span>
         </button>
       )}
       {n > spec.min && (
-        <button type="button" className="item-del" title={removeLabel} aria-label={`${removeLabel} ${String(num)}`} onClick={remove}>
+        <button type="button" className="item-del" title={removeLabel} aria-label={`${removeLabel} ${String(position)}`} onClick={remove}>
           <span aria-hidden="true">×</span>
         </button>
       )}

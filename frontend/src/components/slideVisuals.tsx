@@ -1,7 +1,8 @@
 // Copyright (c) 2026 SLOPUS Team
 import type { ReactNode } from 'react'
 import type { Item, Slide } from '../api/types'
-import { chartHorizontal, parseNumber, plain } from '../lib/ops'
+import { parseNumber } from '../lib/numbers'
+import { chartHorizontal, plain } from '../lib/ops'
 import { comparisonStyle } from '../lib/slideTypography'
 import { ItemTools } from './ItemTools'
 import { Table } from './SlideTable'
@@ -203,23 +204,24 @@ function Cards({ slide, editing, actions }: Readonly<KindProperties>) {
 function Focus({ slide, editing, actions }: Readonly<KindProperties>) {
   const { value, caption } = itemFields(editing, actions)
   const [main, ...points] = slide.items
+  if (!main) {
+    return false
+  }
   return (
-    main && (
-      <div className="sfocus">
-        <div className="main" data-item={main.id}>
-          {value(main, 0, { label: 'Главная цифра', placeholder: '0', className: 'fval' })}
-          {field(editing, { segs: main.text, set: v => { actions.setItem(0, { text: v }) }, label: 'Подпись к главной цифре', placeholder: 'подпись', className: 'fcap' })}
-        </div>
-        <ul className="points">
-          {points.map((it, index) => (
-            <li key={it.id} data-item={it.id} className={classes('point', index % 2 === 1 && 'alt')}>
-              {caption(it, index + 1, { label: 'Пояснение', placeholder: 'пояснение', className: 'ftext', enter: true })}
-              {editing && <ItemTools slide={slide} i={index + 1} actions={actions} />}
-            </li>
-          ))}
-        </ul>
+    <div className="sfocus">
+      <div className="main" data-item={main.id}>
+        {value(main, 0, { label: 'Главная цифра', placeholder: '0', className: 'fval' })}
+        {field(editing, { segs: main.text, set: v => { actions.setItem(0, { text: v }) }, label: 'Подпись к главной цифре', placeholder: 'подпись', className: 'fcap' })}
       </div>
-    )
+      <ul className="points">
+        {points.map((it, index) => (
+          <li key={it.id} data-item={it.id} className={classes('point', index % 2 === 1 && 'alt')}>
+            {caption(it, index + 1, { label: 'Пояснение', placeholder: 'пояснение', className: 'ftext', enter: true })}
+            {editing && <ItemTools slide={slide} i={index + 1} actions={actions} />}
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
@@ -262,11 +264,12 @@ const VISUALS: Partial<Record<Slide['kind'], (p: KindProperties) => ReactNode>> 
 /** Визуальный вид слайда в области содержимого контентного макета; для остальных видов — ничего. */
 export function SlideVisual({ slide, editing, actions }: Readonly<KindProperties>) {
   const Visual = VISUALS[slide.kind]
+  if (!Visual) {
+    return false
+  }
   return (
-    Visual && (
-      <div className="svisual">
-        <Visual slide={slide} editing={editing} actions={actions} />
-      </div>
-    )
+    <div className="svisual">
+      <Visual slide={slide} editing={editing} actions={actions} />
+    </div>
   )
 }

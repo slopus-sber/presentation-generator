@@ -2,8 +2,16 @@
 import { useCallback, useEffect, useRef, useState, type FocusEvent } from 'react'
 import { api, errorText } from '../api/http'
 import type { AccessMode, Sharing } from '../api/types'
+import { classes } from '../components/slide-classes'
 
-type Mode = { value: AccessMode; title: string; hint: string }
+// Сколько держится надпись «Скопировано», мс.
+const COPIED_MS = 2500
+
+interface Mode {
+  value: AccessMode
+  title: string
+  hint: string
+}
 
 const MODES: Mode[] = [
   { value: 'private', title: 'Только я', hint: 'Презентацию видите только вы' },
@@ -11,19 +19,19 @@ const MODES: Mode[] = [
   { value: 'edit', title: 'Все, у кого есть ссылка, — редактирование', hint: 'Могут править слайды и просить ассистента вместе с вами' },
 ]
 
-type Props = {
+interface Properties {
   projectId: string
   sharing: Sharing
-  onChange: (s: Sharing) => void
+  onChange: (sharing: Sharing) => void
   onClose: () => void
 }
 
-function ModeOption({ mode, on, onPick }: { mode: Mode; on: boolean; onPick: (m: AccessMode) => void }) {
+function ModeOption({ mode, on, onPick }: Readonly<{ mode: Mode; on: boolean; onPick: (access: AccessMode) => void }>) {
   const change = useCallback(() => {
     onPick(mode.value)
   }, [onPick, mode.value])
   return (
-    <label className={`share-mode${on ? ' on' : ''}`} aria-label={mode.title}>
+    <label className={classes('share-mode', on && 'on')} aria-label={mode.title}>
       <input type="radio" name="access" value={mode.value} checked={on} onChange={change} />
       <span>
         <b>{mode.title}</b>
@@ -33,11 +41,11 @@ function ModeOption({ mode, on, onPick }: { mode: Mode; on: boolean; onPick: (m:
   )
 }
 
-const selectAll = (e: FocusEvent<HTMLInputElement>) => {
-  e.target.select()
+const selectAll = (event: FocusEvent<HTMLInputElement>) => {
+  event.target.select()
 }
 
-function LinkBlock({ link, busy, onReset }: { link: string; busy: boolean; onReset: () => void }) {
+function LinkBlock({ link, busy, onReset }: Readonly<{ link: string; busy: boolean; onReset: () => void }>) {
   const [copied, setCopied] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const copy = useCallback(() => {
@@ -50,9 +58,9 @@ function LinkBlock({ link, busy, onReset }: { link: string; busy: boolean; onRes
         return
       }
       setCopied(true)
-      window.setTimeout(() => {
+      setTimeout(() => {
         setCopied(false)
-      }, 2500)
+      }, COPIED_MS)
     })()
   }, [link])
   return (
@@ -61,7 +69,8 @@ function LinkBlock({ link, busy, onReset }: { link: string; busy: boolean; onRes
       <div className="share-row">
         <input id="share-link" ref={input} readOnly value={link} onFocus={selectAll} />
         <button type="button" className="btn primary small" onClick={copy}>
-          {copied ? 'Скопировано' : 'Копировать'}
+          {copied && 'Скопировано'}
+          {!copied && 'Копировать'}
         </button>
       </div>
       <p className="hint">
@@ -85,8 +94,8 @@ function useSharing(projectId: string, onChange: (s: Sharing) => void) {
         setError(null)
         try {
           onChange(await action())
-        } catch (e) {
-          setError(errorText(e))
+        } catch (shareError) {
+          setError(errorText(shareError))
         } finally {
           setBusy(false)
         }
@@ -101,7 +110,7 @@ function useSharing(projectId: string, onChange: (s: Sharing) => void) {
     [run, projectId],
   )
   const reset = useCallback(() => {
-    if (window.confirm('Выдать новую ссылку? Старая перестанет работать, и все, кто открыл её, потеряют доступ.')) {
+    if (globalThis.confirm('Выдать новую ссылку? Старая перестанет работать, и все, кто открыл её, потеряют доступ.')) {
       run(() => api.resetLink(projectId))
     }
   }, [run, projectId])
@@ -109,21 +118,28 @@ function useSharing(projectId: string, onChange: (s: Sharing) => void) {
   return { busy, error, pick, reset }
 }
 
+// Ссылка-приглашение; без токена ссылки нет.
+function shareLink(token: string | null | undefined): string {
+  if (token === undefined || token === null || token === '') {
+    return ''
+  }
+  return api.shareUrl(token)
+}
+
 // Настройка доступа по ссылке. Видна только владельцу.
-export function ShareDialog({ projectId, sharing, onChange, onClose }: Props) {
+export function ShareDialog({ projectId, sharing, onChange, onClose }: Readonly<Properties>) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const token = sharing.share_token ?? ''
-  const link = token === '' ? '' : api.shareUrl(token)
+  const link = shareLink(sharing.share_token)
 
   // Диалог удаляется из DOM, и браузер не возвращает фокус сам — возвращаем туда,
   // где он был до открытия (кнопка «Поделиться»).
   const back = useRef(document.activeElement)
 
   useEffect(() => {
-    const d = dialog.current
+    const node = dialog.current
     const before = back.current
-    if (d && !d.open) {
-      d.showModal()
+    if (node && !node.open) {
+      node.showModal()
     }
     return () => {
       if (before instanceof HTMLElement) {
@@ -145,8 +161,8 @@ export function ShareDialog({ projectId, sharing, onChange, onClose }: Props) {
 
       <fieldset className="share-modes" disabled={busy}>
         <legend className="sr">Кто может открыть презентацию</legend>
-        {MODES.map((m) => (
-          <ModeOption key={m.value} mode={m} on={sharing.access === m.value} onPick={pick} />
+        {MODES.map(mode => (
+          <ModeOption key={mode.value} mode={mode} on={sharing.access === mode.value} onPick={pick} />
         ))}
       </fieldset>
 

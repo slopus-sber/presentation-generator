@@ -42,10 +42,10 @@ export function useLeaveWarning(unsaved: boolean) {
       event.preventDefault()
     }
     if (unsaved) {
-      window.addEventListener('beforeunload', onLeave)
+      globalThis.addEventListener('beforeunload', onLeave)
     }
     return () => {
-      window.removeEventListener('beforeunload', onLeave)
+      globalThis.removeEventListener('beforeunload', onLeave)
     }
   }, [unsaved])
 }

@@ -30,6 +30,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # --- runtime: только интерпретатор и готовое окружение ---
 # python:3.12-slim-bookworm
 FROM python@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS runtime
+LABEL maintainer="SLOPUS Team"
 
 RUN useradd --create-home --uid 1000 app
 WORKDIR /app

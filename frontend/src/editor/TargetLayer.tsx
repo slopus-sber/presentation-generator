@@ -210,27 +210,28 @@ export function TargetLayer({ root, slide, targets, picking, onToggle, onRemove 
   const { rect, hover, down, move, up, cancel } = usePointerPick(root, slide, onToggle)
   const selected = useMemo(() => new Set(targets.map(t => targetKey(t))), [targets])
   const base = root?.parentElement?.getBoundingClientRect()
+  if (!picking && boxes.length === 0) {
+    return false
+  }
   return (
-    (picking || boxes.length > 0) && (
-      <div className={classes('target-layer', picking && 'picking')}>
-        {picking && (
-          <div
-            className="tg-catcher"
-            onPointerDown={down}
-            onPointerMove={move}
-            onPointerUp={up}
-            onPointerCancel={cancel}
-            onPointerLeave={cancel}
-          />
-        )}
-        {picking &&
-          hover.map(b => <HoverView key={b.key} box={b} selected={selected.has(b.key)} tag={rect === undefined} />)}
-        {boxes.map(b => (
-          <BoxView key={b.key} box={b} onRemove={onRemove} />
-        ))}
-        {rect && base && <BandView rect={rect} base={base} />}
-      </div>
-    )
+    <div className={classes('target-layer', picking && 'picking')}>
+      {picking && (
+        <div
+          className="tg-catcher"
+          onPointerDown={down}
+          onPointerMove={move}
+          onPointerUp={up}
+          onPointerCancel={cancel}
+          onPointerLeave={cancel}
+        />
+      )}
+      {picking &&
+        hover.map(b => <HoverView key={b.key} box={b} selected={selected.has(b.key)} tag={rect === undefined} />)}
+      {boxes.map(b => (
+        <BoxView key={b.key} box={b} onRemove={onRemove} />
+      ))}
+      {rect && base && <BandView rect={rect} base={base} />}
+    </div>
   )
 }
 export type { Targets } from './useTargets'

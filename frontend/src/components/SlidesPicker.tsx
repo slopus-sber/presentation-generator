@@ -1,21 +1,33 @@
 // Copyright (c) 2026 SLOPUS Team
 import { useCallback, useRef, useState, type ChangeEvent } from 'react'
 import { useDismiss } from '../lib/useDismiss'
+import { classes } from './slide-classes'
 import { clampSlides as clamp, MAX_SLIDES, MIN_SLIDES, slidesOk } from './slidesLimits'
 
 // Сколько слайдов: «Автоматически» (0 — число выбирает нейросеть) или своё число.
 const MANUAL_DEFAULT = 10
 const DIGITS = 2
 
-type StepperProps = { value: number; onChange: (n: number) => void }
+interface StepperProperties {
+  value: number
+  onChange: (count: number) => void
+}
+
+// Набранное число; поле пустое — прежнее.
+function typedOr(text: string, value: number): number {
+  if (text === '') {
+    return value
+  }
+  return Number(text)
+}
 
 // Своё число: кнопки − и + и поле, в которое можно вписать число.
-function Stepper({ value, onChange }: StepperProps) {
+function Stepper({ value, onChange }: Readonly<StepperProperties>) {
   const [text, setText] = useState(String(value))
   const set = useCallback(
-    (n: number) => {
-      setText(String(n))
-      onChange(n)
+    (count: number) => {
+      setText(String(count))
+      onChange(count)
     },
     [onChange],
   )
@@ -26,10 +38,11 @@ function Stepper({ value, onChange }: StepperProps) {
     set(clamp(value + 1))
   }, [set, value])
   const typed = useCallback(
-    (e: ChangeEvent<HTMLInputElement>) => {
-      const digits = e.target.value.replaceAll(/\D/gu, '').slice(0, DIGITS)
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const digits = event.target.value.replaceAll(/\D/gu, '').slice(0, DIGITS)
       setText(digits)
-      if (digits !== '') {
+      // 0 значит «Автоматически»: набранный ноль не должен переключать режим.
+      if (Number(digits) > 0) {
         onChange(Number(digits))
       }
     },
@@ -37,7 +50,7 @@ function Stepper({ value, onChange }: StepperProps) {
   )
   // Число вне пределов поправляем, когда человек закончил ввод.
   const blur = useCallback(() => {
-    set(clamp(Number(text === '' ? value : text)))
+    set(clamp(typedOr(text, value)))
   }, [set, text, value])
   return (
     <div className="stepper">
@@ -52,11 +65,16 @@ function Stepper({ value, onChange }: StepperProps) {
   )
 }
 
-type OptionProps = { checked: boolean; label: string; hint: string; onPick: () => void }
+interface OptionProperties {
+  checked: boolean
+  label: string
+  hint: string
+  onPick: () => void
+}
 
-function Option({ checked, label, hint, onPick }: OptionProps) {
+function Option({ checked, label, hint, onPick }: Readonly<OptionProperties>) {
   return (
-    <label className={`slides-option${checked ? ' on' : ''}`}>
+    <label className={classes('slides-option', checked && 'on')}>
       <input type="radio" name="slides-mode" checked={checked} onChange={onPick} />
       <span className="menu-text">
         {label}
@@ -66,13 +84,33 @@ function Option({ checked, label, hint, onPick }: OptionProps) {
   )
 }
 
-type Props = { slides: number; busy: boolean; onChange: (n: number) => void }
+interface Properties {
+  slides: number
+  busy: boolean
+  onChange: (count: number) => void
+}
 
-export function SlidesPicker({ slides, busy, onChange }: Props) {
+// Своё число по умолчанию: при «Автоматически» — MANUAL_DEFAULT.
+function manualStart(slides: number): number {
+  if (slides === 0) {
+    return MANUAL_DEFAULT
+  }
+  return slides
+}
+
+// Надпись на кнопке: «авто» или число.
+function countLabel(slides: number): string {
+  if (slides === 0) {
+    return 'авто'
+  }
+  return String(slides)
+}
+
+export function SlidesPicker({ slides, busy, onChange }: Readonly<Properties>) {
   const [open, setOpen] = useState(false)
   // Последнее своё число: вернётся, если снова выбрать «Задать вручную».
-  const [manual, setManual] = useState(slides === 0 ? MANUAL_DEFAULT : slides)
-  const ref = useRef<HTMLDivElement>(null)
+  const [manual, setManual] = useState(() => manualStart(slides))
+  const menu = useRef<HTMLDivElement>(null)
   const close = useCallback(() => {
     setOpen(false)
     // Закрыли по Escape, не дописав число: поле уже не поправит его само.
@@ -80,9 +118,9 @@ export function SlidesPicker({ slides, busy, onChange }: Props) {
       onChange(clamp(slides))
     }
   }, [slides, onChange])
-  useDismiss(open, ref, close)
+  useDismiss(open, menu, close)
   const toggle = useCallback(() => {
-    setOpen((o) => !o)
+    setOpen(shown => !shown)
   }, [])
   const auto = slides === 0
   const pickAuto = useCallback(() => {
@@ -92,16 +130,16 @@ export function SlidesPicker({ slides, busy, onChange }: Props) {
     onChange(manual)
   }, [onChange, manual])
   const setNumber = useCallback(
-    (n: number) => {
-      setManual(n)
-      onChange(n)
+    (count: number) => {
+      setManual(count)
+      onChange(count)
     },
     [onChange],
   )
   return (
-    <div className="menu-wrap slides-picker" ref={ref}>
+    <div className="menu-wrap slides-picker" ref={menu}>
       <button type="button" className="btn ghost" aria-haspopup="dialog" aria-expanded={open} onClick={toggle} disabled={busy}>
-        Слайдов: <b>{auto ? 'авто' : slides}</b>
+        Слайдов: <b>{countLabel(slides)}</b>
         <span className="caret" aria-hidden="true" />
       </button>
       {open && (

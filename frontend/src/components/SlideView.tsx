@@ -193,20 +193,21 @@ function subtitlePlaceholder(kind: Slide['kind']): string {
 
 function Subtitle({ slide, edit }: Readonly<{ slide: Slide; edit?: EditProperties | undefined }>) {
   const editing = edit !== undefined
+  if (!editing && slide.subtitle.length === 0) {
+    return false
+  }
   return (
-    (editing || slide.subtitle.length > 0) && (
-      <div className="ssub-box" data-fit="">
-        {field(editing, {
-          segs: slide.subtitle,
-          set: segs => {
-            edit?.onChange({ ...slide, subtitle: segs })
-          },
-          label: 'Подзаголовок',
-          placeholder: subtitlePlaceholder(slide.kind),
-          className: 'ssub',
-        })}
-      </div>
-    )
+    <div className="ssub-box" data-fit="">
+      {field(editing, {
+        segs: slide.subtitle,
+        set: segs => {
+          edit?.onChange({ ...slide, subtitle: segs })
+        },
+        label: 'Подзаголовок',
+        placeholder: subtitlePlaceholder(slide.kind),
+        className: 'ssub',
+      })}
+    </div>
   )
 }
 

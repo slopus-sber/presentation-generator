@@ -109,13 +109,14 @@ function TransitionSelect({ slide, disabled, onTransition }: Readonly<Pick<Prope
 
 // Вид текущего слайда — только для справки: сменить его нельзя, другой вид — это новый слайд.
 function KindBadge({ slide }: Readonly<{ slide: Slide | null }>) {
+  if (slide === null) {
+    return false
+  }
   return (
-    slide !== null && (
-      <span className="kind-badge" title="Вид слайда не меняется. Нужен другой вид — добавьте новый слайд кнопкой «Слайд».">
-        <span className="tlabel">Вид слайда:</span>
-        <b>{KIND_LABEL[slide.kind]}</b>
-      </span>
-    )
+    <span className="kind-badge" title="Вид слайда не меняется. Нужен другой вид — добавьте новый слайд кнопкой «Слайд».">
+      <span className="tlabel">Вид слайда:</span>
+      <b>{KIND_LABEL[slide.kind]}</b>
+    </span>
   )
 }
 

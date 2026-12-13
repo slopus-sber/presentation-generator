@@ -1,7 +1,8 @@
 // Copyright (c) 2026 SLOPUS Team
 import { useCallback } from 'react'
 import type { Item, Segment, Slide } from '../api/types'
-import { blankNote, KIND_ITEMS, parseNumber, plain, splitMixed } from '../lib/ops'
+import { parseNumber } from '../lib/numbers'
+import { blankNote, KIND_ITEMS, plain, splitMixed } from '../lib/ops'
 import { ItemTools } from './ItemTools'
 import { barHeight, classes } from './slide-classes'
 import { field, itemFields, plainLength, type Actions, type KindProperties } from './slideParts'
@@ -97,7 +98,7 @@ interface NoteLook { label: string; className: string }
 /** Поле пояснения со своим Enter (новое пояснение) и Backspace в пустом поле (удалить). */
 function noteField({ editing, actions }: { editing: boolean; actions: Actions }, it: Item, index: number, { label, className }: NoteLook) {
   const set = (v: Segment[]) => { actions.setItem(index, { text: noteText(v) }) }
-  return field(editing, { segs: it.text, set: set, label: `${label} ${String(index + 1)}`, placeholder: label.toLowerCase(), className: className, extra: {
+  return field(editing, { set, className, segs: it.text, label: `${label} ${String(index + 1)}`, placeholder: label.toLowerCase(), extra: {
     onBackspaceEmpty: () => { actions.removeItem(index) },
     onEnter: segs => { actions.addItemAfter(index, noteText(segs)) },
   } })
@@ -110,12 +111,13 @@ function AddNote({ slide, actions, label }: Readonly<{ slide: Slide; actions: Ac
     setItems([...slide.items, blankNote()])
   }, [setItems, slide.items])
   const room = slide.items.length < (KIND_ITEMS[slide.kind]?.max ?? 0)
+  if (!room) {
+    return false
+  }
   return (
-    room && (
-      <button type="button" className="add-note" onClick={add}>
-        + {label}
-      </button>
-    )
+    <button type="button" className="add-note" onClick={add}>
+      + {label}
+    </button>
   )
 }
 
@@ -199,17 +201,18 @@ export function Insights({ slide, editing, actions }: Readonly<KindProperties>) 
 /** Цитата крупным белым текстом на синей заливке; автор — под ней (render_pptx._quote). */
 export function Quote({ slide, editing, actions }: Readonly<KindProperties>) {
   const [it] = slide.items
+  if (!it) {
+    return false
+  }
   return (
-    it && (
-      <figure className="squote" data-fit="">
-        <span className="qmark" aria-hidden="true" />
-        <blockquote>
-          {field(editing, { segs: it.text, set: v => { actions.setItem(0, { text: v }) }, label: 'Цитата', placeholder: 'Текст цитаты', className: 'qtext' })}
-        </blockquote>
-        {(editing || plainLength(it.value) > 0) && (
-          <figcaption>{field(editing, { segs: it.value, set: v => { actions.setItem(0, { value: v }) }, label: 'Автор цитаты', placeholder: 'Кто сказал или откуда цитата', className: 'qauthor' })}</figcaption>
-        )}
-      </figure>
-    )
+    <figure className="squote" data-fit="">
+      <span className="qmark" aria-hidden="true" />
+      <blockquote>
+        {field(editing, { segs: it.text, set: v => { actions.setItem(0, { text: v }) }, label: 'Цитата', placeholder: 'Текст цитаты', className: 'qtext' })}
+      </blockquote>
+      {(editing || plainLength(it.value) > 0) && (
+        <figcaption>{field(editing, { segs: it.value, set: v => { actions.setItem(0, { value: v }) }, label: 'Автор цитаты', placeholder: 'Кто сказал или откуда цитата', className: 'qauthor' })}</figcaption>
+      )}
+    </figure>
   )
 }

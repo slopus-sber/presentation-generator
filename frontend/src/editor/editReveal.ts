@@ -95,13 +95,21 @@ export function matchItems(before: Item[], after: Item[]): Map<string, string> {
       take(it, same[0])
     }
   }
-  after.forEach((it, i) => {
-    const id = before[i]?.id
+  for (const [index, it] of after.entries()) {
+    const id = before[index]?.id
     if (!out.has(it.id) && id !== undefined && free.has(id)) {
       take(it, id)
     }
-  })
+  }
   return out
+}
+
+/** Путь поля в слайде до правки: пункт сопоставлен по matchItems, новый пункт прежнего не имеет. */
+function oldPath(path: Path, match: Map<string, string>): Path {
+  if (path.item === undefined) {
+    return path
+  }
+  return { item: match.get(path.item) ?? `new:${path.item}`, part: path.part }
 }
 
 /** Что показать по шагам: изменённые и новые слайды в порядке документа. */
@@ -112,9 +120,8 @@ export function planEdit(before: Deck, after: Deck): EditStep[] {
     const previous = previousOf(old, next)
     const was = textsOf(previous)
     const match = matchItems(previous?.items ?? [], next.items)
-    const oldPath = (p: Path): Path => ({ item: p.item === undefined ? undefined : (match.get(p.item) ?? `new:${p.item}`), part: p.part })
     const fields = slideFields(next)
-      .map(f => ({ path: f.path, old: was.get(pathKey(oldPath(f.path))) ?? '', next: f.segs }))
+      .map(f => ({ path: f.path, old: was.get(pathKey(oldPath(f.path, match))) ?? '', next: f.segs }))
       .filter(f => f.old !== plain(f.next))
     if (fields.length > 0) {
       const added = new Set(next.items.filter(it => !match.has(it.id)).map(it => it.id))

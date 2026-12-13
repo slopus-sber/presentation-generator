@@ -11,7 +11,14 @@ const FORMATS: { format: ExportFormat; label: string; hint: string }[] = [
 
 const BUSY: Record<ExportTarget, string> = { pptx: 'Готовим файл…', pdf: 'Готовим PDF…', docx: 'Готовим речь…', disk: 'Сохраняем на Диск…' }
 
-type Props = {
+function buttonLabel(exporting: ExportTarget | null): string {
+  if (exporting === null) {
+    return 'Скачать'
+  }
+  return BUSY[exporting]
+}
+
+interface Properties {
   exporting: ExportTarget | null
   disabled: boolean
   disk: YandexStatus | null
@@ -21,7 +28,14 @@ type Props = {
 }
 
 // Пункт меню с подписью и подсказкой; меню закрывается до действия.
-function MenuItem<T>({ value, label, hint, onPick }: { value: T; label: string; hint: string; onPick: (value: T) => void }) {
+interface ItemProperties<T> {
+  value: T
+  label: string
+  hint: string
+  onPick: (value: T) => void
+}
+
+function MenuItem<T>({ value, label, hint, onPick }: Readonly<ItemProperties<T>>) {
   const click = useCallback(() => {
     onPick(value)
   }, [onPick, value])
@@ -35,18 +49,33 @@ function MenuItem<T>({ value, label, hint, onPick }: { value: T; label: string; 
   )
 }
 
-function DiskItems({ disk, onPick }: { disk: YandexStatus | null; onPick: (action: 'save' | 'disconnect') => void }) {
+// Подсказка пункта «На Яндекс Диск»: куда сохраним или что сначала нужно войти.
+function diskHint(disk: Readonly<YandexStatus> | null): string {
+  if (disk?.connected !== true) {
+    return 'Войти через Яндекс и сохранить презентацию'
+  }
+  if (disk.login === '') {
+    return 'Сохранить презентацию на ваш Диск'
+  }
+  return `Сохранить презентацию на ваш Диск · ${disk.login}`
+}
+
+interface DiskProperties {
+  disk: YandexStatus | null
+  onPick: (action: 'save' | 'disconnect') => void
+}
+
+function DiskItems({ disk, onPick }: Readonly<DiskProperties>) {
   const disconnect = useCallback(() => {
     onPick('disconnect')
   }, [onPick])
-  const account = disk !== null && disk.login !== '' ? ` · ${disk.login}` : ''
   return (
     <>
       <hr className="menu-sep" />
       <MenuItem
         value="save"
         label="На Яндекс Диск"
-        hint={disk?.connected === true ? `Сохранить презентацию на ваш Диск${account}` : 'Войти через Яндекс и сохранить презентацию'}
+        hint={diskHint(disk)}
         onPick={onPick}
       />
       {disk?.connected === true && (
@@ -58,15 +87,15 @@ function DiskItems({ disk, onPick }: { disk: YandexStatus | null; onPick: (actio
   )
 }
 
-export function ExportMenu({ exporting, disabled, disk, onExport, onDisk, onDiskDisconnect }: Props) {
+export function ExportMenu({ exporting, disabled, disk, onExport, onDisk, onDiskDisconnect }: Readonly<Properties>) {
   const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
   const close = useCallback(() => {
     setOpen(false)
   }, [])
-  useDismiss(open, ref, close)
+  useDismiss(open, menu, close)
   const toggle = useCallback(() => {
-    setOpen((o) => !o)
+    setOpen(shown => !shown)
   }, [])
   const pickFormat = useCallback(
     (format: ExportFormat) => {
@@ -87,15 +116,15 @@ export function ExportMenu({ exporting, disabled, disk, onExport, onDisk, onDisk
     [onDisk, onDiskDisconnect],
   )
   return (
-    <div className="menu-wrap" ref={ref}>
+    <div className="menu-wrap" ref={menu}>
       <button type="button" className="btn primary small" aria-haspopup="menu" aria-expanded={open} onClick={toggle} disabled={disabled || exporting !== null}>
-        {exporting === null ? 'Скачать' : BUSY[exporting]}
+        {buttonLabel(exporting)}
         {exporting === null && <span className="caret" aria-hidden="true" />}
       </button>
       {open && (
         <div className="menu right" role="menu">
-          {FORMATS.map((f) => (
-            <MenuItem key={f.format} value={f.format} label={f.label} hint={f.hint} onPick={pickFormat} />
+          {FORMATS.map(item => (
+            <MenuItem key={item.format} value={item.format} label={item.label} hint={item.hint} onPick={pickFormat} />
           ))}
           <DiskItems disk={disk} onPick={pickDisk} />
         </div>

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ChangeE
 
 // Заметки докладчика: черновик не сбрасывается, если документ обновился во время ввода,
 // а чужая правка видна сразу, пока поле не в фокусе.
-export function NotesField({ notes, readOnly, onCommit }: { notes: string; readOnly: boolean; onCommit: (notes: string) => void }) {
+export function NotesField({ notes, readOnly, onCommit }: Readonly<{ notes: string; readOnly: boolean; onCommit: (notes: string) => void }>) {
   // Null — поле не редактируется, показываем заметки документа.
   const [editing, setEditing] = useState<string | null>(null)
   const latest = useRef({ editing, notes, onCommit })
@@ -23,8 +23,8 @@ export function NotesField({ notes, readOnly, onCommit }: { notes: string; readO
   const focus = useCallback(() => {
     setEditing(notes)
   }, [notes])
-  const change = useCallback((e: ChangeEvent<HTMLTextAreaElement>) => {
-    setEditing(e.target.value)
+  const change = useCallback((event: ChangeEvent<HTMLTextAreaElement>) => {
+    setEditing(event.target.value)
   }, [])
   const blur = useCallback(() => {
     const value = editing

@@ -2,20 +2,33 @@
 // Заготовки документа для тестов: слайды, пункты и презентация с понятными значениями по умолчанию.
 import type { Deck, Item, Segment, Slide, SlideKind } from '../api/types'
 
-export const seg = (text: string, fact?: string): Segment => (fact === undefined ? { text } : { text, fact })
+export function seg(text: string, fact?: string): Segment {
+  if (fact === undefined) {
+    return { text }
+  }
+  return { text, fact }
+}
+
+// Пустая строка — пустое поле, без сегментов.
+function segs(text: string): Segment[] {
+  if (text === '') {
+    return []
+  }
+  return [seg(text)]
+}
 
 export function item(id: string, value = '', text = '', cells?: string[]): Item {
-  const out: Item = { id, value: value ? [seg(value)] : [], text: text ? [seg(text)] : [] }
+  const made: Item = { id, value: segs(value), text: segs(text) }
   if (cells) {
-    out.cells = cells.map((c) => (c ? [seg(c)] : []))
+    made.cells = cells.map(cell => segs(cell))
   }
-  return out
+  return made
 }
 
 export function slide(id: string, kind: SlideKind = 'bullets', items: Item[] = [], title = ''): Slide {
-  return { id, kind, title: title ? [seg(title)] : [], subtitle: [], items, notes: '' }
+  return { id, kind, items, title: segs(title), subtitle: [], notes: '' }
 }
 
 export function deck(slides: Slide[], title = 'Презентация'): Deck {
-  return { schema_version: 1, title, mode: 'grounded', slides, facts: {}, warnings: [], pii_hidden: 0 }
+  return { slides, title, schema_version: 1, mode: 'grounded', facts: {}, warnings: [], pii_hidden: 0 }
 }

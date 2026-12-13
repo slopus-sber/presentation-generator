@@ -5,13 +5,14 @@ import type { User } from '../api/types'
 import { SessionContext } from './sessionContext'
 
 // Сессия: гость или пользователь. Гостевая cookie выдаётся сервером при первом запросе.
-export function SessionProvider({ children }: { children: ReactNode }) {
+export function SessionProvider({ children }: Readonly<{ children: ReactNode }>) {
   const [user, setUser] = useState<User | null>(null)
   const [ready, setReady] = useState(false)
   useEffect(() => {
     void (async () => {
       try {
-        setUser((await api.me()).user)
+        const session = await api.me()
+        setUser(session.user)
       } catch {
         setUser(null)
       } finally {

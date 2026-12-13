@@ -98,12 +98,19 @@ function linesOf(range: Range, base: DOMRect): Line[] {
     })
 }
 
+// Где на слайде стоит текст замечания; поле пропало — нигде.
+function entryRanges(root: HTMLElement, entry: CheckEntry): Range[] {
+  const scope = scopeOf(root, entry)
+  if (!scope) {
+    return []
+  }
+  return rangesOf(scope, entry.text)
+}
+
 function layout(root: HTMLElement, base: DOMRect, entries: CheckEntry[]): Mark[] {
   const marks = new Map<string, Mark>()
   for (const entry of entries) {
-    const scope = scopeOf(root, entry)
-    const ranges = scope ? rangesOf(scope, entry.text) : []
-    for (const range of ranges) {
+    for (const range of entryRanges(root, entry)) {
       const lines = linesOf(range, base)
       const first = lines[0]
       if (first) {
@@ -168,14 +175,15 @@ function MarkView({ mark, onOpen }: Readonly<{ mark: Mark; onOpen: (entry: Check
 
 export function CheckMarks({ root, entries, onOpen }: Readonly<Properties>) {
   const marks = useMarks(root, entries)
+  if (marks.length === 0) {
+    return false
+  }
   return (
-    marks.length > 0 && (
-      <div className="check-marks">
-        {marks.map(mark => (
-          <MarkView key={mark.key} mark={mark} onOpen={onOpen} />
-        ))}
-      </div>
-    )
+    <div className="check-marks">
+      {marks.map(mark => (
+        <MarkView key={mark.key} mark={mark} onOpen={onOpen} />
+      ))}
+    </div>
   )
 }
 
@@ -188,16 +196,17 @@ export function CheckHint({ entries, onOpen }: Readonly<{ entries: CheckEntry[];
     }
   }, [onOpen, entries])
   const count = entries.length
+  if (count === 0) {
+    return false
+  }
   return (
-    count > 0 && (
-      <p className="edit-hint warn check-hint-line">
-        <span>
-          На слайде {count} {plural(count, ['значение не подтверждено', 'значения не подтверждены', 'значений не подтверждены'])} докладом: {entries.map(entry => entry.text).join(', ')}.{' '}
-          <button type="button" className="linkbtn" onClick={open}>
-            Почему
-          </button>
-        </span>
-      </p>
-    )
+    <p className="edit-hint warn check-hint-line">
+      <span>
+        На слайде {count} {plural(count, ['значение не подтверждено', 'значения не подтверждены', 'значений не подтверждены'])} докладом: {entries.map(entry => entry.text).join(', ')}.{' '}
+        <button type="button" className="linkbtn" onClick={open}>
+          Почему
+        </button>
+      </span>
+    </p>
   )
 }

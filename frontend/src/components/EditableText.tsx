@@ -13,6 +13,14 @@ function readText(element: HTMLElement): string {
 }
 
 /** Сегменты после правки: один текстовый сегмент или пусто; false — текст не меняли. */
+// Текст поля после ввода; не изменился — прежний.
+function changedOr(next: Segment[] | false, segs: Segment[]): Segment[] {
+  if (next === false) {
+    return segs
+  }
+  return next
+}
+
 function nextSegments(element: HTMLElement, segs: Segment[]): Segment[] | false {
   const value = readText(element)
   if (value === plain(segs).replaceAll(/\s+/gu, ' ').trim()) {
@@ -87,7 +95,7 @@ function useKeys(segs: Segment[], skipNextBlur: () => void, onEnter: Properties[
           if (onEnter) {
             skipNextBlur()
             const next = nextSegments(event.currentTarget, segs)
-            onEnter(next === false ? segs : next)
+            onEnter(changedOr(next, segs))
           }
           event.currentTarget.blur()
           break
