@@ -1,6 +1,7 @@
 // Copyright (c) 2026 SLOPUS Team
 import { useCallback, useRef, useState, type ChangeEvent } from 'react'
 import type { Slide, SlideKind, Transition } from '../api/types'
+import { classes } from '../components/slide-classes'
 import { KIND_LABEL } from '../lib/ops'
 import { useDismiss } from '../lib/useDismiss'
 
@@ -18,7 +19,7 @@ const TRANSITIONS: [Transition, string][] = [
   ['wipe', 'Стирание'],
 ]
 
-type Props = {
+interface Properties {
   slide: Slide | null
   index: number
   count: number
@@ -38,7 +39,7 @@ type Props = {
   onTogglePicking: () => void
 }
 
-function AddItem({ kind, onPick }: { kind: SlideKind; onPick: (k: SlideKind) => void }) {
+function AddItem({ kind, onPick }: Readonly<{ kind: SlideKind; onPick: (k: SlideKind) => void }>) {
   const click = useCallback(() => {
     onPick(kind)
   }, [onPick, kind])
@@ -50,15 +51,15 @@ function AddItem({ kind, onPick }: { kind: SlideKind; onPick: (k: SlideKind) => 
   )
 }
 
-function AddMenu({ onAdd, disabled }: { onAdd: (k: SlideKind) => void; disabled: boolean }) {
+function AddMenu({ onAdd, disabled }: Readonly<{ onAdd: (k: SlideKind) => void; disabled: boolean }>) {
   const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
   const close = useCallback(() => {
     setOpen(false)
   }, [])
-  useDismiss(open, ref, close)
+  useDismiss(open, menu, close)
   const toggle = useCallback(() => {
-    setOpen((o) => !o)
+    setOpen(o => !o)
   }, [])
   const pick = useCallback(
     (k: SlideKind) => {
@@ -68,7 +69,7 @@ function AddMenu({ onAdd, disabled }: { onAdd: (k: SlideKind) => void; disabled:
     [onAdd],
   )
   return (
-    <div className="menu-wrap" ref={ref}>
+    <div className="menu-wrap" ref={menu}>
       <button type="button" className="tool primary" aria-label="Добавить слайд" aria-haspopup="menu" aria-expanded={open} onClick={toggle} disabled={disabled} title="Новый слайд появится после открытого">
         <span className="ico plus" aria-hidden="true" />
         {'Слайд'}
@@ -78,7 +79,7 @@ function AddMenu({ onAdd, disabled }: { onAdd: (k: SlideKind) => void; disabled:
           {KIND_GROUPS.map(([group, kinds]) => (
             <div key={group} className="menu-group">
               <span className="menu-head">{group}</span>
-              {kinds.map((k) => (
+              {kinds.map(k => (
                 <AddItem key={k} kind={k} onPick={pick} />
               ))}
             </div>
@@ -89,7 +90,7 @@ function AddMenu({ onAdd, disabled }: { onAdd: (k: SlideKind) => void; disabled:
   )
 }
 
-function TransitionSelect({ slide, disabled, onTransition }: Pick<Props, 'slide' | 'disabled' | 'onTransition'>) {
+function TransitionSelect({ slide, disabled, onTransition }: Readonly<Pick<Properties, 'slide' | 'disabled' | 'onTransition'>>) {
   const change = useCallback((event: ChangeEvent<HTMLSelectElement>) => {
     const option = TRANSITIONS[event.target.selectedIndex]
     if (option) {
@@ -107,19 +108,18 @@ function TransitionSelect({ slide, disabled, onTransition }: Pick<Props, 'slide'
 }
 
 // Вид текущего слайда — только для справки: сменить его нельзя, другой вид — это новый слайд.
-function KindBadge({ slide }: { slide: Slide | null }) {
-  if (slide === null) {
-    return null
-  }
+function KindBadge({ slide }: Readonly<{ slide: Slide | null }>) {
   return (
-    <span className="kind-badge" title="Вид слайда не меняется. Нужен другой вид — добавьте новый слайд кнопкой «Слайд».">
-      <span className="tlabel">Вид слайда:</span>
-      <b>{KIND_LABEL[slide.kind]}</b>
-    </span>
+    slide !== null && (
+      <span className="kind-badge" title="Вид слайда не меняется. Нужен другой вид — добавьте новый слайд кнопкой «Слайд».">
+        <span className="tlabel">Вид слайда:</span>
+        <b>{KIND_LABEL[slide.kind]}</b>
+      </span>
+    )
   )
 }
 
-function SlideActions(p: Pick<Props, 'slide' | 'index' | 'count' | 'disabled' | 'onDuplicate' | 'onDelete' | 'onMove'>) {
+function SlideActions(p: Readonly<Pick<Properties, 'slide' | 'index' | 'count' | 'disabled' | 'onDuplicate' | 'onDelete' | 'onMove'>>) {
   const { onMove } = p
   const up = useCallback(() => {
     onMove(-1)
@@ -153,13 +153,19 @@ function SlideActions(p: Pick<Props, 'slide' | 'index' | 'count' | 'disabled' | 
 }
 
 // Панель инструментов редактора: действия над текущим слайдом, отмена и повтор.
-export function Toolbar(p: Props) {
+function undoTitle(label: string | undefined): string {
+  if (label === undefined || label === '') {
+    return 'Отменить (Ctrl+Z)'
+  }
+  return `Отменить: ${label} (Ctrl+Z)`
+}
+
+export function Toolbar(p: Readonly<Properties>) {
   const s = p.slide
-  const undoTitle = p.undoLabel === undefined || p.undoLabel === '' ? 'Отменить (Ctrl+Z)' : `Отменить: ${p.undoLabel} (Ctrl+Z)`
   return (
     <div className="toolbar" role="toolbar" aria-label="Панель инструментов">
       <div className="tgroup">
-        <button type="button" className="tool" onClick={p.onUndo} disabled={!p.canUndo} title={undoTitle}>
+        <button type="button" className="tool" onClick={p.onUndo} disabled={!p.canUndo} title={undoTitle(p.undoLabel)}>
           <span className="ico undo" aria-hidden="true" />
           <span className="tlabel">Отменить</span>
         </button>
@@ -174,7 +180,7 @@ export function Toolbar(p: Props) {
       <div className="tgroup">
         <button
           type="button"
-          className={`tool${p.picking ? ' on' : ''}`}
+          className={classes('tool', p.picking && 'on')}
           onClick={p.onTogglePicking}
           disabled={p.disabled || p.slide === null}
           aria-pressed={p.picking}
