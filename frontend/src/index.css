@@ -2126,6 +2126,30 @@ textarea {
   color: var(--navy);
 }
 
+.notes-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+/* Хронометраж: время слайда и всего выступления */
+.notes-time {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-weight: 400;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.notes-time b {
+  font-weight: 600;
+  color: var(--navy);
+  font-variant-numeric: tabular-nums;
+}
+
 .notes-field textarea {
   font-weight: 400;
   color: var(--ink);
