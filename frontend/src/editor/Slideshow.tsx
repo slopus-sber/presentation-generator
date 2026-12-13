@@ -156,7 +156,7 @@ export function Slideshow(properties: Readonly<Properties>) {
   return (
     <>
       <button ref={trigger} type="button" className="btn ghost small" onClick={start} title="Показ с текущего слайда">
-        <span className="ico play" aria-hidden="true" /> Показ
+        <span className="ico play" aria-hidden="true" /> <span className="action-text">Показ</span>
       </button>
       <dialog className="slideshow" ref={dialog} onClose={stop} aria-label="Показ слайдов">
         <div ref={screen} className="show-screen">

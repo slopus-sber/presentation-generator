@@ -129,8 +129,8 @@ function ProjectsPage() {
       <main className="wrap">
         <div className="cabinet-head">
           <div>
-            <h1>Мои презентации</h1>
-            <p className="hint">Нажмите на карточку, чтобы открыть презентацию и продолжить работу.</p>
+            <h1>Мои <span className="hero-accent">презентации</span></h1>
+            <p className="hint">Откройте презентацию, чтобы продолжить работу.</p>
           </div>
           <Link to="/" className="btn primary">
             <span className="ico plus" aria-hidden="true" /> Новая презентация
@@ -139,7 +139,7 @@ function ProjectsPage() {
         {moved > 0 && <p className="note-box">Презентации, созданные без входа, теперь в вашем аккаунте: {moved}.</p>}
         {ready && !user && (
           <p className="note-box">
-            Вы не вошли: презентации привязаны к этому браузеру. <Link to="/login?next=/projects">Войдите или зарегистрируйтесь</Link>, чтобы открыть их на другом компьютере — они перейдут в ваш аккаунт.
+            Вы не вошли. Презентации доступны только в этом браузере. <Link to="/login?next=/projects">Войдите или зарегистрируйтесь</Link>, чтобы работать с ними и на других устройствах.
           </p>
         )}
         {error !== '' && (

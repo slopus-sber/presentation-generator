@@ -204,7 +204,7 @@ export function Auth() {
             <Tab mode="login" current={mode} label="Вход" onPick={setMode} />
             <Tab mode="register" current={mode} label="Регистрация" onPick={setMode} />
           </div>
-          <p className="hint">Войдите, чтобы презентации сохранились за вами и были доступны с другого компьютера. Созданные без входа тоже перейдут в аккаунт{movedText}.</p>
+          <p className="hint">В аккаунте презентации доступны с любого устройства. Мы также сохраним работы из этого браузера{movedText}.</p>
           <SocialLogin next={next} busy={busy} />
           <div className="email-divider hint">или по почте</div>
           <form className="form" onSubmit={submit}>
