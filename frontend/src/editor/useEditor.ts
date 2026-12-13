@@ -14,6 +14,14 @@ export type { EditorState, NoticeLink } from './editorState'
 // Ответы сервера, после которых переподключаться бессмысленно.
 const HTTP = { notFound: 404, forbidden: 403 }
 
+// Код ответа сервера; 0 — ответа не было (нет связи).
+function statusOf(error: unknown): number {
+  if (error instanceof ApiError) {
+    return error.status
+  }
+  return 0
+}
+
 // Загрузка проекта; после неё досылаем правки, которые сервер не подтвердил до обрыва связи.
 function useLoad(projectId: string, dispatch: Dispatch<Action>, stateReference: RefObject<EditorState>, socketRef: RefObject<ProjectSocket | null>) {
   return useCallback(() => {
@@ -21,11 +29,11 @@ function useLoad(projectId: string, dispatch: Dispatch<Action>, stateReference: 
       try {
         const project = await api.project(projectId)
         dispatch({ type: 'loaded', project })
-        for (const p of stateReference.current.pending) {
-          socketRef.current?.sendOps(p.cid, project.revision, p.ops)
+        for (const unconfirmed of stateReference.current.pending) {
+          socketRef.current?.sendOps(unconfirmed.cid, project.revision, unconfirmed.ops)
         }
       } catch (error) {
-        const status = error instanceof ApiError ? error.status : 0
+        const status = statusOf(error)
         // Проекта нет или доступ закрыт: переподключаться бессмысленно.
         if (status === HTTP.notFound || status === HTTP.forbidden) {
           socketRef.current?.close()
@@ -74,8 +82,8 @@ function useProjectSocket(projectId: string, context: EventContext, stateReferen
 // Правки документа: применяем локально и отправляем; отмена и повтор — теми же правками.
 function useHistory(dispatch: Dispatch<Action>, stateReference: RefObject<EditorState>, socketRef: RefObject<ProjectSocket | null>, myCidsReference: RefObject<Set<string>>) {
   const commit = useCallback((ops: Op[], label: string, history: 'push' | 'undo' | 'redo' = 'push') => {
-    const s = stateReference.current
-    if (ops.length === 0 || !s.deck || s.revoked || s.project?.role === 'viewer') {
+    const current = stateReference.current
+    if (ops.length === 0 || !current.deck || current.revoked || current.project?.role === 'viewer') {
       return
     }
     const cid = newId()
@@ -101,13 +109,21 @@ function useHistory(dispatch: Dispatch<Action>, stateReference: RefObject<Editor
   return { commit, undo, redo }
 }
 
+// Просьба без презентации запускает её создание, с презентацией — правку.
+function runKind(state: Readonly<EditorState>): 'edit' | 'generate' {
+  if (state.deck) {
+    return 'edit'
+  }
+  return 'generate'
+}
+
 // Сообщение ассистенту из чата.
 function useSend(projectId: string, dispatch: Dispatch<Action>, stateReference: RefObject<EditorState>, runEventsReference: RefObject<number>) {
   return useCallback(
     async (text: string, slide?: number, targets: Target[] = []) => {
       // Ставим «в очереди» до запроса: событие о завершении может прийти раньше ответа HTTP.
-      const kind = stateReference.current.deck ? 'edit' : 'generate'
-      dispatch({ type: 'run', run: { run_id: '', kind, status: 'queued', stage: 0, message: '' } })
+      const kind = runKind(stateReference.current)
+      dispatch({ type: 'run', run: { kind, run_id: '', status: 'queued', stage: 0, message: '' } })
       const before = runEventsReference.current
       try {
         const message = await api.sendMessage(projectId, text, slide, targets)
@@ -153,5 +169,5 @@ export function useEditor(projectId: string) {
     dispatch({ type: 'notice', notice: null })
   }, [])
 
-  return { state, cursors, commit, undo, redo, send, exportDeck: exports.exportDeck, exportToDisk: exports.exportToDisk, notify, setSharing, dismissNotice }
+  return { state, cursors, commit, undo, redo, send, notify, setSharing, dismissNotice, exportDeck: exports.exportDeck, exportToDisk: exports.exportToDisk }
 }
