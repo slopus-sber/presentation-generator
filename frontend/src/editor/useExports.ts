@@ -4,29 +4,42 @@ import { ApiError, api, errorText } from '../api/http'
 import type { ExportFormat, ServerEvent } from '../api/types'
 import type { Action } from './editorState'
 
-const EXPORT_TIMEOUT_MS = 4 * 60_000
+// Дольше четырёх минут файл не собирается: событие о готовности потерялось.
+const EXPORT_TIMEOUT_MS = 240_000
+// Сервер отвечает 409 с текстом про Яндекс, когда вход через Яндекс устарел.
+const HTTP_CONFLICT = 409
 
 type ExportEvent = Extract<ServerEvent, { t: 'export' }>
 type DiskEvent = Extract<ServerEvent, { t: 'disk' }>
 
 function download(exportId: string) {
-  const a = document.createElement('a')
-  a.href = api.exportUrl(exportId)
-  a.download = ''
-  document.body.append(a)
-  a.click()
-  a.remove()
+  const link = document.createElement('a')
+  link.href = api.exportUrl(exportId)
+  link.download = ''
+  document.body.append(link)
+  link.click()
+  link.remove()
 }
 
-function diskNotice(e: DiskEvent, projectId: string): Action {
-  if (e.ok) {
-    const link = e.url === undefined || e.url === '' ? undefined : { href: e.url, label: 'Открыть в Яндекс Документах', external: true }
-    return { type: 'notice', notice: `Сохранено на Яндекс Диск: «${e.name ?? ''}»`, link }
+// Вход через Яндекс ID с возвратом в проект и сохранением на Диск.
+const diskLoginUrl = (projectId: string) => api.yandexLoginUrl(`/p/${projectId}?then=disk`)
+
+function loginToDisk(projectId: string) {
+  globalThis.location.assign(diskLoginUrl(projectId))
+}
+
+function diskNotice(event: DiskEvent, projectId: string): Action {
+  if (event.ok) {
+    const notice = `Сохранено на Яндекс Диск: «${event.name ?? ''}»`
+    if (event.url === undefined || event.url === '') {
+      return { type: 'notice', notice }
+    }
+    return { type: 'notice', notice, link: { href: event.url, label: 'Открыть в Яндекс Документах', external: true } }
   }
-  if (e.reconnect === true) {
-    return { type: 'notice', notice: e.error ?? 'Подключите Яндекс Диск заново.', link: { href: api.yandexLoginUrl(`/p/${projectId}?then=disk`), label: 'Подключить заново' } }
+  if (event.reconnect === true) {
+    return { type: 'notice', notice: event.error ?? 'Подключите Яндекс Диск заново.', link: { href: diskLoginUrl(projectId), label: 'Подключить заново' } }
   }
-  return { type: 'notice', notice: e.error ?? 'Не получилось сохранить на Яндекс Диск.' }
+  return { type: 'notice', notice: event.error ?? 'Не получилось сохранить на Яндекс Диск.' }
 }
 
 // Сборка файла идёт в фоне: ждём события export (или disk для Яндекс Диска) по WebSocket.
@@ -36,7 +49,7 @@ class ExportTracker {
   private readonly dispatch: Dispatch<Action>
   private format: ExportFormat | null = null
   private disk = false
-  private timer: number | undefined
+  private timer: ReturnType<typeof setTimeout> | undefined
 
   constructor(projectId: string, dispatch: Dispatch<Action>) {
     this.projectId = projectId
@@ -44,12 +57,12 @@ class ExportTracker {
   }
 
   dispose = () => {
-    window.clearTimeout(this.timer)
+    clearTimeout(this.timer)
   }
 
   private stop(notice?: string) {
     this.format = null
-    window.clearTimeout(this.timer)
+    clearTimeout(this.timer)
     this.dispatch({ type: 'exporting', value: null })
     if (notice !== undefined) {
       this.dispatch({ type: 'notice', notice })
@@ -64,34 +77,46 @@ class ExportTracker {
   // Сборка не должна блокировать кнопку навсегда, если событие о готовности потерялось.
   private wait(format: ExportFormat) {
     this.format = format
-    window.clearTimeout(this.timer)
-    this.timer = window.setTimeout(() => {
+    clearTimeout(this.timer)
+    this.timer = setTimeout(() => {
       if (this.format === format) {
         this.stop('Файл готовится дольше обычного. Попробуйте скачать ещё раз через минуту.')
       }
     }, EXPORT_TIMEOUT_MS)
   }
 
-  onExport = (e: ExportEvent) => {
+  // Сохранение на Диск тоже не держит кнопку вечно, если событие disk потерялось.
+  private waitDisk() {
+    clearTimeout(this.timer)
+    this.timer = setTimeout(() => {
+      if (this.disk) {
+        this.disk = false
+        this.stop('Сохранение на Яндекс Диск идёт дольше обычного. Проверьте папку приложения на Диске через минуту.')
+      }
+    }, EXPORT_TIMEOUT_MS)
+  }
+
+  onExport = (event: ExportEvent) => {
     const format = this.format
-    if (format === null || (e.format !== undefined && e.format !== null && e.format !== format)) {
+    if (format === null || (event.format !== undefined && event.format !== null && event.format !== format)) {
       return
     }
-    if (e.ok && e.export_id !== undefined && e.export_id !== '') {
-      this.finish(e.export_id)
+    if (event.ok && event.export_id !== undefined && event.export_id !== '') {
+      this.finish(event.export_id)
     } else {
       // Текст сервера уже готов для пользователя и сам говорит, что не получилось.
-      this.stop(e.error ?? 'Не получилось подготовить файл. Попробуйте ещё раз.')
+      this.stop(event.error ?? 'Не получилось подготовить файл. Попробуйте ещё раз.')
     }
   }
 
-  onDisk = (e: DiskEvent) => {
+  onDisk = (event: DiskEvent) => {
     if (!this.disk) {
       return
     }
     this.disk = false
+    clearTimeout(this.timer)
     this.dispatch({ type: 'exporting', value: null })
-    this.dispatch(diskNotice(e, this.projectId))
+    this.dispatch(diskNotice(event, this.projectId))
   }
 
   // Сборка упала до события export: кнопку не держим, если не ждём Диск.
@@ -109,9 +134,9 @@ class ExportTracker {
     }
     void (async () => {
       try {
-        const res = await api.requestExport(this.projectId, format)
-        if (res.ready && res.export_id !== undefined && this.format === format) {
-          this.finish(res.export_id)
+        const reply = await api.requestExport(this.projectId, format)
+        if (reply.ready && reply.export_id !== undefined && this.format === format) {
+          this.finish(reply.export_id)
         }
       } catch {
         // Нет связи — дождёмся события export или таймаута.
@@ -123,25 +148,22 @@ class ExportTracker {
     void (async () => {
       this.dispatch({ type: 'exporting', value: format })
       try {
-        const res = await api.requestExport(this.projectId, format)
-        if (res.ready && res.export_id !== undefined && res.export_id !== '') {
+        const reply = await api.requestExport(this.projectId, format)
+        if (reply.ready && reply.export_id !== undefined && reply.export_id !== '') {
           this.dispatch({ type: 'exporting', value: null })
-          download(res.export_id)
+          download(reply.export_id)
         } else {
           this.wait(format)
         }
-      } catch (e) {
+      } catch (exportError) {
         this.dispatch({ type: 'exporting', value: null })
-        this.dispatch({ type: 'notice', notice: errorText(e) })
+        this.dispatch({ type: 'notice', notice: errorText(exportError) })
       }
     })()
   }
 
   // PPTX — в папку приложения на Яндекс Диске; без подключённого Диска — сначала вход через Яндекс ID.
   exportToDisk = () => {
-    const login = () => {
-      window.location.assign(api.yandexLoginUrl(`/p/${this.projectId}?then=disk`))
-    }
     void (async () => {
       this.dispatch({ type: 'exporting', value: 'disk' })
       try {
@@ -152,19 +174,21 @@ class ExportTracker {
           return
         }
         if (!status.connected) {
-          login()
+          loginToDisk(this.projectId)
           return
         }
         this.disk = true
+        this.waitDisk()
         await api.requestExport(this.projectId, 'pptx', 'yandex_disk')
-      } catch (e) {
+      } catch (diskError) {
         this.disk = false
-        if (e instanceof ApiError && e.status === 409 && e.message.includes('Яндекс')) {
-          login()
+        clearTimeout(this.timer)
+        if (diskError instanceof ApiError && diskError.status === HTTP_CONFLICT && diskError.message.includes('Яндекс')) {
+          loginToDisk(this.projectId)
           return
         }
         this.dispatch({ type: 'exporting', value: null })
-        this.dispatch({ type: 'notice', notice: errorText(e) })
+        this.dispatch({ type: 'notice', notice: errorText(diskError) })
       }
     })()
   }
