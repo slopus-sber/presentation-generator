@@ -8,14 +8,30 @@ import type { CursorHub } from './cursorHub'
 const ROLE = { owner: 'владелец', editor: 'редактирует', viewer: 'смотрит' } as const
 const SHOWN = 4
 
-type Props = { users: PresenceUser[]; me: string | undefined; cursors: CursorHub; slides: Slide[]; onSelect: (i: number) => void }
+interface Properties {
+  users: PresenceUser[]
+  me: string | undefined
+  cursors: CursorHub
+  slides: Slide[]
+  onSelect: (index: number) => void
+}
 
-function Avatar({ user, at, onSelect }: { user: PresenceUser; at: number; onSelect: (i: number) => void }) {
+interface AvatarProperties {
+  user: PresenceUser
+  at: number
+  onSelect: (index: number) => void
+}
+
+function describe(user: Readonly<PresenceUser>): string {
+  return `${user.name} (${ROLE[user.role]})`
+}
+
+function Avatar({ user, at, onSelect }: Readonly<AvatarProperties>) {
   const go = useCallback(() => {
     onSelect(at)
   }, [onSelect, at])
   const letter = user.name.slice(0, 1).toUpperCase()
-  const who = `${user.name} (${ROLE[user.role]})`
+  const who = describe(user)
   if (at < 0) {
     return (
       <span className="avatar" style={avatarStyle(user.principal)} title={who}>
@@ -24,7 +40,7 @@ function Avatar({ user, at, onSelect }: { user: PresenceUser; at: number; onSele
     )
   }
   return (
-    <button type="button" className="avatar" style={avatarStyle(user.principal)} title={`${who}, слайд ${at + 1}. Нажмите, чтобы перейти к нему`} aria-label={`Перейти к слайду, где ${user.name}`} onClick={go}>
+    <button type="button" className="avatar" style={avatarStyle(user.principal)} title={`${who}, слайд ${String(at + 1)}. Нажмите, чтобы перейти к нему`} aria-label={`Перейти к слайду, где ${user.name}`} onClick={go}>
       {letter}
     </button>
   )
@@ -32,21 +48,21 @@ function Avatar({ user, at, onSelect }: { user: PresenceUser; at: number; onSele
 
 // Кто ещё открыл презентацию сейчас. Одного человека в нескольких вкладках показываем один раз; себя не показываем.
 // Нажатие на аватар открывает слайд, на котором сейчас этот человек.
-export function Presence({ users, me, cursors, slides, onSelect }: Props) {
+export function Presence({ users, me, cursors, slides, onSelect }: Readonly<Properties>) {
   const remote = useRemoteCursors(cursors)
-  const others = [...new Map(users.filter((u) => u.principal !== me).map((u) => [u.principal, u])).values()]
+  const others = [...new Map(users.filter(user => user.principal !== me).map(user => [user.principal, user])).values()]
   if (others.length === 0) {
-    return null
+    return false
   }
   const slideOf = (principal: string) => {
-    const id = remote.find((c) => c.principal === principal && c.slide !== null)?.slide
-    return slides.findIndex((s) => s.id === id)
+    const id = remote.find(cursor => cursor.principal === principal && cursor.slide !== null)?.slide
+    return slides.findIndex(slide => slide.id === id)
   }
-  const label = `Сейчас в презентации: ${others.map((u) => `${u.name} (${ROLE[u.role]})`).join(', ')}`
+  const label = `Сейчас в презентации: ${others.map(user => describe(user)).join(', ')}`
   return (
     <output className="presence" aria-label={label}>
-      {others.slice(0, SHOWN).map((u) => (
-        <Avatar key={u.principal} user={u} at={slideOf(u.principal)} onSelect={onSelect} />
+      {others.slice(0, SHOWN).map(user => (
+        <Avatar key={user.principal} user={user} at={slideOf(user.principal)} onSelect={onSelect} />
       ))}
       {others.length > SHOWN && (
         <span className="avatar more" title={label}>
