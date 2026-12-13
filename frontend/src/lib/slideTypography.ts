@@ -182,6 +182,28 @@ function table(slide: Slide) {
   return { body: size, 'first-col': share * WIDTH, row }
 }
 
+/** Как _block_sizes и _texts_block: блоки цифр делят высоту поровну, подпись — то, что осталось под цифрой. */
+function blocks(heads: string[], texts: string[]) {
+  const values = heads.filter(Boolean)
+  const caps = texts.filter((_, index) => (heads[index] ?? '') !== '')
+  const notes = texts.filter((text, index) => (heads[index] ?? '') === '' && text !== '')
+  const n = Math.max(1, values.length)
+  const gap = cm(BLOCKS.gap)
+  const left = notes.length > 0 ? WIDTH * BLOCKS.valueShare : WIDTH
+  const blockHeight = (HEIGHT - gap * (n - 1)) / n
+  const inner = left - cm(BLOCKS.valuePad)
+  const head = fit(values, inner, blockHeight * BLOCKS.heightShare, { start: BLOCKS.headStart, min: BLOCKS.headMin })
+  const body = fit(caps, inner, blockHeight - cm(BLOCKS.valuePad) - head * LINE, { start: BLOCKS.body })
+  // пояснения: «1. …» при нескольких, между пунктами полкегля, как _body_size
+  const numbered = notes.length > 1 ? notes.map((text, k) => `${String(k + 1)}. ${text}`) : notes
+  const width = WIDTH - left - gap - cm(BLOCKS.notesPad)
+  let point = BLOCKS.point
+  while (point > MIN_PT && (sum(numbered.map(text => lines(text, width, point))) * LINE + numbered.length * 0.5) * point > HEIGHT - cm(BLOCKS.notesPad)) {
+    point--
+  }
+  return { head, body, point }
+}
+
 /** Кегли видов из слайдов-образцов шаблона (render_pptx._table, _marked_rows, _blocks, _quote). */
 function templateSizes(slide: Slide, heads: string[], texts: string[]): Record<string, number> {
   const n = heads.length
@@ -195,9 +217,7 @@ function templateSizes(slide: Slide, heads: string[], texts: string[]): Record<s
     return { head: fit(heads, width, row * MARKED.headShare, { start: MARKED.headStart }), body: fit(texts, width, row * MARKED.bodyShare, { start: MARKED.bodyStart }) }
   }
   if (kind === 'blocks') {
-    const values = heads.filter(Boolean)
-    const head = fit(values, WIDTH * BLOCKS.valueShare - cm(BLOCKS.valuePad), (HEIGHT / Math.max(1, values.length)) * BLOCKS.heightShare, { start: BLOCKS.headStart, min: BLOCKS.headMin })
-    return { head, body: BLOCKS.body, point: BLOCKS.point }
+    return blocks(heads, texts)
   }
   if (kind === 'quote') {
     return {

@@ -110,7 +110,7 @@ function Progress({ slide, editing, actions }: Readonly<KindProperties>) {
   const { value, caption } = itemFields(editing, actions)
   const top = Math.max(0, ...slide.items.map(it => parseNumber(plain(it.value)) ?? 0))
   return (
-    <div className="sprogress">
+    <div className="sprogress" style={cssVariables({ '--n': slide.items.length })}>
       {slide.items.map((it, index) => (
         <div key={it.id} className="row" data-item={it.id}>
           {caption(it, index, { label: 'Что измерено', placeholder: 'что измерено', className: 'plabel' })}
