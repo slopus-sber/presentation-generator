@@ -26,6 +26,7 @@ from pptx.table import Table
 from pptx.util import Cm, Emu, Pt
 
 from .pptx_base import (
+    AREA,
     BLUE,
     DEEP,
     INK,
@@ -129,10 +130,8 @@ def _table(slide: SlideType, s: Slide) -> None:
     Остаётся таблицей PowerPoint: строки и столбцы правятся штатно.
     """
     area = _take_area(slide)
-    rows = _table_rows(s)
-    widths = _table_widths(rows, area.w)
-    inner = [w - 2 * CELL_PAD_X for w in widths]
-    size = _table_size(rows, inner, area.h)
+    rows = _table_rows(s.items)
+    widths, inner, size = _table_fit(rows, area)
     # Немного строк — выше строки, чтобы таблица не выглядела полоской.
     row_min = max(TABLE_ROW_MIN, min(TABLE_ROW_ROOMY, int(area.h / len(rows))))
     heights = [max(row_min, _row_height(r, inner, size)) for r in rows]
@@ -143,13 +142,27 @@ def _table(slide: SlideType, s: Slide) -> None:
     _fill_table(frame.table, rows, (widths, heights), size)
 
 
-def _table_rows(s: Slide) -> list[list[str]]:
+def _table_rows(items: list[Item]) -> list[list[str]]:
     """Текст ячеек: первый столбец из value, недостающие ячейки — пустые."""
-    n = max(1, len(s.items[0].cells))
+    n = max(1, len(items[0].cells))
     return [
         [_text(i.value), *(_text(c) for c in i.cells[:n]), *[""] * (n - len(i.cells))]
-        for i in s.items
+        for i in items
     ]
+
+
+def _table_fit(rows: list[list[str]], area: Box) -> tuple[list[int], list[int], float]:
+    """Ширины столбцов, ширины текста в ячейках и общий кегль таблицы."""
+    widths = _table_widths(rows, area.w)
+    inner = [w - 2 * CELL_PAD_X for w in widths]
+    return widths, inner, _table_size(rows, inner, area.h)
+
+
+def table_fits(items: list[Item]) -> bool:
+    """Помещается ли таблица в область слайда хотя бы при самом мелком кегле."""
+    rows = _table_rows(items)
+    _, inner, size = _table_fit(rows, AREA)
+    return sum(_row_height(r, inner, size) for r in rows) <= AREA.h
 
 
 def _fill_table(
@@ -436,21 +449,39 @@ def _chevrons(slide: SlideType, s: Slide) -> None:
 BLOCK_LINE_PT = 1.5
 
 
-def _split_mixed(s: Slide) -> tuple[list[Item], list[Item]]:
+BLOCK_GAP = Cm(0.8)
+BLOCK_PAD = Cm(0.6)
+
+
+def _split_mixed(items: list[Item]) -> tuple[list[Item], list[Item]]:
     """Пункты с цифрой и пункты-пояснения."""
-    numbers = [i for i in s.items if _text(i.value)]
-    texts = [i for i in s.items if not _text(i.value) and _text(i.text)]
+    numbers = [i for i in items if _text(i.value)]
+    texts = [i for i in items if not _text(i.value) and _text(i.text)]
     return numbers, texts
+
+
+def _blocks_grid(area: Box, n: int, *, has_texts: bool) -> tuple[int, int]:
+    """Ширина колонки цифр и высота одного блока: блоки делят высоту поровну."""
+    left_w = int(area.w * 0.38) if has_texts else area.w
+    return left_w, int((area.h - BLOCK_GAP * (n - 1)) / max(1, n))
+
+
+def blocks_fit(items: list[Item]) -> bool:
+    """Помещаются ли подписи цифр в свои блоки при самом мелком кегле."""
+    numbers, texts = _split_mixed(items)
+    left_w, block_h = _blocks_grid(AREA, len(numbers), has_texts=bool(texts))
+    value_size, cap_size = _block_sizes(numbers, left_w, block_h)
+    cap_h = block_h - 2 * BLOCK_PAD - Pt(value_size * LINE)
+    inner = left_w - 2 * BLOCK_PAD
+    return all(text_height(_text(i.text), inner, cap_size) <= cap_h for i in numbers)
 
 
 def _blocks(slide: SlideType, s: Slide) -> None:
     """Цифры в блоках слева и пояснения одним блоком справа (образцы 7 и 11)."""
     area = _take_area(slide)
-    numbers, texts = _split_mixed(s)
-    gap = Cm(0.8)
-    left_w = int(area.w * 0.38) if texts else area.w
-    n = len(numbers)
-    block_h = int((area.h - gap * (n - 1)) / max(1, n))
+    numbers, texts = _split_mixed(s.items)
+    gap = BLOCK_GAP
+    left_w, block_h = _blocks_grid(area, len(numbers), has_texts=bool(texts))
     value_size, cap_size = _block_sizes(numbers, left_w, block_h)
     look = Look(fill=WHITE, line=BLUE, line_width=BLOCK_LINE_PT)
     _number_blocks(
@@ -467,7 +498,7 @@ def _blocks(slide: SlideType, s: Slide) -> None:
 
 def _block_sizes(numbers: list[Item], width: int, height: int) -> tuple[float, float]:
     """Общие кегли цифр и подписей в блоках заданного размера."""
-    pad = Cm(0.6)
+    pad = BLOCK_PAD
     inner = width - 2 * pad
     value_size = common_size(
         [_text(i.value) for i in numbers], (inner, int(height * 0.5)), 40, 24
@@ -488,7 +519,7 @@ def _number_blocks(
 ) -> None:
     """Цифры в блоках друг под другом; first — место первого блока."""
     gap, value_size, cap_size = sizes
-    pad = Cm(0.6)
+    pad = BLOCK_PAD
     inner = first.w - 2 * pad
     value_h = Pt(value_size * LINE)
     cap_h = first.h - 2 * pad - value_h
@@ -534,7 +565,7 @@ def _texts_block(slide: SlideType, texts: list[Item], place: Box, look: Look) ->
 def _insights(slide: SlideType, s: Slide) -> None:
     """Диаграмма слева, выводы с галочками справа (образец 6)."""
     area = _take_area(slide)
-    numbers, texts = _split_mixed(s)
+    numbers, texts = _split_mixed(s.items)
     chart_w = int(area.w * 0.58)
     gap = Cm(1.0)
     chart = s.model_copy(update={"items": numbers})

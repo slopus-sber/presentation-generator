@@ -1,7 +1,7 @@
 // Copyright (c) 2026 SLOPUS Team
 import type { ReactNode } from 'react'
 import type { Item, Segment, Slide } from '../api/types'
-import { blankItem, blankNote, isNote, KIND_ITEMS, MIXED_KINDS, plain } from '../lib/ops'
+import { blankItem, blankNote, canAddAfter, isNote, KIND_ITEMS, MIXED_KINDS, plain } from '../lib/ops'
 import { slideText } from '../lib/slideTypography'
 import { EditableText } from './EditableText'
 
@@ -90,7 +90,7 @@ export function itemActions(slide: Slide, edit?: EditProperties) {
     if (!edit || !items) {
       return
     }
-    if (items.length >= (KIND_ITEMS[slide.kind]?.max ?? 1)) {
+    if (!canAddAfter(slide, index)) {
       edit.onChange({ ...slide, items })
       return
     }
@@ -101,7 +101,7 @@ export function itemActions(slide: Slide, edit?: EditProperties) {
   }
   // Плюсик между пунктами: пустой пункт сразу после index-го, курсор — в него.
   const insertAfter = (index: number) => {
-    if (!edit || slide.items.length >= (KIND_ITEMS[slide.kind]?.max ?? 1)) {
+    if (!edit || !canAddAfter(slide, index)) {
       return
     }
     const item = blankFor(slide, slide.items[index])

@@ -11,6 +11,7 @@ import {
   blankItem,
   blankNote,
   blankSlide,
+  canAddAfter,
   chartHorizontal,
   exportFallback,
   inverseOp,
@@ -258,5 +259,27 @@ describe('exportFallback', () => {
 
   it('пояснение без цифры в смешанном виде не мешает, разные единицы в kpi допустимы', () => {
     expect(exportFallback(slide('k', 'kpi', [item('1', '5 %', 'a'), item('2', '7 млн', 'b')]))).toBeNull()
+  })
+})
+
+const tableRow = (id: string, cells: number) => item(id, id, '', Array.from({ length: cells }, () => 'ячейка'))
+
+const wideTable = (cells: number, rows: number) =>
+  slide('t', 'table', [tableRow('h', cells), ...Array.from({ length: rows }, (_, k) => tableRow(`r${String(k)}`, cells))])
+
+describe('canAddAfter: слайд должен поместиться', () => {
+  it('таблица в 3–4 столбца — не больше 5 строк, в 1–2 столбца — до предела вида', () => {
+    expect(canAddAfter(wideTable(4, 4), 1)).toBe(true)
+    expect(canAddAfter(wideTable(4, 5), 1)).toBe(false)
+    expect(canAddAfter(wideTable(3, 5), 1)).toBe(false)
+    expect(canAddAfter(wideTable(2, 5), 1)).toBe(true)
+    expect(canAddAfter(wideTable(2, 7), 1)).toBe(false)
+  })
+
+  it('в блоках не больше двух цифр, пояснения добавляются', () => {
+    const blocks = slide('b', 'blocks', [item('a', '1 240', 'подпись'), item('b', '96 %', 'подпись'), item('n', '', 'пояснение')])
+    expect(canAddAfter(blocks, 0)).toBe(false)
+    expect(canAddAfter(blocks, 2)).toBe(true)
+    expect(canAddAfter({ ...blocks, items: blocks.items.slice(1) }, 0)).toBe(true)
   })
 })
