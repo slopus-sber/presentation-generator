@@ -5,7 +5,16 @@ import type { Slide } from '../api/types'
 import { SlideView } from '../components/SlideView'
 import './slideshow.css'
 
-type Props = { slides: Slide[]; index: number; onSelect: (index: number) => void }
+interface Properties {
+  slides: Slide[]
+  index: number
+  onSelect: (index: number) => void
+}
+
+// Браузер может отказать в полноэкранном режиме: показ тогда идёт во вкладке.
+function stayInTab() {
+  // отказ не ошибка
+}
 
 function usePresentationScreen() {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -21,8 +30,11 @@ function usePresentationScreen() {
   const start = useCallback(() => {
     dialog.current?.showModal()
     setPlaying(true)
-    // Если браузер отклоняет запрос, показ продолжается во вкладке.
-    void screen.current?.requestFullscreen?.().catch(() => {})
+    // Если браузер отклоняет запрос, показ продолжается во вкладке; в Safari на iPhone такого метода у блока нет.
+    const surface = screen.current
+    if (surface && 'requestFullscreen' in surface) {
+      void surface.requestFullscreen().catch(stayInTab)
+    }
   }, [])
 
   useEffect(() => {
@@ -59,8 +71,9 @@ const SHOW_KEYS: Partial<Record<string, ShowAction>> = {
   Escape: 'close',
 }
 
-function useNavigation({ slides, index, onSelect }: Props, close: () => void) {
-  const [previous, setPrevious] = useState<number | null>(null)
+function useNavigation({ slides, index, onSelect }: Readonly<Properties>, close: () => void) {
+  // Номер слайда, который уходит с экрана; undefined — показ только начался.
+  const [previous, setPrevious] = useState<number>()
   const last = slides.length - 1
   const goTo = useCallback((next: number) => {
     if (next < 0 || next > last || next === index) { return }
@@ -70,11 +83,17 @@ function useNavigation({ slides, index, onSelect }: Props, close: () => void) {
   const stage = useSlideWheel(index, slides.length, goTo)
   const back = useCallback(() => { goTo(index - 1) }, [index, goTo])
   const forward = useCallback(() => { goTo(index + 1) }, [index, goTo])
-  const advance = index === last ? close : forward
+  const advance = useCallback(() => {
+    if (index === last) {
+      close()
+    } else {
+      forward()
+    }
+  }, [index, last, close, forward])
   const handleKey = useCallback((event: KeyboardEvent) => {
     const action = SHOW_KEYS[event.key]
     if (action === undefined) { return }
-    const run: Record<ShowAction, () => void> = { advance, back, home: () => { goTo(0) }, end: () => { goTo(last) }, close }
+    const run: Record<ShowAction, () => void> = { advance, back, close, home: () => { goTo(0) }, end: () => { goTo(last) } }
     run[action]()
     event.preventDefault()
   }, [advance, back, close, goTo, last])
@@ -85,12 +104,23 @@ function useNavigation({ slides, index, onSelect }: Props, close: () => void) {
   return { previous, advance, back, stage }
 }
 
-function Player({ close, ...props }: Props & { close: () => void }) {
-  const { slides, index } = props
-  const { previous, advance, back, stage } = useNavigation(props, close)
+/** Подпись кнопки «вперёд»: на последнем слайде она завершает показ. */
+function advanceLabel(isLast: boolean, label: string): string {
+  if (isLast) {
+    return 'Завершить показ'
+  }
+  return label
+}
+
+function Player({ close, ...properties }: Readonly<Properties & { close: () => void }>) {
+  const { slides, index } = properties
+  const { previous, advance, back, stage } = useNavigation(properties, close)
   const slide = slides[index]
-  const outgoing = previous === null ? null : slides[previous]
-  if (!slide) { return null }
+  const outgoing = slides.find((_, position) => position === previous)
+  const isLast = index === slides.length - 1
+  if (!slide) {
+    return false
+  }
   return (
     <div ref={stage} className="show-stage">
       {outgoing && (
@@ -101,7 +131,7 @@ function Player({ close, ...props }: Props & { close: () => void }) {
       <div key={slide.id} className={`show-${slide.transition ?? 'none'}`}>
         <SlideView slide={slide} n={index + 1} />
       </div>
-      <button type="button" className="show-advance" aria-label={index === slides.length - 1 ? 'Завершить показ' : 'Далее'} onClick={advance} />
+      <button type="button" className="show-advance" aria-label={advanceLabel(isLast, 'Далее')} onClick={advance} />
       {/* Видимые кнопки: на планшете нет клавиши Esc и полноэкранного режима */}
       <div className="show-controls">
         <button type="button" onClick={back} disabled={index === 0} aria-label="Предыдущий слайд">
@@ -110,7 +140,7 @@ function Player({ close, ...props }: Props & { close: () => void }) {
         <span aria-live="polite">
           {index + 1} / {slides.length}
         </span>
-        <button type="button" onClick={advance} aria-label={index === slides.length - 1 ? 'Завершить показ' : 'Следующий слайд'}>
+        <button type="button" onClick={advance} aria-label={advanceLabel(isLast, 'Следующий слайд')}>
           ›
         </button>
         <button type="button" onClick={close} className="show-exit">
@@ -121,7 +151,7 @@ function Player({ close, ...props }: Props & { close: () => void }) {
   )
 }
 
-export function Slideshow(props: Props) {
+export function Slideshow(properties: Readonly<Properties>) {
   const { dialog, screen, trigger, playing, start, stop, close } = usePresentationScreen()
   return (
     <>
@@ -130,7 +160,7 @@ export function Slideshow(props: Props) {
       </button>
       <dialog className="slideshow" ref={dialog} onClose={stop} aria-label="Показ слайдов">
         <div ref={screen} className="show-screen">
-          {playing && <Player {...props} close={close} />}
+          {playing && <Player {...properties} close={close} />}
         </div>
       </dialog>
     </>
