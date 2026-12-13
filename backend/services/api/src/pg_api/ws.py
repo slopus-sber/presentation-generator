@@ -345,6 +345,7 @@ async def _handle(
         except WebSocketDisconnect:
             raise
         # Сбой одной правки не должен рвать соединение: клиент получит отказ.
+        # pylint: disable-next=broad-exception-caught
         except Exception:
             log.exception("Не удалось применить правку")
             cid = str(data.get("cid", ""))[:64]

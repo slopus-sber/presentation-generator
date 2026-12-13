@@ -145,7 +145,8 @@ async def _merge_user_ops(
         try:
             op = OpEnvelope.model_validate({"op": entry.op}).op
             deck = apply_op(deck, op, trusted=entry.author == "assistant")
-        except ValueError:  # и OpError: он наследует ValueError
+        # ValueError ловит и OpError: он наследует ValueError.
+        except ValueError:
             lost += 1
     return deck, merged, lost
 

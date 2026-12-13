@@ -10,9 +10,11 @@ import { plain } from './ops'
 
 export const WORDS_PER_MINUTE = 110
 export const SLIDE_PAUSE_SECONDS = 2
+// Время слайда показываем с точностью до 5 секунд: точнее речь не предсказать.
+const ROUND_SECONDS = 5
 
 // Число вместе с разделителями разрядов и дробной частью: 21 430, 78,4, 2024/25.
-const NUMBER = /\d(?:[\d   ]*\d)?(?:[.,/]\d+)?/gu
+const NUMBER = /\d(?:[\d\u00A0\u202F ]*\d)?(?:[.,/]\d+)?/gu
 const WORD = /\p{L}+(?:[-'’]\p{L}+)*/gu
 
 /** Сколько слов прозвучит при чтении текста вслух. */
@@ -33,7 +35,7 @@ export function speechSeconds(text: string): number {
 
 /** Время на слайд: заметки вслух и смена слайда, с округлением вверх до 5 секунд. */
 export function slideSeconds(notes: string): number {
-  return Math.ceil((speechSeconds(notes) + SLIDE_PAUSE_SECONDS) / 5) * 5
+  return Math.ceil((speechSeconds(notes) + SLIDE_PAUSE_SECONDS) / ROUND_SECONDS) * ROUND_SECONDS
 }
 
 // Как Slide.speaker_notes в pg_core. До ручной правки текст следует за заголовком.

@@ -21,6 +21,7 @@ from pg_core.models import (
     DraftDeck,
     EditJob,
     ExportJob,
+    Fact,
     GenerateJob,
     Segment,
     Slide,
@@ -258,15 +259,75 @@ async def generate(
     Индекс строится из исходного текста (с настоящими ФИО) и в LLM не уходит:
     его хранит api и сверяет с ним слайды после каждой правки.
     """
-    grounded_hint = bool(job.sources) or _long_prompt(job)
-    # По теме третий этап — не поиск цифр, а продумывание структуры.
-    stages = STAGES if grounded_hint else [*STAGES[:2], TOPIC_STAGES_THIRD, *STAGES[3:]]
-    feed = _DraftFeed(progress_raw, stages)
-    progress = feed.step
+    feed = _DraftFeed(progress_raw, _stages(job))
+    prep = await _prepare(job, deps, feed.step)
+    source, mode, speaker = prep.source, prep.mode, prep.speaker
+    await feed.step(3, "Пишем слайды")
+    n = _content_slides(job.slides)
+    on_draft = _draft_sink(
+        feed, speaker, n, n or composer.auto_slides(mode, len(source.text))
+    )
+    title, slides, warnings = await composer.generate(
+        composer.drafting(deps.llm, source, on_draft),
+        mode,
+        prep.request_anon,
+        n,
+        source,
+    )
+    title = title or _fallback_title(job)
+    warnings = [
+        *_shortage_warnings(n, len(slides), truncated=prep.materials.truncated),
+        *warnings,
+    ]
 
+    await feed.step(4, "Проверяем слайды")
+    all_slides = _framed(slides, _title_segments(title, source, mode), speaker)
+    deck = Deck(
+        title=title,
+        mode=mode,
+        slides=all_slides,
+        facts={k: v for k, v in source.facts.items() if k in _used_facts(all_slides)},
+        warnings=warnings,
+        pii_hidden=len(source.pii.by_label),
+    )
+    await context.save(
+        deps.storage,
+        job.project_id,
+        context.ProjectContext(
+            mode=mode,
+            request=prep.request_anon,
+            text=source.text,
+            facts=source.facts,
+            pii_encrypted=context.ProjectContext.encrypt(source.pii),
+        ),
+    )
+    await feed.step(5, "Открываем редактор")
+    return deck, _report_index(prep)
+
+
+def _stages(job: GenerateJob) -> list[str]:
+    """Этапы запуска; по теме третий — не поиск цифр, а продумывание структуры."""
+    if job.sources or _long_prompt(job):
+        return STAGES
+    return [*STAGES[:2], TOPIC_STAGES_THIRD, *STAGES[3:]]
+
+
+@dataclass(frozen=True, slots=True)
+class _Prepared:
+    """Материалы, готовые к генерации: обезличенные, с фактами и докладчиком."""
+
+    materials: Materials
+    speaker: str
+    request_anon: str
+    source: composer.Source
+    mode: DeckMode
+
+
+async def _prepare(job: GenerateJob, deps: Deps, progress: Progress) -> _Prepared:
+    """Читает материалы, скрывает ПДн и размечает числа доклада фактами."""
     await progress(0, "Читаем материалы")
     materials = await _read_materials(job, deps)
-    grounded, blocks, request = materials.grounded, materials.blocks, materials.request
+    blocks = materials.blocks
     # Докладчик — из формы или строки «Докладчик: …» в материалах; в LLM не уходит.
     speaker = job.speaker or find_speaker([b.text for b in blocks])
 
@@ -276,72 +337,52 @@ async def generate(
     await progress(1, "Разбираем содержание")
     # Докладчик из формы в LLM не уходит, но его ФИО и фамилию скрываем и в тексте.
     *anon_texts, request_anon = privacy.anonymize_all(
-        [b.text for b in blocks] + [request], pii, [speaker] if speaker else []
+        [b.text for b in blocks] + [materials.request],
+        pii,
+        [speaker] if speaker else [],
     )
     anon_blocks = list(zip(blocks, anon_texts, strict=True))
 
     await progress(2, "Продумываем структуру презентации")
-    registry, text = facts.extract(anon_blocks) if grounded else ({}, "")
-
-    mode: DeckMode = "grounded" if grounded else "topic"
-    await progress(3, "Пишем слайды")
-    n = _content_slides(job.slides)
+    registry, text = facts.extract(anon_blocks) if materials.grounded else ({}, "")
+    mode: DeckMode = "grounded" if materials.grounded else "topic"
     source = composer.Source(text, registry, pii)
-    on_draft = _draft_sink(feed, speaker, n, n or composer.auto_slides(mode, len(text)))
-    title, slides, warnings = await composer.generate(
-        composer.drafting(deps.llm, source, on_draft), mode, request_anon, n, source
-    )
-    title = title or _fallback_title(job)
-    warnings = [
-        *_shortage_warnings(n, len(slides), truncated=materials.truncated),
-        *warnings,
-    ]
+    return _Prepared(materials, speaker, request_anon, source, mode)
 
-    await progress(4, "Проверяем слайды")
-    # Цифры в названии тоже привязываем к фактам источника,
-    # иначе они выглядят непроверенными.
-    title_segs = composer.Checker(registry, pii, mode, source=text).segments(
-        pii.hide_known(title), "название"
-    ) or [Segment(text=title)]
-    all_slides = [
+
+def _title_segments(
+    title: str, source: composer.Source, mode: DeckMode
+) -> list[Segment]:
+    """Название с цифрами, привязанными к фактам: иначе они выглядят непроверенными."""
+    checker = composer.Checker(source.facts, source.pii, mode, source=source.text)
+    segs = checker.segments(source.pii.hide_known(title), "название")
+    return segs or [Segment(text=title)]
+
+
+def _framed(slides: list[Slide], title: list[Segment], speaker: str) -> list[Slide]:
+    """Слайды между титульным (название и докладчик) и финальным."""
+    return [
         Slide(
             kind="title",
-            title=title_segs,
+            title=title,
             subtitle=[Segment(text=speaker)] if speaker else [],
         ),
         *slides,
         Slide(kind="closing", title=[Segment(text="Спасибо за внимание!")]),
     ]
-    deck = Deck(
-        title=title,
-        mode=mode,
-        slides=all_slides,
-        facts={k: v for k, v in registry.items() if k in _used_facts(all_slides)},
-        warnings=warnings,
-        pii_hidden=len(pii.by_label),
-    )
-    await context.save(
-        deps.storage,
-        job.project_id,
-        context.ProjectContext(
-            mode=mode,
-            request=request_anon,
-            text=text,
-            facts=registry,
-            pii_encrypted=context.ProjectContext.encrypt(pii),
-        ),
-    )
-    # Источник подтверждения — доклад, просьба пользователя и докладчик из формы.
-    index = build_index(
+
+
+def _report_index(prep: _Prepared) -> SourceIndex:
+    """Источник подтверждения — доклад, просьба пользователя и докладчик из формы."""
+    speaker = prep.speaker
+    return build_index(
         [
-            *(b.text for b in blocks),
-            request,
+            *(b.text for b in prep.materials.blocks),
+            prep.materials.request,
             f"Докладчик: {speaker}" if speaker else "",
         ],
-        has_report=grounded,
+        has_report=prep.materials.grounded,
     )
-    await progress(5, "Открываем редактор")
-    return deck, index
 
 
 def _keep_service_slides(old: list[Slide], content: list[Slide]) -> list[Slide]:
@@ -377,66 +418,95 @@ async def edit(job: EditJob, deps: Deps, progress: Progress) -> tuple[Deck, str]
     """Документ после правки словами и ответ пользователю."""
     await progress(3, "Выполняем просьбу")
     ctx = await context.load(deps.storage, job.project_id)
-    pii = ctx.pii if ctx else privacy.PiiMap()
-    known = len(pii.by_label)
-    registry = ctx.facts if ctx else dict(job.deck.facts)
-    text = ctx.text if ctx else ""
-    instruction = privacy.anonymize(job.instruction, pii)
+    source = composer.Source(
+        ctx.text if ctx else "",
+        ctx.facts if ctx else dict(job.deck.facts),
+        ctx.pii if ctx else privacy.PiiMap(),
+    )
+    known = len(source.pii.by_label)
     title, slides, reply, warnings = await composer.edit(
         deps.llm,
         job.deck,
-        instruction,
-        composer.Source(text, registry, pii),
+        privacy.anonymize(job.instruction, source.pii),
+        source,
         composer.Focus(job.focus_slide, job.targets),
     )
     # Карта ПДн пополнилась: пользователь вписал новые ФИО или контакты —
     # их метки нужны и следующим правкам.
-    if ctx is None or len(pii.by_label) > known:
-        await context.save(
-            deps.storage,
-            job.project_id,
-            context.ProjectContext(
-                mode=job.deck.mode,
-                request=ctx.request if ctx else "",
-                text=text,
-                facts=registry,
-                pii_encrypted=context.ProjectContext.encrypt(pii),
-            ),
-        )
+    if ctx is None or len(source.pii.by_label) > known:
+        await _save_edit_context(deps, job, source, ctx.request if ctx else "")
 
     new_slides = _keep_service_slides(job.deck.slides, slides)
     if title != job.deck.title:
-        # Новое название — на титульный слайд, где бы он ни стоял; его цифры
-        # тоже привязываются к фактам источника.
-        checker = composer.Checker(
-            registry,
-            pii,
-            job.deck.mode,
-            composer.manual_numbers(job.deck),
-            source=text,
-        )
-        segs = checker.segments(pii.hide_known(title), "название")
-        _set_title(new_slides, segs or [Segment(text=title)])
-    transitions = {s.id: s.transition for s in job.deck.slides}
-    for slide in slides:
-        slide.transition = transitions.get(slide.id, "none")
-    used = _used_facts(new_slides)
-    deck = job.deck.model_copy(
-        update={
-            "title": title,
-            "slides": new_slides,
-            "facts": {
-                **job.deck.facts,
-                **{k: v for k, v in registry.items() if k in used},
-            },
-            "warnings": warnings,
-        }
-    )
+        # Новое название — на титульный слайд, где бы он ни стоял.
+        _set_title(new_slides, _edited_title(job.deck, title, source))
+    _keep_transitions(job.deck.slides, slides)
+    deck = _edited_deck(job.deck, title, new_slides, source.facts, warnings)
     if warnings:
         reply += (
             " Часть изменений не применена: в материалах не нашлось нужных сведений."
         )
     return deck, reply
+
+
+async def _save_edit_context(
+    deps: Deps, job: EditJob, source: composer.Source, request: str
+) -> None:
+    """Сохраняет контекст проекта с пополненной картой ПДн."""
+    await context.save(
+        deps.storage,
+        job.project_id,
+        context.ProjectContext(
+            mode=job.deck.mode,
+            request=request,
+            text=source.text,
+            facts=source.facts,
+            pii_encrypted=context.ProjectContext.encrypt(source.pii),
+        ),
+    )
+
+
+def _edited_title(deck: Deck, title: str, source: composer.Source) -> list[Segment]:
+    """Новое название; его цифры тоже привязываются к фактам источника."""
+    checker = composer.Checker(
+        source.facts,
+        source.pii,
+        deck.mode,
+        composer.manual_numbers(deck),
+        source=source.text,
+    )
+    return checker.segments(source.pii.hide_known(title), "название") or [
+        Segment(text=title)
+    ]
+
+
+def _keep_transitions(old: list[Slide], slides: list[Slide]) -> None:
+    """Переходы между слайдами остаются такими, какими их выбрал человек."""
+    transitions = {s.id: s.transition for s in old}
+    for slide in slides:
+        slide.transition = transitions.get(slide.id, "none")
+
+
+def _edited_deck(
+    deck: Deck,
+    title: str,
+    slides: list[Slide],
+    registry: dict[str, Fact],
+    warnings: list[str],
+) -> Deck:
+    """Документ с новыми слайдами и фактами, на которые они ссылаются."""
+    used = _used_facts(slides)
+    return deck.model_copy(
+        update={
+            "title": title,
+            "slides": slides,
+            "facts": {
+                **deck.facts,
+                **{k: v for k, v in registry.items() if k in used},
+            },
+            "warnings": warnings,
+        }
+    )
 
 
 async def export(job: ExportJob, deps: Deps, progress: Progress) -> str:

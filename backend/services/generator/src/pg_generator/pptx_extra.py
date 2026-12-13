@@ -5,7 +5,10 @@ from typing import TYPE_CHECKING, cast
 
 from pg_core.models import Item, Slide
 from pg_core.numbers import parse_value
+from pptx.chart.chart import Chart
 from pptx.chart.data import CategoryChartData, ChartData
+from pptx.chart.plot import LinePlot
+from pptx.chart.series import LineSeries
 from pptx.dml.color import RGBColor
 from pptx.enum.chart import (
     XL_CHART_TYPE,
@@ -19,6 +22,7 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.slide import Slide as SlideType
+from pptx.table import Table
 from pptx.util import Cm, Emu, Pt
 
 from .pptx_base import (
@@ -125,11 +129,7 @@ def _table(slide: SlideType, s: Slide) -> None:
     Остаётся таблицей PowerPoint: строки и столбцы правятся штатно.
     """
     area = _take_area(slide)
-    n = max(1, len(s.items[0].cells))
-    rows = [
-        [_text(i.value), *(_text(c) for c in i.cells[:n]), *[""] * (n - len(i.cells))]
-        for i in s.items
-    ]
+    rows = _table_rows(s)
     widths = _table_widths(rows, area.w)
     inner = [w - 2 * CELL_PAD_X for w in widths]
     size = _table_size(rows, inner, area.h)
@@ -140,7 +140,26 @@ def _table(slide: SlideType, s: Slide) -> None:
     frame = slide.shapes.add_table(
         len(rows), len(widths), Emu(area.x), Emu(top), Emu(area.w), Emu(sum(heights))
     )
-    table = frame.table
+    _fill_table(frame.table, rows, (widths, heights), size)
+
+
+def _table_rows(s: Slide) -> list[list[str]]:
+    """Текст ячеек: первый столбец из value, недостающие ячейки — пустые."""
+    n = max(1, len(s.items[0].cells))
+    return [
+        [_text(i.value), *(_text(c) for c in i.cells[:n]), *[""] * (n - len(i.cells))]
+        for i in s.items
+    ]
+
+
+def _fill_table(
+    table: Table,
+    rows: list[list[str]],
+    sizes: tuple[list[int], list[int]],
+    size: float,
+) -> None:
+    """Ширины, высоты и оформление ячеек: шапка на синем, строки через одну."""
+    widths, heights = sizes
     # Своё оформление вместо стиля таблицы по умолчанию.
     table.first_row = True
     table.horz_banding = False
@@ -148,12 +167,16 @@ def _table(slide: SlideType, s: Slide) -> None:
         table.columns[c].width = Emu(w)
     for r, (row, h) in enumerate(zip(rows, heights, strict=True)):
         table.rows[r].height = Emu(h)
-        head = r == 0
-        fill = PALE if r % 2 == 0 else WHITE
-        if head:
-            fill = DEEP
+        fill = _row_fill(r)
         for c, text in enumerate(row):
             _table_cell(table.cell(r, c), text, _cell_style(r, c, text, size), fill)
+
+
+def _row_fill(r: int) -> RGBColor:
+    """Заливка строки: шапка на синем, дальше строки через одну с подложкой."""
+    if r == 0:
+        return DEEP
+    return PALE if r % 2 == 0 else WHITE
 
 
 def _table_size(rows: list[list[str]], inner: list[int], height: int) -> float:
@@ -205,16 +228,7 @@ LINE_PAD = 0.25
 def _line(slide: SlideType, s: Slide) -> None:
     """Линейный график динамики: нативная диаграмма с подписями значений."""
     area = _take_area(slide)
-    items = [(i, v) for i in s.items if (v := _number(i.value)) is not None]
-    values = [v for _, v in items]
-    # У CategoryChartData в python-pptx нет аннотаций типов.
-    data = CategoryChartData(  # type: ignore[no-untyped-call]
-        number_format=number_format([_text(i.value) for i, _ in items])
-    )
-    data.categories = [_text(i.text) or str(k + 1) for k, (i, _) in enumerate(items)]
-    data.add_series(  # type: ignore[no-untyped-call]
-        _text(s.title) or "Значение", values
-    )
+    data, values = _line_data(s)
     frame = slide.shapes.add_chart(
         XL_CHART_TYPE.LINE_MARKERS,
         Emu(area.x),
@@ -228,8 +242,29 @@ def _line(slide: SlideType, s: Slide) -> None:
     chart.has_title = False
     chart.font.size = Pt(MIN_PT)
     chart.font.color.rgb = INK
-    plot = chart.plots[0]
-    series = plot.series[0]
+    plot = cast("LinePlot", chart.plots[0])
+    _style_line(cast("LineSeries", plot.series[0]))
+    _line_labels(plot, data.number_format)
+    _line_axes(chart, values)
+
+
+def _line_data(s: Slide) -> tuple[CategoryChartData, list[float]]:
+    """Точки графика: подписи по оси и значения пунктов, где есть число."""
+    items = [(i, v) for i in s.items if (v := _number(i.value)) is not None]
+    values = [v for _, v in items]
+    # У CategoryChartData в python-pptx нет аннотаций типов.
+    data = CategoryChartData(  # type: ignore[no-untyped-call]
+        number_format=number_format([_text(i.value) for i, _ in items])
+    )
+    data.categories = [_text(i.text) or str(k + 1) for k, (i, _) in enumerate(items)]
+    data.add_series(  # type: ignore[no-untyped-call]
+        _text(s.title) or "Значение", values
+    )
+    return data, values
+
+
+def _style_line(series: LineSeries) -> None:
+    """Линия и круглые маркеры фирменного бирюзового цвета."""
     series.smooth = False
     series.format.line.color.rgb = TEAL
     series.format.line.width = Pt(LINE_WIDTH_PT)
@@ -240,9 +275,12 @@ def _line(slide: SlideType, s: Slide) -> None:
     marker.format.fill.fore_color.rgb = TEAL
     marker.format.line.color.rgb = WHITE
 
+
+def _line_labels(plot: LinePlot, fmt: str) -> None:
+    """Подписи значений над точками."""
     plot.has_data_labels = True
     labels_fmt = plot.data_labels
-    labels_fmt.number_format = data.number_format
+    labels_fmt.number_format = fmt
     labels_fmt.number_format_is_linked = False
     labels_fmt.show_value = True
     labels_fmt.position = XL_LABEL_POSITION.ABOVE
@@ -250,6 +288,9 @@ def _line(slide: SlideType, s: Slide) -> None:
     labels_fmt.font.bold = True
     labels_fmt.font.color.rgb = DEEP
 
+
+def _line_axes(chart: Chart, values: list[float]) -> None:
+    """Ось значений скрыта с запасом сверху и снизу; ось подписей — снизу."""
     lo, hi = min(values), max(values)
     pad = (hi - lo) * LINE_PAD or abs(hi) * LINE_PAD or 1.0
     value_axis = chart.value_axis
@@ -315,12 +356,7 @@ def _marked_rows(
     text_w = area.x + area.w - text_x
     heads = [_text(i.value) for i in items]
     texts = [_text(i.text) for i in items]
-    both = any(heads) and any(texts)
-    head_h = int(row * 0.45) if both else row - Cm(0.2)
-    head_size = common_size(heads, (text_w, head_h), 24, LAST_PT)
-    text_size = common_size(
-        texts, (text_w, row - (head_h if any(heads) else 0) - Cm(0.2)), 20, LAST_PT
-    )
+    sizes = _marked_sizes(heads, texts, text_w, row)
     for k in range(n):
         y = y0 + k * row
         mark(slide, area.x, y + Cm(0.1), MARK, k)
@@ -328,8 +364,21 @@ def _marked_rows(
             slide,
             Box(text_x, y, text_w, row),
             (heads[k], texts[k]),
-            (head_h, head_size, text_size),
+            sizes,
         )
+
+
+def _marked_sizes(
+    heads: list[str], texts: list[str], text_w: int, row: int
+) -> tuple[int, float, float]:
+    """Высота заголовка строки и общие кегли заголовков и пояснений."""
+    both = any(heads) and any(texts)
+    head_h = int(row * 0.45) if both else row - Cm(0.2)
+    head_size = common_size(heads, (text_w, head_h), 24, LAST_PT)
+    text_size = common_size(
+        texts, (text_w, row - (head_h if any(heads) else 0) - Cm(0.2)), 20, LAST_PT
+    )
+    return head_h, head_size, text_size
 
 
 def _marked_row(
@@ -402,43 +451,73 @@ def _blocks(slide: SlideType, s: Slide) -> None:
     left_w = int(area.w * 0.38) if texts else area.w
     n = len(numbers)
     block_h = int((area.h - gap * (n - 1)) / max(1, n))
-    pad = Cm(0.6)
-    inner = left_w - 2 * pad
-    value_size = common_size(
-        [_text(i.value) for i in numbers], (inner, int(block_h * 0.5)), 40, 24
+    value_size, cap_size = _block_sizes(numbers, left_w, block_h)
+    look = Look(fill=WHITE, line=BLUE, line_width=BLOCK_LINE_PT)
+    _number_blocks(
+        slide,
+        numbers,
+        Box(area.x, area.y, left_w, block_h),
+        (gap, value_size, cap_size),
+        look,
     )
-    cap_h = block_h - 2 * pad - Pt(value_size * LINE)
+    if texts:
+        x = area.x + left_w + gap
+        _texts_block(slide, texts, Box(x, area.y, area.x + area.w - x, area.h), look)
+
+
+def _block_sizes(numbers: list[Item], width: int, height: int) -> tuple[float, float]:
+    """Общие кегли цифр и подписей в блоках заданного размера."""
+    pad = Cm(0.6)
+    inner = width - 2 * pad
+    value_size = common_size(
+        [_text(i.value) for i in numbers], (inner, int(height * 0.5)), 40, 24
+    )
+    cap_h = height - 2 * pad - Pt(value_size * LINE)
     cap_size = common_size(
         [_text(i.text) for i in numbers], (inner, cap_h), 20, LAST_PT
     )
-    look = Look(fill=WHITE, line=BLUE, line_width=BLOCK_LINE_PT)
+    return value_size, cap_size
+
+
+def _number_blocks(
+    slide: SlideType,
+    numbers: list[Item],
+    first: Box,
+    sizes: tuple[int, float, float],
+    look: Look,
+) -> None:
+    """Цифры в блоках друг под другом; first — место первого блока."""
+    gap, value_size, cap_size = sizes
+    pad = Cm(0.6)
+    inner = first.w - 2 * pad
+    value_h = Pt(value_size * LINE)
+    cap_h = first.h - 2 * pad - value_h
     for k, item in enumerate(numbers):
-        y = area.y + k * (block_h + gap)
-        _block(slide, Box(area.x, y, left_w, block_h), look)
-        value_h = Pt(value_size * LINE)
+        y = first.y + k * (first.h + gap)
+        _block(slide, Box(first.x, y, first.w, first.h), look)
         _textbox(
             slide,
-            Box(area.x + pad, y + pad, inner, value_h),
+            Box(first.x + pad, y + pad, inner, value_h),
             _text(item.value),
             TextStyle(value_size, DEEP, bold=True, heading=True, min_size=24),
         )
         _textbox(
             slide,
-            Box(area.x + pad, y + pad + value_h, inner, cap_h),
+            Box(first.x + pad, y + pad + value_h, inner, cap_h),
             _text(item.text),
             TextStyle(cap_size, min_size=LAST_PT),
         )
-    if not texts:
-        return
-    x = area.x + left_w + gap
-    w = area.x + area.w - x
-    _block(slide, Box(x, area.y, w, area.h), look)
+
+
+def _texts_block(slide: SlideType, texts: list[Item], place: Box, look: Look) -> None:
+    """Пояснения одним блоком справа от цифр."""
+    _block(slide, place, look)
     lines = [_text(i.text) for i in texts]
     if len(lines) > 1:
         # Брендбук: из маркеров — только цифры с точкой.
         lines = [f"{k}. {t}" for k, t in enumerate(lines, 1)]
     pad = Cm(0.8)
-    box = Box(x + pad, area.y + pad, w - 2 * pad, area.h - 2 * pad)
+    box = Box(place.x + pad, place.y + pad, place.w - 2 * pad, place.h - 2 * pad)
     size = _body_size(lines, (box.w, box.h), 24)
     tb = slide.shapes.add_textbox(Emu(box.x), Emu(box.y), Emu(box.w), Emu(box.h))
     tf = tb.text_frame
@@ -480,17 +559,23 @@ QUOTE_TITLE = Box(Cm(2.3), Cm(1.0), Cm(26.1), Cm(3.0))
 QUOTE_TITLE_PT = 32
 
 
+def _quote_title(slide: SlideType) -> None:
+    """Заголовок цитаты — в полосе над ней, кегль по длине."""
+    ph = _ph(slide, TITLE_IDX)
+    if ph is None:
+        return
+    ph.left, ph.top, ph.width, ph.height = (Emu(v) for v in QUOTE_TITLE)
+    ph.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+    text = ph.text_frame.text
+    size = fit_size(text, (QUOTE_TITLE.w, QUOTE_TITLE.h), QUOTE_TITLE_PT, line=1.0)
+    for r in ph.text_frame.paragraphs[0].runs:
+        r.font.size = Pt(size)
+
+
 def _quote(slide: SlideType, s: Slide) -> None:
     """Цитата крупным белым текстом на синей заливке (образцы 15 и 20)."""
     item = s.items[0]
-    ph = _ph(slide, TITLE_IDX)
-    if ph is not None:
-        ph.left, ph.top, ph.width, ph.height = (Emu(v) for v in QUOTE_TITLE)
-        ph.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
-        text = ph.text_frame.text
-        size = fit_size(text, (QUOTE_TITLE.w, QUOTE_TITLE.h), QUOTE_TITLE_PT, line=1.0)
-        for r in ph.text_frame.paragraphs[0].runs:
-            r.font.size = Pt(size)
+    _quote_title(slide)
     top = QUOTE_TITLE.y + QUOTE_TITLE.h + Cm(1.0)
     left = QUOTE_TITLE.x
     width = Cm(27.5)

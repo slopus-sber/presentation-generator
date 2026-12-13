@@ -3,7 +3,7 @@
 import math
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 from pg_core.models import Item, Slide
 from pg_core.numbers import parse_value, split_value
@@ -89,35 +89,49 @@ def _kpi_sizes(
 def _kpi_cards(slide: SlideType, s: Slide) -> None:
     """Слайд «Ключевые цифры»: карточки с крупной цифрой и подписью."""
     area = _take_area(slide)
-    left, top, width, height = area.x, area.y + Cm(0.5), area.w, area.h
     n = len(s.items)
     gap = Cm(0.8)
-    card_w = int((width - gap * (n - 1)) / n)
-    inner = card_w - Cm(1.0)
+    card_w = int((area.w - gap * (n - 1)) / n)
     values = [_text(i.value) for i in s.items]
     texts = [_text(i.text) for i in s.items]
     # Цифра и подпись делят высоту карточки; кегль общий для всех карточек,
     # чтобы ряд выглядел ровно.
-    v_size, t_size = _kpi_sizes(n, values, texts, area)
-    # Карточка 7,5 см, а с длинной подписью — выше, но в пределах области.
+    sizes = _kpi_sizes(n, values, texts, area)
+    card_h = _kpi_height(texts, card_w - Cm(1.0), sizes, area.h)
+    y = area.y + Cm(0.5) + max(0, int((area.h - card_h) / 2) - Cm(1))
+    for i in range(n):
+        x = area.x + i * (card_w + gap)
+        _kpi_card(slide, Box(x, y, card_w, card_h), (values[i], texts[i]), sizes)
+
+
+def _kpi_height(
+    texts: list[str], inner: int, sizes: tuple[float, float], height: int
+) -> int:
+    """Карточка 7,5 см, а с длинной подписью — выше, но в пределах области."""
+    v_size, t_size = sizes
     tallest = max((text_height(t, inner, t_size) for t in texts), default=0)
     need = Cm(1.4) + Pt(v_size * LINE + 6) + tallest
-    card_h = max(Cm(7.5), min(height - Cm(0.5), need))
-    y = top + max(0, int((height - card_h) / 2) - Cm(1))
-    for i in range(n):
-        x = left + i * (card_w + gap)
-        card = _block(slide, Box(x, y, card_w, card_h), Look(fill=CARD))
-        tf = card.text_frame
-        tf.word_wrap = True
-        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
-        tf.margin_left = tf.margin_right = Cm(0.5)
-        p = tf.paragraphs[0]
-        p.alignment = PP_ALIGN.LEFT
-        _run(p, values[i], TextStyle(v_size, DEEP, bold=True))
-        p2 = tf.add_paragraph()
-        p2.alignment = PP_ALIGN.LEFT
-        p2.space_before = Pt(6)
-        _run(p2, texts[i], TextStyle(t_size))
+    return max(Cm(7.5), min(height - Cm(0.5), need))
+
+
+def _kpi_card(
+    slide: SlideType, box: Box, content: tuple[str, str], sizes: tuple[float, float]
+) -> None:
+    """Карточка: крупная цифра и подпись под ней."""
+    value, text = content
+    v_size, t_size = sizes
+    card = _block(slide, box, Look(fill=CARD))
+    tf = card.text_frame
+    tf.word_wrap = True
+    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+    tf.margin_left = tf.margin_right = Cm(0.5)
+    p = tf.paragraphs[0]
+    p.alignment = PP_ALIGN.LEFT
+    _run(p, value, TextStyle(v_size, DEEP, bold=True))
+    p2 = tf.add_paragraph()
+    p2.alignment = PP_ALIGN.LEFT
+    p2.space_before = Pt(6)
+    _run(p2, text, TextStyle(t_size))
 
 
 def number_format(raws: list[str]) -> str:
@@ -359,52 +373,88 @@ def _share(item: Item, top_value: float) -> float:
     return max(0.0, min(1.0, v / top_value)) if top_value > 0 else 0.0
 
 
+# Полосы «Доли в процентах»: колонка значения справа и толщина полосы.
+_VALUE_W = Cm(5.0)
+_BAR_H = Cm(0.9)
+
+
+@dataclass(frozen=True, slots=True)
+class _Bars:
+    """Раскладка полос: ширина дорожки, высота подписи, кегли, наибольшее значение."""
+
+    track_w: int
+    label_h: int
+    label_size: float
+    value_size: float
+    top_value: float
+
+
 def _progress(slide: SlideType, s: Slide) -> None:
     """Слайд «Доли в процентах»: полосы с заполнением по значению."""
     left, top, width, height = _take_area(slide)
     n = len(s.items)
     row = min(Cm(3.0), int(height / n))
     y0 = top + int((height - row * n) / 2)
-    value_w = Cm(5.0)
-    track_w = width - value_w - Cm(0.6)
-    bar_h = Cm(0.9)
-    top_value = max((_number(i.value) or 0.0) for i in s.items)
-    label_h = row - bar_h - Cm(0.55)
-    label_size = common_size([_text(i.text) for i in s.items], (track_w, label_h), 20)
-    value_box_h = bar_h + Cm(1.1)
-    value_size = common_size(
-        [_text(i.value) for i in s.items], (value_w, value_box_h), 32, 20
-    )
-    bar_look = Look(fill=BLUE, radius=bar_h // 2)
+    bars = _progress_layout(s, width, row)
     for k, item in enumerate(s.items):
-        y = y0 + k * row
-        _textbox(
-            slide,
-            Box(left, y, track_w, label_h),
-            _text(item.text),
-            TextStyle(label_size, anchor=MSO_ANCHOR.BOTTOM, min_size=LAST_PT),
-        )
-        bar_y = y + label_h + Cm(0.2)
+        _progress_row(slide, item, (left, y0 + k * row), bars)
+
+
+def _progress_layout(s: Slide, width: int, row: int) -> _Bars:
+    """Общая раскладка полос: кегли подписей и значений одни на всех."""
+    track_w = width - _VALUE_W - Cm(0.6)
+    label_h = row - _BAR_H - Cm(0.55)
+    return _Bars(
+        track_w=track_w,
+        label_h=label_h,
+        label_size=common_size(
+            [_text(i.text) for i in s.items], (track_w, label_h), 20
+        ),
+        value_size=common_size(
+            [_text(i.value) for i in s.items], (_VALUE_W, _BAR_H + Cm(1.1)), 32, 20
+        ),
+        top_value=max((_number(i.value) or 0.0) for i in s.items),
+    )
+
+
+def _progress_row(
+    slide: SlideType, item: Item, at: tuple[int, int], bars: _Bars
+) -> None:
+    """Подпись, дорожка с заполнением по значению и само значение справа."""
+    left, y = at
+    _textbox(
+        slide,
+        Box(left, y, bars.track_w, bars.label_h),
+        _text(item.text),
+        TextStyle(bars.label_size, anchor=MSO_ANCHOR.BOTTOM, min_size=LAST_PT),
+    )
+    bar_y = y + bars.label_h + Cm(0.2)
+    _block(
+        slide,
+        Box(left, bar_y, bars.track_w, _BAR_H),
+        Look(fill=CARD, radius=_BAR_H // 2),
+    )
+    share = _share(item, bars.top_value)
+    if share > 0:
+        bar_w = max(_BAR_H, int(bars.track_w * share))
         _block(
-            slide, Box(left, bar_y, track_w, bar_h), Look(fill=CARD, radius=bar_h // 2)
+            slide, Box(left, bar_y, bar_w, _BAR_H), Look(fill=BLUE, radius=_BAR_H // 2)
         )
-        share = _share(item, top_value)
-        if share > 0:
-            bar_w = max(bar_h, int(track_w * share))
-            _block(slide, Box(left, bar_y, bar_w, bar_h), bar_look)
-        _textbox(
-            slide,
-            Box(left + track_w + Cm(0.6), bar_y - Cm(0.55), value_w, value_box_h),
-            _text(item.value),
-            TextStyle(
-                value_size,
-                DEEP,
-                bold=True,
-                heading=True,
-                anchor=MSO_ANCHOR.MIDDLE,
-                min_size=LAST_PT,
-            ),
-        )
+    _textbox(
+        slide,
+        Box(
+            left + bars.track_w + Cm(0.6), bar_y - Cm(0.55), _VALUE_W, _BAR_H + Cm(1.1)
+        ),
+        _text(item.value),
+        TextStyle(
+            bars.value_size,
+            DEEP,
+            bold=True,
+            heading=True,
+            anchor=MSO_ANCHOR.MIDDLE,
+            min_size=LAST_PT,
+        ),
+    )
 
 
 def _compare(slide: SlideType, s: Slide) -> None:
@@ -414,38 +464,45 @@ def _compare(slide: SlideType, s: Slide) -> None:
     card_w = int((width - arrow_gap) / 2)
     card_h = min(height - Cm(1.0), Cm(9.0))
     y = top + int((height - card_h) / 2)
-    pad = Cm(0.9)
-    value_h = Cm(3.6)
-    text_y = y + int(card_h / 2) - Cm(0.2)
     for k, item in enumerate(s.items[:2]):
         x = left + k * (card_w + arrow_gap)
-        after = k == 1
-        look = Look(fill=DEEP) if after else Look(fill=CARD)
-        _block(slide, Box(x, y, card_w, card_h), look)
-        _textbox(
-            slide,
-            Box(x + pad, text_y - value_h, card_w - 2 * pad, value_h),
-            _text(item.value),
-            TextStyle(
-                60,
-                WHITE if after else DEEP,
-                bold=True,
-                heading=True,
-                anchor=MSO_ANCHOR.BOTTOM,
-                min_size=28,
-            ),
-        )
-        _textbox(
-            slide,
-            Box(x + pad, text_y + Cm(0.4), card_w - 2 * pad, card_h // 2 - Cm(1.2)),
-            _text(item.text),
-            TextStyle(22, WHITE if after else INK),
-        )
+        _compare_card(slide, item, Box(x, y, card_w, card_h), after=k == 1)
+    _compare_arrow(slide, Box(left + card_w, y, arrow_gap, card_h))
+
+
+def _compare_arrow(slide: SlideType, gap: Box) -> None:
+    """Стрелка «было → стало» по центру зазора между карточками."""
     aw, ah = Cm(2.2), Cm(1.8)
-    arrow = Box(
-        left + card_w + int((arrow_gap - aw) / 2), y + int((card_h - ah) / 2), aw, ah
-    )
+    arrow = Box(gap.x + int((gap.w - aw) / 2), gap.y + int((gap.h - ah) / 2), aw, ah)
     _shape(slide, MSO_SHAPE.RIGHT_ARROW, arrow, Look(fill=SOFT_BLUE, radius=None))
+
+
+def _compare_card(slide: SlideType, item: Item, box: Box, *, after: bool) -> None:
+    """Карточка «было» на светлом или «стало» на тёмном: значение и подпись."""
+    pad = Cm(0.9)
+    value_h = Cm(3.6)
+    text_y = box.y + int(box.h / 2) - Cm(0.2)
+    look = Look(fill=DEEP) if after else Look(fill=CARD)
+    _block(slide, box, look)
+    _textbox(
+        slide,
+        Box(box.x + pad, text_y - value_h, box.w - 2 * pad, value_h),
+        _text(item.value),
+        TextStyle(
+            60,
+            WHITE if after else DEEP,
+            bold=True,
+            heading=True,
+            anchor=MSO_ANCHOR.BOTTOM,
+            min_size=28,
+        ),
+    )
+    _textbox(
+        slide,
+        Box(box.x + pad, text_y + Cm(0.4), box.w - 2 * pad, box.h // 2 - Cm(1.2)),
+        _text(item.text),
+        TextStyle(22, WHITE if after else INK),
+    )
 
 
 def _timeline(slide: SlideType, s: Slide) -> None:
@@ -460,43 +517,83 @@ def _timeline(slide: SlideType, s: Slide) -> None:
         Box(left + col // 2, line_y - line_h // 2, col * (n - 1), line_h),
         Look(fill=SOFT_BLUE, radius=line_h // 2),
     )
-    d = Cm(1.0)
-    pad = Cm(0.25)
-    date_h = line_y - d // 2 - Cm(0.4) - top
-    text_y = line_y + d // 2 + Cm(0.5)
-    text_h = top + height - text_y
-    inner = col - 2 * pad
-    date_size = common_size([_text(i.value) for i in s.items], (inner, date_h), 28, 18)
-    text_size = common_size(
-        [_text(i.text) for i in s.items], (inner, text_h), 20, LAST_PT
-    )
+    axis = _timeline_axis(s, Box(left, top, col, height), line_y)
     for k, item in enumerate(s.items):
-        cx = left + col * k + col // 2
-        dot = Look(
-            fill=BLUE if k == n - 1 else WHITE, radius=None, line=BLUE, line_width=4
-        )
-        _shape(slide, MSO_SHAPE.OVAL, Box(cx - d // 2, line_y - d // 2, d, d), dot)
-        x = left + col * k + pad
-        _textbox(
-            slide,
-            Box(x, top, inner, date_h),
-            _text(item.value),
-            TextStyle(
-                date_size,
-                DEEP,
-                bold=True,
-                heading=True,
-                align=PP_ALIGN.CENTER,
-                anchor=MSO_ANCHOR.BOTTOM,
-                min_size=LAST_PT,
-            ),
-        )
-        _textbox(
-            slide,
-            Box(x, text_y, inner, text_h),
-            _text(item.text),
-            TextStyle(text_size, align=PP_ALIGN.CENTER, min_size=LAST_PT),
-        )
+        column = Box(left + col * k, top, col, height)
+        _timeline_event(slide, item, column, axis, last=k == n - 1)
+
+
+# Точка события на оси и поля колонки события.
+_DOT = Cm(1.0)
+_EVENT_PAD = Cm(0.25)
+
+
+@dataclass(frozen=True, slots=True)
+class _Axis:
+    """Ось шкалы времени: где линия, место под даты и тексты, их кегли."""
+
+    line_y: int
+    date_h: int
+    text_y: int
+    text_h: int
+    date_size: float
+    text_size: float
+
+
+def _timeline_axis(s: Slide, column: Box, line_y: int) -> _Axis:
+    """Раскладка колонок событий; кегли дат и текстов общие на все события."""
+    date_h = line_y - _DOT // 2 - Cm(0.4) - column.y
+    text_y = line_y + _DOT // 2 + Cm(0.5)
+    text_h = column.y + column.h - text_y
+    inner = column.w - 2 * _EVENT_PAD
+    return _Axis(
+        line_y=line_y,
+        date_h=date_h,
+        text_y=text_y,
+        text_h=text_h,
+        date_size=common_size(
+            [_text(i.value) for i in s.items], (inner, date_h), 28, 18
+        ),
+        text_size=common_size(
+            [_text(i.text) for i in s.items], (inner, text_h), 20, LAST_PT
+        ),
+    )
+
+
+def _timeline_event(
+    slide: SlideType, item: Item, column: Box, axis: _Axis, *, last: bool
+) -> None:
+    """Точка на оси, дата над ней и текст под ней; последняя точка залита."""
+    cx = column.x + column.w // 2
+    dot = Look(fill=BLUE if last else WHITE, radius=None, line=BLUE, line_width=4)
+    _shape(
+        slide,
+        MSO_SHAPE.OVAL,
+        Box(cx - _DOT // 2, axis.line_y - _DOT // 2, _DOT, _DOT),
+        dot,
+    )
+    x = column.x + _EVENT_PAD
+    inner = column.w - 2 * _EVENT_PAD
+    _textbox(
+        slide,
+        Box(x, column.y, inner, axis.date_h),
+        _text(item.value),
+        TextStyle(
+            axis.date_size,
+            DEEP,
+            bold=True,
+            heading=True,
+            align=PP_ALIGN.CENTER,
+            anchor=MSO_ANCHOR.BOTTOM,
+            min_size=LAST_PT,
+        ),
+    )
+    _textbox(
+        slide,
+        Box(x, axis.text_y, inner, axis.text_h),
+        _text(item.text),
+        TextStyle(axis.text_size, align=PP_ALIGN.CENTER, min_size=LAST_PT),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -511,11 +608,13 @@ class _StepLayout:
     body_size: float
 
 
+# Расстояние между карточками этапов: в нём стоит стрелка.
+_STEP_GAP = Cm(1.0)
+
+
 def _process_layout(s: Slide, area: Box, heads: list[str]) -> _StepLayout:
     """Размер карточек схемы этапов и кегли их текста."""
-    n = len(s.items)
-    gap = Cm(1.0)
-    card_w = int((area.w - gap * (n - 1)) / n)
+    card_w = int((area.w - _STEP_GAP * (len(s.items) - 1)) / len(s.items))
     card_h = min(area.h - Cm(0.6), Cm(9.5))
     pad = Cm(0.5)
     inner = card_w - 2 * pad
@@ -537,38 +636,51 @@ def _process(slide: SlideType, s: Slide) -> None:
     """Слайд «Схема этапов»: шаги по порядку со стрелками."""
     area = _take_area(slide)
     n = len(s.items)
-    gap = Cm(1.0)
     heads = [_text(i.value) for i in s.items]
     lay = _process_layout(s, area, heads)
-    card_w, card_h, y, pad = lay.card.w, lay.card.h, lay.card.y, lay.pad
-    inner = card_w - 2 * pad
-    white_head = TextStyle(28, WHITE, bold=True, heading=True, min_size=20)
     for k, item in enumerate(s.items):
-        x = area.x + k * (card_w + gap)
-        _block(slide, Box(x, y, card_w, card_h), Look(fill=STEPS[k % len(STEPS)]))
-        _textbox(
-            slide, Box(x + pad, y + pad, inner, Cm(1.3)), f"{k + 1:02d}", white_head
-        )
-        if heads[k]:
-            _textbox(
-                slide,
-                Box(x + pad, y + pad + Cm(1.6), inner, lay.head_h),
-                heads[k],
-                white_head.resized(lay.head_size, LAST_PT),
-            )
-        cy = y + pad + lay.body_y
+        x = area.x + k * (lay.card.w + _STEP_GAP)
+        box = Box(x, lay.card.y, lay.card.w, lay.card.h)
+        _process_step(slide, box, (k, heads[k], _text(item.text)), lay)
+        if k < n - 1:
+            _step_chevron(slide, box)
+
+
+def _process_step(
+    slide: SlideType, box: Box, content: tuple[int, str, str], lay: _StepLayout
+) -> None:
+    """Карточка этапа: номер, заголовок (если есть) и описание."""
+    k, head, text = content
+    pad = lay.pad
+    inner = box.w - 2 * pad
+    white_head = TextStyle(28, WHITE, bold=True, heading=True, min_size=20)
+    _block(slide, box, Look(fill=STEPS[k % len(STEPS)]))
+    _textbox(
+        slide, Box(box.x + pad, box.y + pad, inner, Cm(1.3)), f"{k + 1:02d}", white_head
+    )
+    if head:
         _textbox(
             slide,
-            Box(x + pad, cy, inner, y + card_h - pad - cy),
-            _text(item.text),
-            TextStyle(lay.body_size, WHITE, min_size=LAST_PT),
+            Box(box.x + pad, box.y + pad + Cm(1.6), inner, lay.head_h),
+            head,
+            white_head.resized(lay.head_size, LAST_PT),
         )
-        if k < n - 1:
-            aw, ah = Cm(0.7), Cm(1.2)
-            chevron = Box(
-                x + card_w + int((gap - aw) / 2), y + int((card_h - ah) / 2), aw, ah
-            )
-            _shape(slide, MSO_SHAPE.CHEVRON, chevron, Look(fill=SOFT_BLUE, radius=None))
+    cy = box.y + pad + lay.body_y
+    _textbox(
+        slide,
+        Box(box.x + pad, cy, inner, box.y + box.h - pad - cy),
+        text,
+        TextStyle(lay.body_size, WHITE, min_size=LAST_PT),
+    )
+
+
+def _step_chevron(slide: SlideType, box: Box) -> None:
+    """Стрелка к следующему этапу в зазоре справа от карточки."""
+    aw, ah = Cm(0.7), Cm(1.2)
+    chevron = Box(
+        box.x + box.w + int((_STEP_GAP - aw) / 2), box.y + int((box.h - ah) / 2), aw, ah
+    )
+    _shape(slide, MSO_SHAPE.CHEVRON, chevron, Look(fill=SOFT_BLUE, radius=None))
 
 
 # Сетка карточек: до 3 в ряд, 4 — квадратом 2 на 2.
@@ -606,12 +718,7 @@ CARD_GAP_TIGHT = Cm(0.5)
 
 def _cards_grid(s: Slide, area: Box) -> _Grid:
     """Раскладка карточек по области и общие кегли."""
-    n = len(s.items)
-    cols = min(n, CARDS_PER_ROW)
-    if n == CARDS_SQUARE:
-        # Четыре карточки — квадратом два на два, а не 3 + 1.
-        cols = 2
-    rows = math.ceil(n / cols)
+    cols, rows = _grid_shape(len(s.items))
     pad, gap, badge_gap = (
         (PAD_CARD, CARD_GAP, BADGE_GAP)
         if rows == 1
@@ -620,21 +727,42 @@ def _cards_grid(s: Slide, area: Box) -> _Grid:
     card_w = int((area.w - gap * (cols - 1)) / cols)
     card_h = min(int((area.h - gap * (rows - 1)) / rows), Cm(8.0))
     y0 = area.y + int((area.h - card_h * rows - gap * (rows - 1)) / 2)
-    head_w = card_w - 2 * pad - BADGE - badge_gap
     body_w = card_w - 2 * pad
     body_h = card_h - 2 * pad - BADGE - badge_gap
-    heads = [_text(i.value) for i in s.items]
-    texts = [_text(i.text) for i in s.items]
-    head_size = common_size(heads, (head_w, BADGE + Cm(0.2)), 22, MIN_PT)
-    body_size = common_size(texts, (body_w, body_h), 18 if any(heads) else 20, LAST_PT)
+    head_size, body_size = _grid_fonts(
+        s, (card_w - 2 * pad - BADGE - badge_gap, body_w, body_h)
+    )
     if rows == 1:
         # В один ряд — высота по содержимому.
-        need = max((text_height(t, body_w, body_size) for t in texts), default=0)
-        body_h = min(body_h, need + Cm(0.4))
+        body_h = _one_row_body(s, (body_w, body_h), body_size)
         card_h = max(Cm(5.0), 2 * pad + BADGE + badge_gap + body_h)
         y0 = area.y + int((area.h - card_h) / 2)
     sizes = (head_size, body_size)
     return _Grid(cols, rows, card_w, card_h, y0, body_h, *sizes, pad, gap, badge_gap)
+
+
+def _grid_shape(n: int) -> tuple[int, int]:
+    """Колонки и ряды сетки; четыре карточки — квадратом два на два, а не 3 + 1."""
+    cols = 2 if n == CARDS_SQUARE else min(n, CARDS_PER_ROW)
+    return cols, math.ceil(n / cols)
+
+
+def _grid_fonts(s: Slide, room: tuple[int, int, int]) -> tuple[float, float]:
+    """Общие кегли заголовков и текстов карточек; room — ширины и высота текста."""
+    head_w, body_w, body_h = room
+    heads = [_text(i.value) for i in s.items]
+    texts = [_text(i.text) for i in s.items]
+    head_size = common_size(heads, (head_w, BADGE + Cm(0.2)), 22, MIN_PT)
+    body_size = common_size(texts, (body_w, body_h), 18 if any(heads) else 20, LAST_PT)
+    return head_size, body_size
+
+
+def _one_row_body(s: Slide, room: tuple[int, int], body_size: float) -> int:
+    """Высота текста карточек в один ряд: по самому длинному, не больше места."""
+    body_w, body_h = room
+    texts = [_text(i.text) for i in s.items]
+    need = max((text_height(t, body_w, body_size) for t in texts), default=0)
+    return min(body_h, need + Cm(0.4))
 
 
 def _badge(slide: SlideType, x: int, y: int, k: int) -> None:
@@ -652,38 +780,46 @@ def _badge(slide: SlideType, x: int, y: int, k: int) -> None:
 def _cards(slide: SlideType, s: Slide) -> None:
     """Слайд «Смысловые блоки»: карточки с номером, заголовком и текстом."""
     area = _take_area(slide)
-    n = len(s.items)
     g = _cards_grid(s, area)
-    pad = g.pad
-    head_w = g.card_w - 2 * pad - BADGE - g.badge_gap
-    head_style = TextStyle(
-        g.head_size,
-        bold=True,
-        heading=True,
-        anchor=MSO_ANCHOR.MIDDLE,
-        min_size=LAST_PT,
-    )
     for k, item in enumerate(s.items):
-        r, c = divmod(k, g.cols)
-        # Неполный последний ряд — по центру.
-        in_row = min(g.cols, n - r * g.cols)
-        shift = int((g.cols - in_row) * (g.card_w + g.gap) / 2)
-        x = area.x + c * (g.card_w + g.gap) + shift
-        y = g.y0 + r * (g.card_h + g.gap)
-        _block(slide, Box(x, y, g.card_w, g.card_h), Look(fill=PALE))
-        _badge(slide, x + pad, y + pad, k)
-        head = _text(item.value)
-        if head:
-            head_x = x + pad + BADGE + g.badge_gap
-            head_box = Box(head_x, y + pad - Cm(0.1), head_w, BADGE + Cm(0.2))
-            _textbox(slide, head_box, head, head_style)
-        body_y = y + pad + BADGE + g.badge_gap
-        _textbox(
-            slide,
-            Box(x + pad, body_y, g.card_w - 2 * pad, g.body_h),
-            _text(item.text),
-            TextStyle(g.body_size, min_size=LAST_PT),
+        _card(slide, item, k, _card_place(g, k, len(s.items), area), g)
+
+
+def _card_place(g: _Grid, k: int, n: int, area: Box) -> tuple[int, int]:
+    """Левый верхний угол карточки k; неполный последний ряд — по центру."""
+    r, c = divmod(k, g.cols)
+    in_row = min(g.cols, n - r * g.cols)
+    shift = int((g.cols - in_row) * (g.card_w + g.gap) / 2)
+    x = area.x + c * (g.card_w + g.gap) + shift
+    return x, g.y0 + r * (g.card_h + g.gap)
+
+
+def _card(slide: SlideType, item: Item, k: int, at: tuple[int, int], g: _Grid) -> None:
+    """Карточка: подложка, номер, заголовок (если есть) и текст."""
+    x, y = at
+    pad = g.pad
+    _block(slide, Box(x, y, g.card_w, g.card_h), Look(fill=PALE))
+    _badge(slide, x + pad, y + pad, k)
+    head = _text(item.value)
+    if head:
+        head_x = x + pad + BADGE + g.badge_gap
+        head_w = g.card_w - 2 * pad - BADGE - g.badge_gap
+        head_style = TextStyle(
+            g.head_size,
+            bold=True,
+            heading=True,
+            anchor=MSO_ANCHOR.MIDDLE,
+            min_size=LAST_PT,
         )
+        head_box = Box(head_x, y + pad - Cm(0.1), head_w, BADGE + Cm(0.2))
+        _textbox(slide, head_box, head, head_style)
+    body_y = y + pad + BADGE + g.badge_gap
+    _textbox(
+        slide,
+        Box(x + pad, body_y, g.card_w - 2 * pad, g.body_h),
+        _text(item.text),
+        TextStyle(g.body_size, min_size=LAST_PT),
+    )
 
 
 # Главная цифра и не больше 4 пояснений.
@@ -695,7 +831,15 @@ def _focus(slide: SlideType, s: Slide) -> None:
     left, top, width, height = _take_area(slide)
     main, points = s.items[0], s.items[1 : 1 + FOCUS_POINTS]
     big_w = Cm(11.5)
-    _block(slide, Box(left, top, big_w, height), Look(fill=DEEP))
+    _focus_main(slide, main, Box(left, top, big_w, height))
+    px = left + big_w + Cm(1.2)
+    _focus_points(slide, points, Box(px, top, left + width - px, height))
+
+
+def _focus_main(slide: SlideType, main: Item, box: Box) -> None:
+    """Главная цифра на тёмном блоке и подпись под ней."""
+    left, top, big_w, height = box
+    _block(slide, box, Look(fill=DEEP))
     pad = Cm(1.0)
     mid = top + int(height * 0.55)
     _textbox(
@@ -717,8 +861,11 @@ def _focus(slide: SlideType, s: Slide) -> None:
         _text(main.text),
         TextStyle(22, WHITE),
     )
-    px = left + big_w + Cm(1.2)
-    pw = left + width - px
+
+
+def _focus_points(slide: SlideType, points: list[Item], box: Box) -> None:
+    """Пояснения к главной цифре строками с цветной меткой слева."""
+    px, top, pw, height = box
     row = int(height / max(1, len(points)))
     size = common_size(
         [_text(i.text) for i in points], (pw - Cm(0.9), row - Cm(0.3)), 22
@@ -756,31 +903,64 @@ def _columns(slide: SlideType, s: Slide) -> None:
     col_w = int((area.w - COLUMN_GAP * (n - 1)) / n)
     heads = [_text(i.value) for i in items]
     texts = [_text(i.text) for i in items]
-    wide = n < COLUMNS_MAX
-    head_size = common_size(heads, (col_w, Cm(2.8)), 26 if wide else 24, MIN_PT)
-    head_h = max((text_height(h, col_w, head_size) for h in heads if h), default=0)
-    head_off = COLUMN_MARK.h + Cm(0.6)
-    body_off = head_off + (head_h + Cm(0.5) if head_h else 0)
-    body_size = common_size(texts, (col_w, area.h - body_off), 24 if wide else 22)
+    fonts = _column_fonts((heads, texts), (col_w, area.h), wide=n < COLUMNS_MAX)
     # Блок колонок — по центру области, как сетка карточек.
-    need = max((text_height(t, col_w, body_size) for t in texts), default=0)
-    top = area.y + max(0, int((area.h - body_off - need - Cm(0.4)) / 2))
-    head_y, body_y = top + head_off, top + body_off
-    body_h = area.y + area.h - body_y
+    need = max((text_height(t, col_w, fonts.body_size) for t in texts), default=0)
+    top = area.y + max(0, int((area.h - fonts.body_off - need - Cm(0.4)) / 2))
     for k in range(n):
         x = area.x + k * (col_w + COLUMN_GAP)
-        mark = Box(x, top, COLUMN_MARK.w, COLUMN_MARK.h)
-        _block(slide, mark, Look(fill=TEAL if k % 2 else BLUE, radius=mark.h // 2))
-        if heads[k]:
-            _textbox(
-                slide,
-                Box(x, head_y, col_w, head_h),
-                heads[k],
-                TextStyle(head_size, DEEP, bold=True, heading=True, min_size=LAST_PT),
-            )
+        box = Box(x, top, col_w, area.y + area.h - top)
+        _column(slide, k, box, (heads[k], texts[k]), fonts)
+
+
+class _ColumnFonts(NamedTuple):
+    """Кегли колонок, высота подзаголовков и отступ абзаца от метки."""
+
+    head_size: float
+    head_h: int
+    body_off: int
+    body_size: float
+
+
+# Подзаголовок колонки — под цветной меткой.
+_HEAD_OFF = COLUMN_MARK.h + Cm(0.6)
+
+
+def _column_fonts(
+    content: tuple[list[str], list[str]], room: tuple[int, int], *, wide: bool
+) -> _ColumnFonts:
+    """Общие кегли подзаголовков и абзацев для колонок шириной col_w."""
+    heads, texts = content
+    col_w, height = room
+    head_size = common_size(heads, (col_w, Cm(2.8)), 26 if wide else 24, MIN_PT)
+    head_h = max((text_height(h, col_w, head_size) for h in heads if h), default=0)
+    body_off = _HEAD_OFF + (head_h + Cm(0.5) if head_h else 0)
+    body_size = common_size(texts, (col_w, height - body_off), 24 if wide else 22)
+    return _ColumnFonts(head_size, head_h, body_off, body_size)
+
+
+def _column(
+    slide: SlideType,
+    k: int,
+    box: Box,
+    content: tuple[str, str],
+    fonts: _ColumnFonts,
+) -> None:
+    """Колонка: цветная метка, подзаголовок (если есть) и абзац до низа области."""
+    head, text = content
+    mark = Box(box.x, box.y, COLUMN_MARK.w, COLUMN_MARK.h)
+    _block(slide, mark, Look(fill=TEAL if k % 2 else BLUE, radius=mark.h // 2))
+    if head:
         _textbox(
             slide,
-            Box(x, body_y, col_w, body_h),
-            texts[k],
-            TextStyle(body_size, min_size=LAST_PT),
+            Box(box.x, box.y + _HEAD_OFF, box.w, fonts.head_h),
+            head,
+            TextStyle(fonts.head_size, DEEP, bold=True, heading=True, min_size=LAST_PT),
         )
+    body_y = box.y + fonts.body_off
+    _textbox(
+        slide,
+        Box(box.x, body_y, box.w, box.y + box.h - body_y),
+        text,
+        TextStyle(fonts.body_size, min_size=LAST_PT),
+    )

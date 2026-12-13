@@ -467,6 +467,37 @@ def _count_rule(mode: DeckMode, n_slides: int | None, source: Source) -> str:
     )
 
 
+def _generate_prompt(
+    mode: DeckMode, request: str, n_slides: int | None, source: Source
+) -> str:
+    """Просьба к модели: задача, число слайдов и (по докладу) сам источник."""
+    count = _count_rule(mode, n_slides, source)
+    if mode != "grounded":
+        return (
+            f"Тема и пожелания пользователя: {request.strip()}\n{count}\n"
+            "Поле missing — пустая строка."
+        )
+    task = request.strip() or "подготовить презентацию по докладу"
+    return (
+        f"Задача пользователя: {task}\n{count}\n"
+        "Тему просьбы раскрывай подробнее остального. "
+        "Если пользователь просит то, чего в источнике нет, не придумывай, "
+        "а перечисли эти темы в поле missing через запятую, каждую не длиннее "
+        "пяти слов, с маленькой буквы; иначе missing — пустая строка.\n\n"
+        f"Источник (обезличен, числа размечены):\n{source.text}"
+    )
+
+
+def _missing_warning(data: dict[str, Any], source: Source) -> list[str]:
+    """Предупреждение о темах просьбы, которых нет в докладе; их нет — пусто."""
+    missing = FACT_TOKEN_RE.sub("", _s(data.get("missing"))).strip(" .")
+    if not missing:
+        return []
+    missing = source.pii.restore(missing)[:_MISSING_CHARS]
+    missing = missing[:1].lower() + missing[1:]
+    return [f"В материалах нет сведений: {missing}. Эти темы в слайды не вошли."]
+
+
 async def generate(
     llm: LLMProvider,
     mode: DeckMode,
@@ -480,25 +511,9 @@ async def generate(
     выбирает сама. Пустое название — модель вернула его с ошибкой; запасное
     выбирает вызывающий.
     """
-    count = _count_rule(mode, n_slides, source)
-    if mode == "grounded":
-        task = request.strip() or "подготовить презентацию по докладу"
-        user = (
-            f"Задача пользователя: {task}\n{count}\n"
-            "Тему просьбы раскрывай подробнее остального. "
-            "Если пользователь просит то, чего в источнике нет, не придумывай, "
-            "а перечисли эти темы в поле missing через запятую, каждую не длиннее "
-            "пяти слов, с маленькой буквы; иначе missing — пустая строка.\n\n"
-            f"Источник (обезличен, числа размечены):\n{source.text}"
-        )
-    else:
-        user = (
-            f"Тема и пожелания пользователя: {request.strip()}\n{count}\n"
-            "Поле missing — пустая строка."
-        )
     messages = [
         {"role": "system", "content": SYSTEM_GENERATE[mode]},
-        {"role": "user", "content": user},
+        {"role": "user", "content": _generate_prompt(mode, request, n_slides, source)},
     ]
 
     def build(data: dict[str, Any]) -> tuple[tuple[str, list[Slide]], Checker]:
@@ -510,14 +525,8 @@ async def generate(
     data, (title, slides), warnings = await _ask(
         llm, messages, _schema(with_reply=False), build, limit
     )
-    missing = FACT_TOKEN_RE.sub("", _s(data.get("missing"))).strip(" .")
-    if mode == "grounded" and request.strip() and missing:
-        missing = source.pii.restore(missing)[:_MISSING_CHARS]
-        missing = missing[:1].lower() + missing[1:]
-        warnings = [
-            f"В материалах нет сведений: {missing}. Эти темы в слайды не вошли.",
-            *warnings,
-        ]
+    if mode == "grounded" and request.strip():
+        warnings = [*_missing_warning(data, source), *warnings]
     if not slides:
         msg = (
             "Не получилось составить слайды. "
@@ -649,7 +658,32 @@ async def edit(
     focus: Focus | None = None,
 ) -> tuple[str, list[Slide], str, list[str]]:
     """Название, слайды, ответ пользователю и предупреждения после правки."""
-    mode = deck.mode
+    messages = [
+        {"role": "system", "content": SYSTEM_EDIT[deck.mode]},
+        {"role": "user", "content": _edit_prompt(deck, instruction, source, focus)},
+    ]
+    old = {s.id: s for s in deck.slides}
+    allowed = manual_numbers(deck)
+
+    def build(data: dict[str, Any]) -> tuple[tuple[str, list[Slide]], Checker]:
+        """Правленые слайды из ответа модели и проверка их чисел по докладу."""
+        ch = Checker(source.facts, source.pii, deck.mode, allowed, source=source.text)
+        return _slides_from(data, ch, set(old), deck.title, old), ch
+
+    data, (title, slides), warnings = await _ask(
+        llm, messages, _schema(with_reply=True), build, len(old) + 1
+    )
+    if not slides and any(s.kind in CONTENT_KINDS for s in deck.slides):
+        msg = "Не получилось выполнить просьбу. Попробуйте сформулировать просьбу иначе"
+        raise ValueError(msg)
+    reply = _reply_text(data, source) or describe_changes(deck, title, slides)
+    return title, slides, reply, warnings
+
+
+def _edit_prompt(
+    deck: Deck, instruction: str, source: Source, focus: Focus | None
+) -> str:
+    """Просьба к модели: документ, на что смотрит пользователь, сама просьба."""
     current = deck_to_llm(deck, pii=source.pii)
     focus = focus or Focus()
     # Выделенное точнее открытого слайда: «этот слайд» тогда — выделенный.
@@ -667,34 +701,18 @@ async def edit(
         f"{json.dumps(current, ensure_ascii=False)}\n\n{where}"
         f"Просьба пользователя: {instruction.strip()}"
     )
-    if mode == "grounded" and source.text:
+    if deck.mode == "grounded" and source.text:
         user = f"Источник (обезличен, числа размечены):\n{source.text}\n\n{user}"
-    messages = [
-        {"role": "system", "content": SYSTEM_EDIT[mode]},
-        {"role": "user", "content": user},
-    ]
-    keep = {s.id for s in deck.slides}
-    old = {s.id: s for s in deck.slides}
-    allowed = manual_numbers(deck)
+    return user
 
-    def build(data: dict[str, Any]) -> tuple[tuple[str, list[Slide]], Checker]:
-        """Правленые слайды из ответа модели и проверка их чисел по докладу."""
-        ch = Checker(source.facts, source.pii, mode, allowed, source=source.text)
-        return _slides_from(data, ch, set(keep), deck.title, old), ch
 
-    data, (title, slides), warnings = await _ask(
-        llm, messages, _schema(with_reply=True), build, len(old) + 1
-    )
-    if not slides and any(s.kind in CONTENT_KINDS for s in deck.slides):
-        msg = "Не получилось выполнить просьбу. Попробуйте сформулировать просьбу иначе"
-        raise ValueError(msg)
-    # В ответе чата ссылки на факты показываем числами источника, неизвестные убираем.
+def _reply_text(data: dict[str, Any], source: Source) -> str:
+    """Ответ чата: факты — числами источника, неизвестные убраны, ПДн на месте."""
     reply = FACT_TOKEN_RE.sub(
         lambda m: source.facts[m.group(1)].raw if m.group(1) in source.facts else "",
         normalize_refs(_s(data.get("reply"))),
     )
-    reply = source.pii.restore(reply).strip() or describe_changes(deck, title, slides)
-    return title, slides, reply, warnings
+    return source.pii.restore(reply).strip()
 
 
 def _slide_key(s: Slide) -> tuple[object, ...]:
