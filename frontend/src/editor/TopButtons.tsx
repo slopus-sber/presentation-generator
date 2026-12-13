@@ -25,8 +25,15 @@ export function ShareButton({ project, onSharing }: Readonly<{ project: Project;
   )
 }
 
-// Кнопка отчёта проверки: число неподтверждённых значений или галочка, если всё совпало.
-function CheckCount({ flagged }: Readonly<{ flagged: number }>) {
+// Кнопка отчёта проверки: число неподтверждённых значений, галочка, если всё совпало, или «выкл.».
+function CheckCount({ enabled, flagged }: Readonly<{ enabled: boolean; flagged: number }>) {
+  if (!enabled) {
+    return (
+      <span className="check-count off" aria-label="выключена">
+        выкл.
+      </span>
+    )
+  }
   if (flagged === 0) {
     return (
       <span className="check-count" aria-label="всё подтверждено">
@@ -41,11 +48,11 @@ function CheckCount({ flagged }: Readonly<{ flagged: number }>) {
   )
 }
 
-export function CheckButton({ open, flagged, onToggle }: Readonly<{ open: boolean; flagged: number; onToggle: () => void }>) {
+export function CheckButton({ open, enabled, flagged, onToggle }: Readonly<{ open: boolean; enabled: boolean; flagged: number; onToggle: () => void }>) {
   return (
     <button id="check-toggle" type="button" className={classes('btn ghost small check-btn', open && 'on')} onClick={onToggle} aria-pressed={open} title="Проверка цифр, дат и фамилий по докладу">
       <span className="check-label">Проверка</span>
-      <CheckCount flagged={flagged} />
+      <CheckCount enabled={enabled} flagged={flagged} />
     </button>
   )
 }

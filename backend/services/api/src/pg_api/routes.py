@@ -98,6 +98,10 @@ YANDEX_OFF = "Сохранение на Яндекс Диск сейчас не�
 MIN_SLIDES = 5
 MAX_SLIDES = 20
 NOT_READY = "Презентация ещё не готова"
+NO_CHECK = (
+    "Проверка цифр, дат и фамилий есть только у новых презентаций. "
+    "Создайте эту заново из того же доклада"
+)
 
 # Ответ 422 сохраняет схему ошибки валидации FastAPI.
 _VALIDATION = {
@@ -460,6 +464,34 @@ async def get_project(project_id: str, db: Db, principal: Me) -> dict[str, Any]:
         "sources": [{"id": str(s.id), "name": s.name, "size": s.size} for s in sources],
         "active_run": await service.active_run(db, project.id),
     }
+
+
+class CheckIn(BaseModel):
+    """Включить или выключить проверку по докладу."""
+
+    enabled: bool
+
+
+@router.put(
+    "/projects/{project_id}/check",
+    responses={403: _NO_RIGHTS, 404: _NO_PROJECT, 409: {"description": NO_CHECK}},
+)
+async def set_check(
+    project_id: str, body: CheckIn, db: Db, principal: Me
+) -> dict[str, Any]:
+    """Переключатель проверки цифр, дат и фамилий: отчёт уходит всем участникам."""
+    project, role = await _open(db, principal, project_id)
+    _require(role, "editor")
+    row = await db.get(DeckRow, project.id)
+    if row is None:
+        raise HTTPException(409, NOT_READY)
+    if not checks.available(row):
+        raise HTTPException(409, NO_CHECK)
+    row.check_enabled = body.enabled
+    data = checks.report(row)
+    await db.commit()
+    await bus.publish(str(project.id), {"t": "check", "report": data})
+    return {"check": data}
 
 
 @router.delete(

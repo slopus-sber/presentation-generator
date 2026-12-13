@@ -14,8 +14,22 @@ function focusKey(entry: CheckEntry | null): string | null {
 
 // Отчёт проверки по докладу: записи для текущего текста слайдов и видимость панели отчёта.
 // Панель отчёта и чат занимают одно место справа: открывая отчёт, закрываем чат.
-export function useCheck(state: EditorState, setChatOpen: (open: boolean) => void) {
+// Проверку можно выключить: тогда отчёт пустой, отметок на слайдах нет.
+export function useCheck(state: EditorState, setChatOpen: (open: boolean) => void, setCheck: (enabled: boolean) => Promise<void>) {
   const { check, deck } = state
+  const enabled = check?.enabled ?? false
+  const [switching, setSwitching] = useState(false)
+  const setEnabled = useCallback(
+    async (next: boolean) => {
+      setSwitching(true)
+      try {
+        await setCheck(next)
+      } finally {
+        setSwitching(false)
+      }
+    },
+    [setCheck],
+  )
   const entries = useMemo(() => liveEntries(check, deck), [check, deck])
   const unconfirmed = useMemo(() => unconfirmedBySlide(entries), [entries])
   const flagged = useMemo(() => entries.filter(entry => !entry.ok).length, [entries])
@@ -45,7 +59,7 @@ export function useCheck(state: EditorState, setChatOpen: (open: boolean) => voi
     document.querySelector<HTMLElement>('#check-toggle')?.focus()
   }, [])
   return useMemo(
-    () => ({ entries, unconfirmed, flagged, open, focus, show, hide, toggle, close, report: check }),
-    [entries, unconfirmed, flagged, open, focus, show, hide, toggle, close, check],
+    () => ({ entries, unconfirmed, flagged, open, focus, show, hide, toggle, close, report: check, enabled, switching, setEnabled }),
+    [entries, unconfirmed, flagged, open, focus, show, hide, toggle, close, check, enabled, switching, setEnabled],
   )
 }

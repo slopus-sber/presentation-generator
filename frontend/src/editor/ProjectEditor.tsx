@@ -42,7 +42,7 @@ function useChat(editor: Editor, index: number) {
 // Правая панель: чат и отчёт проверки занимают одно место, открывается одна из них.
 function useSide(editor: Editor, index: number) {
   const chat = useChat(editor, index)
-  const check = useCheck(editor.state, chat.setChatOpen)
+  const check = useCheck(editor.state, chat.setChatOpen, editor.setCheck)
   const { toggleChat } = chat
   const { hide } = check
   const toggleChatOnly = useCallback(() => {
@@ -98,7 +98,7 @@ export function ProjectEditor({ id, editor }: Readonly<{ id: string; editor: Edi
 
   return (
     <div className={pageClass}>
-      <EditorTop state={state} cursors={editor.cursors} project={project} readOnly={readOnly} slides={slides} index={index} chatOpen={chatOpen} disk={disk} commit={commit} onSelect={setCurrent} onSharing={setSharing} onToggleChat={toggleChatOnly} onExport={exportDeck} onDisk={exportToDisk} onDiskDisconnect={disconnect} checkOpen={check.open} flagged={check.flagged} onToggleCheck={check.toggle} />
+      <EditorTop state={state} cursors={editor.cursors} project={project} readOnly={readOnly} slides={slides} index={index} chatOpen={chatOpen} disk={disk} commit={commit} onSelect={setCurrent} onSharing={setSharing} onToggleChat={toggleChatOnly} onExport={exportDeck} onDisk={exportToDisk} onDiskDisconnect={disconnect} checkOpen={check.open} flagged={check.flagged} checkEnabled={check.enabled} onToggleCheck={check.toggle} />
       {state.revoked && <RevokedNotice owner={project?.role === 'owner'} />}
       {toolbar && <EditorToolbar state={state} slide={slide} index={index} count={slides.length} actions={actions} undo={undo} redo={redo} sel={sel} />}
       {state.notice !== null && <Notice notice={state.notice} link={state.noticeLink} onDismiss={dismissNotice} />}

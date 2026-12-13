@@ -516,6 +516,8 @@ class CheckReport(BaseModel):
 
     revision: int = 0
     has_report: bool = True
+    # Проверку выключили: значения не сверяются, отметок нет.
+    enabled: bool = True
     entries: list[CheckEntry] = Field(default_factory=list)
 
     @property

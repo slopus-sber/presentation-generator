@@ -29,7 +29,7 @@ function project(over: Partial<Project> = {}): Project {
 
 const run = (status: RunInfo['status']): RunInfo => ({ run_id: 'r', kind: 'edit', status, stage: 0, message: '' })
 const msg = (id: string): ChatMessage => ({ id, role: 'user', text: 't', meta: {}, created_at: '' })
-const report = (revision: number): CheckReport => ({ revision, has_report: true, entries: [] })
+const report = (revision: number): CheckReport => ({ revision, has_report: true, enabled: true, entries: [] })
 const titleOp = (title: string): Op => ({ type: 'set_title', title })
 
 const apply = (actions: Action[], from: EditorState = initial) => actions.reduce((state, action) => reducer(state, action), from)

@@ -27,6 +27,7 @@ interface Properties {
   cursors: CursorHub
   // Проверка по докладу: открыта ли панель и сколько значений не подтверждено.
   checkOpen: boolean
+  checkEnabled: boolean
   flagged: number
   onToggleCheck: () => void
 }
@@ -34,7 +35,7 @@ interface Properties {
 /** Выгрузка недоступна, пока нет презентации, доступ отозван или правки ещё не сохранены. */
 const exportLocked = (state: EditorState) => !state.deck || state.revoked || state.pending.length > 0
 
-export function EditorTop({ state, cursors, project, readOnly, slides, index, chatOpen, disk, commit, onSelect, onSharing, onToggleChat, onExport, onDisk, onDiskDisconnect, checkOpen, flagged, onToggleCheck }: Readonly<Properties>) {
+export function EditorTop({ state, cursors, project, readOnly, slides, index, chatOpen, disk, commit, onSelect, onSharing, onToggleChat, onExport, onDisk, onDiskDisconnect, checkOpen, checkEnabled, flagged, onToggleCheck }: Readonly<Properties>) {
   const { deck } = state
   const showing = slides.length > 0 && !state.revoked
   return (
@@ -48,7 +49,7 @@ export function EditorTop({ state, cursors, project, readOnly, slides, index, ch
         </a>
         {showing && <Slideshow slides={slides} index={index} onSelect={onSelect} />}
         {project?.role === 'owner' && <ShareButton project={project} onSharing={onSharing} />}
-        {deck && <CheckButton open={checkOpen} flagged={flagged} onToggle={onToggleCheck} />}
+        {deck && <CheckButton open={checkOpen} enabled={checkEnabled} flagged={flagged} onToggle={onToggleCheck} />}
         <ChatButton open={chatOpen} onToggle={onToggleChat} />
         <ExportMenu exporting={state.exporting} disabled={exportLocked(state)} disk={disk} onExport={onExport} onDisk={onDisk} onDiskDisconnect={onDiskDisconnect} />
       </div>

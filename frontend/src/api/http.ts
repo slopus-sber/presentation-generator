@@ -1,5 +1,5 @@
 // Copyright (c) 2026 SLOPUS Team
-import type { AccessMode, ChatMessage, ExportFormat, Project, ProjectBrief, Role, Sharing, Target, User, YandexStatus } from './types'
+import type { AccessMode, ChatMessage, CheckReport, ExportFormat, Project, ProjectBrief, Role, Sharing, Target, User, YandexStatus } from './types'
 
 const SOMETHING_WRONG = 'Что-то пошло не так. Обновите страницу и попробуйте ещё раз.'
 
@@ -117,6 +117,8 @@ export const api = {
   },
   setAccess: (id: string, access: AccessMode) =>
     call<Sharing>(`/projects/${id}/access`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ access }) }),
+  setCheck: (id: string, enabled: boolean) =>
+    call<{ check: CheckReport }>(`/projects/${id}/check`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }) }),
   resetLink: (id: string) => call<Sharing>(`/projects/${id}/access/reset`, { method: 'POST' }),
   openShared: (token: string) => call<{ id: string; role: Role }>(`/shared/${encodeURIComponent(token)}`, { method: 'POST' }),
   shareUrl: (token: string) => `${location.origin}/s/${token}`,

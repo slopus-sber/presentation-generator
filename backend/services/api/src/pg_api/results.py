@@ -72,6 +72,9 @@ async def _generated(db: AsyncSession, res: JobResult, project: Project) -> list
         row.check_index = (
             res.check_index.model_dump(mode="json") if res.check_index else None
         )
+        # По теме (без доклада) сверять не с чем: проверка выключена, пока
+        # сотрудник не включит её сам.
+        row.check_enabled = res.check_index is None or res.check_index.has_report
         project.status, project.title, project.slide_count = (
             "ready",
             deck.title,

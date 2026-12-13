@@ -32,5 +32,5 @@ export function SidePanel({ chatOpen, check, showDeck, messages, run, hasDeck, c
   if (!check.open || !showDeck) {
     return false
   }
-  return <CheckPanel report={check.report} entries={check.entries} focus={check.focus} onSelect={onSelect} onClose={check.close} />
+  return <CheckPanel report={check.report} entries={check.entries} focus={check.focus} readOnly={readOnly} switching={check.switching} onSwitch={check.setEnabled} onSelect={onSelect} onClose={check.close} />
 }

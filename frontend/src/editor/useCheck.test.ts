@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { CheckEntry } from '../api/types'
 import { deck, slide } from '../test/factories'
+import { later } from '../test/later'
 import { initial } from './editorState'
 import { useCheck } from './useCheck'
 
@@ -13,12 +14,13 @@ function entry(over: Partial<CheckEntry>): CheckEntry {
 
 const DECK = deck([slide('s1', 'bullets', [], '12 школ')])
 const WRONG = entry({ ok: false })
-const STATE = { ...initial, deck: DECK, check: { revision: 1, has_report: true, entries: [entry({}), WRONG, entry({ text: '99' })] } }
+const STATE = { ...initial, deck: DECK, check: { revision: 1, has_report: true, enabled: true, entries: [entry({}), WRONG, entry({ text: '99' })] } }
 
 function checked() {
   const setChatOpen = vi.fn<(open: boolean) => void>()
-  const hook = renderHook(() => useCheck(STATE, setChatOpen))
-  return { setChatOpen, hook }
+  const setCheck = vi.fn<(enabled: boolean) => Promise<void>>(async () => {})
+  const hook = renderHook(() => useCheck(STATE, setChatOpen, setCheck))
+  return { setChatOpen, setCheck, hook }
 }
 
 afterEach(() => {
@@ -70,5 +72,27 @@ describe('useCheck', () => {
     })
     expect(result.current.open).toBe(false)
     button.remove()
+  })
+})
+
+describe('useCheck: переключатель', () => {
+  it('переключает проверку и показывает, что запрос идёт', async () => {
+    const { setCheck, hook } = checked()
+    expect(hook.result.current.enabled).toBe(true)
+    const reply = later(null)
+    setCheck.mockImplementationOnce(async () => {
+      await reply.promise
+    })
+    let pending: Promise<void> = Promise.resolve()
+    act(() => {
+      pending = hook.result.current.setEnabled(false)
+    })
+    expect(setCheck).toHaveBeenCalledWith(false)
+    expect(hook.result.current.switching).toBe(true)
+    await act(async () => {
+      reply.release()
+      await pending
+    })
+    expect(hook.result.current.switching).toBe(false)
   })
 })
