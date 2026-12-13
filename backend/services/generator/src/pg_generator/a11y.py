@@ -155,8 +155,7 @@ class _Run:
 
 def _theme(prs: "PresentationType") -> dict[str, RGB]:
     """Цвета темы шаблона по именам (dk1, lt1, accent1…)."""
-    master = prs.slide_master
-    theme = parse_xml(master.part.part_related_by(RT.THEME).blob)
+    theme = parse_xml(prs.slide_master.part.part_related_by(RT.THEME).blob)
     colors: dict[str, RGB] = {}
     scheme = theme.find(".//a:clrScheme", _NS)
     for el in scheme if scheme is not None else []:
@@ -474,11 +473,11 @@ def _hex(rgb: RGB) -> str:
     return f"#{r:02X}{g:02X}{b:02X}"
 
 
-def _verdict(check: TextCheck) -> str:
+def _verdict(item: TextCheck) -> str:
     """Итог для строки отчёта."""
-    if check.ok:
+    if item.ok:
         return "OK"
-    return "мелкий кегль" if check.contrast_ok else "контраст"
+    return "мелкий кегль" if item.contrast_ok else "контраст"
 
 
 def report(name: str, checks: list[TextCheck]) -> str:
