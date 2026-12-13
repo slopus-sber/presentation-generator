@@ -3,8 +3,20 @@ import type { AccessMode, ChatMessage, ExportFormat, Project, ProjectBrief, Role
 
 const SOMETHING_WRONG = 'Что-то пошло не так. Обновите страницу и попробуйте ещё раз.'
 
+const NO_CONTENT = 204
+const UNAUTHORIZED = 401
+const FORBIDDEN = 403
+const NOT_FOUND = 404
+const TOO_LARGE = 413
+const SERVER_ERROR = 500
+
 // Текст ошибки для пользователя: ApiError уже содержит понятное сообщение.
-export const errorText = (e: unknown, fallback = SOMETHING_WRONG): string => (e instanceof Error ? e.message : fallback)
+export function errorText(error: unknown, fallback = SOMETHING_WRONG): string {
+  if (error instanceof Error) {
+    return error.message
+  }
+  return fallback
+}
 
 export class ApiError extends Error {
   status: number
@@ -21,29 +33,29 @@ function errorMessage(status: number, detail: unknown): string {
   if (typeof detail === 'string' && !isEnglish(detail)) {
     return detail
   }
-  if (status === 404) {
+  if (status === NOT_FOUND) {
     return 'Не найдено: возможно, её удалили или ссылка устарела'
   }
   if (typeof detail === 'string') {
     return SOMETHING_WRONG
   }
-  if (status === 413) {
+  if (status === TOO_LARGE) {
     return 'Файлы слишком большие. Прикрепите файлы поменьше или вставьте текст доклада в поле.'
   }
   if (Array.isArray(detail)) {
     return 'Проверьте заполнение полей: слишком длинный текст или неверное значение'
   }
-  if (status >= 500) {
+  if (status >= SERVER_ERROR) {
     return 'Сервис временно недоступен. Попробуйте через минуту.'
   }
-  if (status === 401 || status === 403) {
+  if (status === UNAUTHORIZED || status === FORBIDDEN) {
     return 'Нет доступа. Войдите в аккаунт или попросите автора открыть доступ.'
   }
   return SOMETHING_WRONG
 }
 
 async function readBody(resp: Response): Promise<unknown> {
-  if (resp.status === 204) {
+  if (resp.status === NO_CONTENT) {
     return undefined
   }
   try {
@@ -54,8 +66,12 @@ async function readBody(resp: Response): Promise<unknown> {
   }
 }
 
-const detailOf = (body: unknown): unknown =>
-  typeof body === 'object' && body !== null && 'detail' in body ? body.detail : undefined
+function detailOf(body: unknown): unknown {
+  if (typeof body === 'object' && body !== null && 'detail' in body) {
+    return body.detail
+  }
+  return undefined
+}
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let resp: Response
@@ -94,7 +110,9 @@ export const api = {
     data.set('prompt', form.prompt)
     data.set('slides', String(form.slides))
     data.set('speaker', form.speaker)
-    form.files.forEach((f) =>{  data.append('files', f); })
+    for (const file of form.files) {
+      data.append('files', file)
+    }
     return call<ProjectBrief>('/projects', { method: 'POST', body: data })
   },
   setAccess: (id: string, access: AccessMode) =>
