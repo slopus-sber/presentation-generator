@@ -7,20 +7,29 @@ const isServerEvent = (v: unknown): v is ServerEvent =>
 
 export type SocketStatus = 'connecting' | 'open' | 'closed' | 'denied'
 
+// Пинг держит соединение живым через прокси, которые рвут молчащие сокеты.
+const PING_MS = 25_000
+// Коды закрытия сервера: доступа нет (владелец закрыл ссылку) или проекта нет.
+const CLOSE_FORBIDDEN = 4403
+const CLOSE_NOT_FOUND = 4404
+// Переподключение: 0,5 с, 1 с, 2 с… но не реже раза в 10 с.
+const RETRY_BASE_MS = 500
+const RETRY_MAX_MS = 10_000
+
 // WebSocket канала проекта с переподключением. После переподключения вызывается onReconnect,
 // чтобы редактор перечитал документ и дослал неподтверждённые правки.
 export class ProjectSocket {
-  private ws: WebSocket | null = null
+  private ws?: WebSocket
   private retry = 0
   private stopped = false
-  private ping: number | undefined
-  private projectId: string
-  private onEvent: (e: ServerEvent) => void
-  private onStatus: (s: SocketStatus) => void
-  private onReconnect: () => void
+  private ping: ReturnType<typeof setInterval> | undefined
+  private readonly projectId: string
+  private readonly onEvent: (event: ServerEvent) => void
+  private readonly onStatus: (s: SocketStatus) => void
+  private readonly onReconnect: () => void
   private opened = false
 
-  constructor(projectId: string, onEvent: (e: ServerEvent) => void, onStatus: (s: SocketStatus) => void, onReconnect: () => void) {
+  constructor(projectId: string, onEvent: (event: ServerEvent) => void, onStatus: (s: SocketStatus) => void, onReconnect: () => void) {
     this.projectId = projectId
     this.onEvent = onEvent
     this.onStatus = onStatus
@@ -29,20 +38,25 @@ export class ProjectSocket {
   }
 
   private connect() {
-    if (this.stopped) {return}
+    if (this.stopped) {
+      return
+    }
     this.onStatus('connecting')
-    const proto = location.protocol === 'https:' ? 'wss' : 'ws'
-    const ws = new WebSocket(`${proto}://${location.host}/api/ws/projects/${this.projectId}`)
+    // http: → ws:, https: → wss:
+    const proto = location.protocol.replace(/^http/u, 'ws')
+    const ws = new WebSocket(`${proto}//${location.host}/api/ws/projects/${this.projectId}`)
     this.ws = ws
     ws.addEventListener('open', () => {
       this.retry = 0
       this.onStatus('open')
-      if (this.opened) {this.onReconnect()}
+      if (this.opened) {
+        this.onReconnect()
+      }
       this.opened = true
-      this.ping = window.setInterval(() => this.raw({ t: 'ping' }), 25_000)
+      this.ping = globalThis.setInterval(() => this.raw({ t: 'ping' }), PING_MS)
     })
     ws.addEventListener('message', (m: MessageEvent<string>) => {
-      let data: unknown = null
+      let data: unknown
       try {
         data = JSON.parse(m.data)
       } catch {
@@ -52,25 +66,30 @@ export class ProjectSocket {
         this.onEvent(data)
       }
     })
-    ws.addEventListener('close', (e) => {
-      window.clearInterval(this.ping)
-      // 4403/4404 — доступа нет (владелец закрыл ссылку): переподключаться бессмысленно
-      if (e.code === 4403 || e.code === 4404) {
+    ws.addEventListener('close', event => {
+      globalThis.clearInterval(this.ping)
+      // доступа нет (владелец закрыл ссылку): переподключаться бессмысленно
+      if (event.code === CLOSE_FORBIDDEN || event.code === CLOSE_NOT_FOUND) {
         this.stopped = true
         this.onStatus('denied')
         return
       }
       this.onStatus('closed')
-      if (this.stopped) {return}
-      const delay = Math.min(10_000, 500 * 2 ** this.retry++)
-      window.setTimeout(() => {
+      if (this.stopped) {
+        return
+      }
+      const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** this.retry)
+      this.retry += 1
+      globalThis.setTimeout(() => {
         this.connect()
       }, delay)
     })
   }
 
   private raw(data: unknown): boolean {
-    if (this.ws?.readyState !== WebSocket.OPEN) {return false}
+    if (this.ws?.readyState !== WebSocket.OPEN) {
+      return false
+    }
     this.ws.send(JSON.stringify(data))
     return true
   }
@@ -85,7 +104,7 @@ export class ProjectSocket {
 
   close() {
     this.stopped = true
-    window.clearInterval(this.ping)
+    globalThis.clearInterval(this.ping)
     this.ws?.close()
   }
 }
