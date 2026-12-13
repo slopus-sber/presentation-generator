@@ -79,16 +79,17 @@ function useArrowKeys(count: number, index: number, onSelect: (index_: number) =
 // Кто из участников открыл этот слайд: по кружку на человека.
 function Viewers({ viewers }: Readonly<{ viewers: RemoteCursor[] }>) {
   const people = [...new Map(viewers.map(v => [v.principal, v])).values()]
+  if (people.length === 0) {
+    return false
+  }
   return (
-    people.length > 0 && (
-      <span className="thumb-viewers" title={`Здесь: ${people.map(v => v.name).join(', ')}`}>
-        {people.map(v => (
-          <span key={v.principal} className="avatar" style={avatarStyle(v.principal)} aria-hidden="true">
-            {v.name.slice(0, 1).toUpperCase()}
-          </span>
-        ))}
-      </span>
-    )
+    <span className="thumb-viewers" title={`Здесь: ${people.map(v => v.name).join(', ')}`}>
+      {people.map(v => (
+        <span key={v.principal} className="avatar" style={avatarStyle(v.principal)} aria-hidden="true">
+          {v.name.slice(0, 1).toUpperCase()}
+        </span>
+      ))}
+    </span>
   )
 }
 
@@ -102,12 +103,13 @@ function thumbLabel(index: number, flagged: number): string {
 
 // Сколько значений на слайде не подтверждено докладом.
 function ThumbFlag({ n }: Readonly<{ n: number }>) {
+  if (n <= 0) {
+    return false
+  }
   return (
-    n > 0 && (
-      <span className="thumb-flag" title={`Не подтверждено докладом: ${String(n)}`} aria-hidden="true">
-        {n}
-      </span>
-    )
+    <span className="thumb-flag" title={`Не подтверждено докладом: ${String(n)}`} aria-hidden="true">
+      {n}
+    </span>
   )
 }
 
