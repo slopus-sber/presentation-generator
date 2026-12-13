@@ -1,5 +1,5 @@
 // Copyright (c) 2026 SLOPUS Team
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, type ChangeEvent } from 'react'
 import type { CheckEntry, CheckReport } from '../api/types'
 import { KIND_LABEL, entryKey } from '../lib/check'
 import { classes } from '../components/slide-classes'
@@ -12,6 +12,10 @@ interface Properties {
   report: CheckReport | null
   entries: CheckEntry[]
   focus: string | null
+  readOnly: boolean
+  // Запрос на включение или выключение ещё идёт.
+  switching: boolean
+  onSwitch: (enabled: boolean) => Promise<void>
   onSelect: (slideIndex: number) => void
   onClose: () => void
 }
@@ -19,6 +23,9 @@ interface Properties {
 function Summary({ report, total, bad }: Readonly<{ report: CheckReport | null; total: number; bad: number }>) {
   if (!report) {
     return <p className="check-sum">Проверка цифр, дат и фамилий появится у новых презентаций. Чтобы проверить эту, создайте её заново из того же доклада.</p>
+  }
+  if (!report.enabled) {
+    return <OffSummary hasReport={report.has_report} />
   }
   if (!report.has_report) {
     return (
@@ -38,6 +45,34 @@ function Summary({ report, total, bad }: Readonly<{ report: CheckReport | null; 
     <p className="check-sum warn">
       {checked} Не подтверждено: {bad}. Исправьте значение на слайде или убедитесь, что оно верное, — отметка пропадёт, когда значение совпадёт с докладом.
     </p>
+  )
+}
+
+function OffSummary({ hasReport }: Readonly<{ hasReport: boolean }>) {
+  if (!hasReport) {
+    return (
+      <p className="check-sum">
+        Проверка выключена: презентация составлена по теме, без доклада, — сверять цифры, даты и фамилии не с чем. Если включить её, все они будут отмечены «не подтверждено», чтобы вы проверили их сами.
+      </p>
+    )
+  }
+  return <p className="check-sum">Проверка выключена: цифры, даты и фамилии на слайдах не сверяются с докладом. Включите её, чтобы увидеть, что не подтверждено.</p>
+}
+
+// Переключатель проверки. У презентаций, созданных до проверки, его нет: сверять не по чему.
+function CheckSwitch({ enabled, disabled, onSwitch }: Readonly<{ enabled: boolean; disabled: boolean; onSwitch: (enabled: boolean) => Promise<void> }>) {
+  const change = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      void onSwitch(event.target.checked)
+    },
+    [onSwitch],
+  )
+  return (
+    <label className={classes('check-switch', disabled && 'disabled')}>
+      <input className="check-switch-input" type="checkbox" role="switch" checked={enabled} aria-checked={enabled} disabled={disabled} onChange={change} />
+      <span className="check-switch-track" aria-hidden="true" />
+      <span>Сверять цифры, даты и фамилии с докладом</span>
+    </label>
   )
 }
 
@@ -65,7 +100,7 @@ function Entry({ entry, focused, onSelect }: Readonly<{ entry: CheckEntry; focus
   )
 }
 
-export function CheckPanel({ report, entries, focus, onSelect, onClose }: Readonly<Properties>) {
+export function CheckPanel({ report, entries, focus, readOnly, switching, onSwitch, onSelect, onClose }: Readonly<Properties>) {
   const bad = entries.filter(entry => !entry.ok)
   const good = entries.filter(entry => entry.ok)
   return (
@@ -77,6 +112,7 @@ export function CheckPanel({ report, entries, focus, onSelect, onClose }: Readon
         </button>
       </div>
       <div className="check-body">
+        {report && <CheckSwitch enabled={report.enabled} disabled={readOnly || switching} onSwitch={onSwitch} />}
         <Summary report={report} total={entries.length} bad={bad.length} />
         {bad.length > 0 && (
           <>

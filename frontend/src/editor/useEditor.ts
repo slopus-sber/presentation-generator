@@ -168,6 +168,18 @@ export function useEditor(projectId: string) {
   const dismissNotice = useCallback(() => {
     dispatch({ type: 'notice', notice: null })
   }, [])
+  // Включает или выключает проверку по докладу. Отчёт придёт и событием всем участникам.
+  const setCheck = useCallback(
+    async (enabled: boolean) => {
+      try {
+        const { check } = await api.setCheck(projectId, enabled)
+        dispatch({ type: 'check', report: check })
+      } catch (error) {
+        dispatch({ type: 'notice', notice: errorText(error) })
+      }
+    },
+    [projectId],
+  )
 
-  return { state, cursors, commit, undo, redo, send, notify, setSharing, dismissNotice, exportDeck: exports.exportDeck, exportToDisk: exports.exportToDisk }
+  return { state, cursors, commit, undo, redo, send, notify, setSharing, setCheck, dismissNotice, exportDeck: exports.exportDeck, exportToDisk: exports.exportToDisk }
 }

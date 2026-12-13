@@ -79,7 +79,7 @@ def test_report_has_no_source_index() -> None:
     # Клиенту уходит только отчёт по слайдам, не словарь доклада.
     report = checks.report(_row(_deck("56 педагогов")))
     assert report is not None
-    assert set(report) == {"revision", "has_report", "entries"}
+    assert set(report) == {"revision", "has_report", "enabled", "entries"}
 
 
 def test_job_result_carries_index_and_stays_compatible() -> None:
@@ -94,3 +94,12 @@ def test_job_result_carries_index_and_stays_compatible() -> None:
         '{"kind": "generate", "run_id": "r", "project_id": "p", "ok": true}'
     )
     assert old.check_index is None
+
+
+def test_disabled_check_gives_empty_report() -> None:
+    row = _row(_deck("Участники — 56 педагогов"))
+    row.check_enabled = False
+    report = checks.report(row)
+    assert report is not None
+    assert report["enabled"] is False
+    assert report["entries"] == []

@@ -2985,6 +2985,71 @@ button.avatar:focus-visible {
   background: #9a3412;
 }
 
+.check-count.off {
+  background: var(--line);
+  color: var(--navy);
+  font-weight: 600;
+}
+
+/* Переключатель проверки в панели отчёта */
+.check-switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 14px;
+  font-size: 15px;
+  color: var(--navy);
+  cursor: pointer;
+}
+
+.check-switch-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.check-switch-track {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--line);
+  transition: background 0.15s;
+}
+
+.check-switch-track::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--white);
+  box-shadow: var(--sh-1);
+  transition: transform 0.15s;
+}
+
+.check-switch-input:checked + .check-switch-track {
+  background: var(--success);
+}
+
+.check-switch-input:checked + .check-switch-track::after {
+  transform: translateX(16px);
+}
+
+.check-switch-input:focus-visible + .check-switch-track {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.check-switch.disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
 .check-body {
   flex: 1;
   overflow-y: auto;

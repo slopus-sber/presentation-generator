@@ -61,12 +61,14 @@ describe('DocumentTitle', () => {
 describe('CheckButton', () => {
   it('число неподтверждённых или галочка', () => {
     const onToggle = vi.fn<() => void>()
-    const { rerender } = render(<CheckButton open flagged={3} onToggle={onToggle} />)
+    const { rerender } = render(<CheckButton open enabled flagged={3} onToggle={onToggle} />)
     expect(screen.getByLabelText('не подтверждено: 3').className).toBe('check-count bad')
     expect(screen.getByRole('button').className).toBe('btn ghost small check-btn on')
-    rerender(<CheckButton open={false} flagged={0} onToggle={onToggle} />)
+    rerender(<CheckButton open={false} enabled flagged={0} onToggle={onToggle} />)
     expect(screen.getByLabelText('всё подтверждено').textContent).toBe('✓')
     fireEvent.click(screen.getByRole('button'))
     expect(onToggle).toHaveBeenCalledTimes(1)
+    rerender(<CheckButton open={false} enabled={false} flagged={0} onToggle={onToggle} />)
+    expect(screen.getByLabelText('выключена').textContent).toBe('выкл.')
   })
 })

@@ -10,6 +10,7 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     DateTime,
     ForeignKey,
     Integer,
@@ -17,6 +18,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    true,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -185,6 +187,11 @@ class DeckRow(Base):
     # цифры, даты и фамилии на слайдах. Клиенту не отдаётся; у проектов,
     # созданных до автопроверки, пусто.
     check_index: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Включена ли проверка по докладу. У презентации по теме (без доклада)
+    # сверять не с чем — после генерации выключена; сотрудник может включить.
+    check_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=true()
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

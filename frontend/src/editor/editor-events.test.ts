@@ -76,7 +76,7 @@ describe('handleEvent: документ', () => {
     const { ctx, dispatched } = context()
     const project = { id: 'p', title: 'П', status: 'ready' as const, slide_count: 1, created_at: '', updated_at: '' }
     handleEvent({ t: 'deck', revision: 7, deck: d, project }, ctx)
-    const report = { revision: 7, has_report: true, entries: [] }
+    const report = { revision: 7, has_report: true, enabled: true, entries: [] }
     handleEvent({ t: 'check', report }, ctx)
     handleEvent({ t: 'message', message }, ctx)
     expect(dispatched).toEqual([

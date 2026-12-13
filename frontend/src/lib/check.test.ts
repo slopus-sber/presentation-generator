@@ -23,7 +23,7 @@ function entry(over: Partial<CheckEntry>): CheckEntry {
   }
 }
 
-const report = (entries: CheckEntry[]): CheckReport => ({ revision: 1, has_report: true, entries })
+const report = (entries: CheckEntry[]): CheckReport => ({ revision: 1, has_report: true, enabled: true, entries })
 
 describe('liveEntries', () => {
   const d = deck([

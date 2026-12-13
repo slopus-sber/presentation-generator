@@ -134,6 +134,8 @@ export interface CheckReport {
   revision: number
   // false — презентация по теме, без доклада: сверить не с чем.
   has_report: boolean
+  // false — проверку выключили: значения не сверяются, отметок нет.
+  enabled: boolean
   entries: CheckEntry[]
 }
 
