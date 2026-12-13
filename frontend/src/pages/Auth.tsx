@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type ChangeEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { api, errorText } from '../api/http'
 import { Header } from '../components/Header'
+import { classes } from '../components/slide-classes'
 import { plural } from '../lib/plural'
 import { useSession } from '../lib/sessionContext'
 
@@ -11,18 +12,33 @@ const providers = [
   { id: 'yandex', label: 'Яндекс' },
 ]
 
+// Пустая строка — ошибки нет.
 function loginError(reason: string | null) {
-  if (reason === null) { return null }
-  if (reason === 'cancelled') { return 'Вход отменён. Можно попробовать снова или войти по почте.' }
-  if (reason === 'expired') { return 'Сеанс входа истёк. Начните вход заново.' }
-  if (reason === 'disabled') { return 'Этот способ входа пока недоступен.' }
+  if (reason === null) {
+    return ''
+  }
+  if (reason === 'cancelled') {
+    return 'Вход отменён. Можно попробовать снова или войти по почте.'
+  }
+  if (reason === 'expired') {
+    return 'Сеанс входа истёк. Начните вход заново.'
+  }
+  if (reason === 'disabled') {
+    return 'Этот способ входа пока недоступен.'
+  }
   return 'Не удалось войти. Попробуйте ещё раз или войдите по почте.'
 }
 
-function SocialLogin({ next, busy }: { next: string; busy: boolean }) {
-  const [enabled, setEnabled] = useState<string[] | null>(null)
+function SocialLogin({ next, busy }: Readonly<{ next: string; busy: boolean }>) {
+  // undefined — список способов входа ещё загружается.
+  const [enabled, setEnabled] = useState<string[]>()
   useEffect(() => {
-    api.providers().then(setEnabled).catch(() => { setEnabled([]) })
+    api
+      .providers()
+      .then(setEnabled)
+      .catch(() => {
+        setEnabled([])
+      })
   }, [])
   const unavailable = providers.filter(({ id }) => enabled?.includes(id) !== true)
   return (
@@ -30,13 +46,20 @@ function SocialLogin({ next, busy }: { next: string; busy: boolean }) {
       {providers.map(({ id, label }) => {
         const className = `btn social-${id}`
         const href = `/api/auth/${id}/start?next=${encodeURIComponent(next)}`
-        return !busy && enabled?.includes(id) === true ? (
-          <a key={id} className={className} href={href}>Войти через {label}</a>
-        ) : (
-          <button key={id} type="button" className={className} disabled>Войти через {label}</button>
+        if (busy || enabled?.includes(id) !== true) {
+          return (
+            <button key={id} type="button" className={className} disabled>
+              Войти через {label}
+            </button>
+          )
+        }
+        return (
+          <a key={id} className={className} href={href}>
+            Войти через {label}
+          </a>
         )
       })}
-      {enabled !== null && unavailable.length > 0 && (
+      {enabled !== undefined && unavailable.length > 0 && (
         <span className="hint">Пока недоступен вход через {unavailable.map(({ label }) => label).join(' и ')}.</span>
       )}
     </div>
@@ -45,22 +68,22 @@ function SocialLogin({ next, busy }: { next: string; busy: boolean }) {
 
 type Mode = 'login' | 'register'
 
-function Tab({ mode, current, label, onPick }: { mode: Mode; current: Mode; label: string; onPick: (m: Mode) => void }) {
+function Tab({ mode, current, label, onPick }: Readonly<{ mode: Mode; current: Mode; label: string; onPick: (m: Mode) => void }>) {
   const click = useCallback(() => {
     onPick(mode)
   }, [onPick, mode])
   return (
-    <button type="button" role="tab" aria-selected={mode === current} className={mode === current ? 'on' : ''} onClick={click}>
+    <button type="button" role="tab" aria-selected={mode === current} className={classes(mode === current && 'on')} onClick={click}>
       {label}
     </button>
   )
 }
 
-type FieldProps = {
+interface FieldProperties {
   label: string
   type: string
   value: string
-  onValue: (v: string) => void
+  onValue: (value: string) => void
   autoComplete: string
   hint?: string | undefined
   required?: boolean
@@ -68,10 +91,10 @@ type FieldProps = {
   minLength?: number | undefined
 }
 
-function Field({ label, onValue, hint, ...input }: FieldProps) {
+function Field({ label, onValue, hint, ...input }: Readonly<FieldProperties>) {
   const change = useCallback(
-    (e: ChangeEvent<HTMLInputElement>) => {
-      onValue(e.target.value)
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onValue(event.target.value)
     },
     [onValue],
   )
@@ -86,28 +109,47 @@ function Field({ label, onValue, hint, ...input }: FieldProps) {
 
 // Только путь внутри сайта: «//evil.com» и «/\\evil.com» браузер считает чужим адресом.
 function nextPath(raw: string) {
-  return /^\/(?![/\\])/u.test(raw) && !raw.startsWith('/login') ? raw : '/projects'
+  if (/^\/(?![/\\])/u.test(raw) && !raw.startsWith('/login')) {
+    return raw
+  }
+  return '/projects'
 }
 
-function useAuthSubmit(mode: Mode, form: { email: string; password: string; name: string }, next: string) {
-  const [params] = useSearchParams()
+type Form = Readonly<{ email: string; password: string; name: string }>
+
+function send(mode: Mode, form: Form) {
+  if (mode === 'login') {
+    return api.login(form.email, form.password)
+  }
+  return api.register(form.email, form.password, form.name)
+}
+
+/** Куда перейти после входа: в список — с числом перенесённых презентаций. */
+function afterLogin(next: string, moved: number) {
+  if (next !== '/projects' || moved <= 0) {
+    return next
+  }
+  return `${next}?moved=${String(moved)}`
+}
+
+function useAuthSubmit(mode: Mode, form: Form, next: string) {
+  const [searchParameters] = useSearchParams()
   const navigate = useNavigate()
   const { setUser } = useSession()
-  const [error, setError] = useState(() => loginError(params.get('oauth_error')))
+  const [error, setError] = useState(() => loginError(searchParameters.get('oauth_error')))
   const [busy, setBusy] = useState(false)
   const submit = useCallback(
-    (e: { preventDefault: () => void }) => {
-      e.preventDefault()
+    (event: { preventDefault: () => void }) => {
+      event.preventDefault()
       void (async () => {
         setBusy(true)
-        setError(null)
+        setError('')
         try {
-          const res = mode === 'login' ? await api.login(form.email, form.password) : await api.register(form.email, form.password, form.name)
-          setUser(res.user)
-          const moved = res.moved > 0 ? `?moved=${res.moved}` : ''
-          await navigate(`${next}${next === '/projects' ? moved : ''}`)
-        } catch (error_) {
-          setError(errorText(error_))
+          const answer = await send(mode, form)
+          setUser(answer.user)
+          await navigate(afterLogin(next, answer.moved))
+        } catch (submitError) {
+          setError(errorText(submitError))
         } finally {
           setBusy(false)
         }
@@ -118,24 +160,43 @@ function useAuthSubmit(mode: Mode, form: { email: string; password: string; name
   return { error, busy, submit }
 }
 
-const movedLabel = (moved: number) => (moved > 0 ? ` (${moved} ${plural(moved, ['презентация', 'презентации', 'презентаций'])})` : '')
+function movedLabel(moved: number) {
+  if (moved <= 0) {
+    return ''
+  }
+  return ` (${String(moved)} ${plural(moved, ['презентация', 'презентации', 'презентаций'])})`
+}
+
+const MIN_PASSWORD = 8
+
+// Что меняется на странице между входом и регистрацией.
+const MODE_TEXT = {
+  login: { title: 'Вход в генератор презентаций', submit: 'Войти', password: 'current-password', rules: {} },
+  register: {
+    title: 'Создайте аккаунт',
+    submit: 'Зарегистрироваться',
+    password: 'new-password',
+    rules: { minLength: MIN_PASSWORD, hint: `Не короче ${String(MIN_PASSWORD)} символов` },
+  },
+} as const
 
 export function Auth() {
-  const [params] = useSearchParams()
+  const [searchParameters] = useSearchParams()
   const [mode, setMode] = useState<Mode>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
-  const next = nextPath(params.get('next') ?? '')
+  const next = nextPath(searchParameters.get('next') ?? '')
   const { error, busy, submit } = useAuthSubmit(mode, { email, password, name }, next)
-  const movedText = movedLabel(Number(params.get('moved') ?? 0))
+  const movedText = movedLabel(Number(searchParameters.get('moved') ?? 0))
   const register = mode === 'register'
+  const text = MODE_TEXT[mode]
   return (
     <div className="page auth">
       <Header />
       <main className="wrap narrow">
         <div className="auth-card">
-          <h1 className="auth-title">{register ? 'Создайте аккаунт' : 'Вход в генератор презентаций'}</h1>
+          <h1 className="auth-title">{text.title}</h1>
           <div className="tabs" role="tablist">
             <Tab mode="login" current={mode} label="Вход" onPick={setMode} />
             <Tab mode="register" current={mode} label="Регистрация" onPick={setMode} />
@@ -151,18 +212,17 @@ export function Auth() {
               type="password"
               value={password}
               onValue={setPassword}
-              autoComplete={register ? 'new-password' : 'current-password'}
-              minLength={register ? 8 : undefined}
+              autoComplete={text.password}
               required
-              hint={register ? 'Не короче 8 символов' : undefined}
+              {...text.rules}
             />
-            {error !== null && (
+            {error !== '' && (
               <p className="alert" role="alert">
                 {error}
               </p>
             )}
             <button className="btn primary big" type="submit" disabled={busy}>
-              {register ? 'Зарегистрироваться' : 'Войти'}
+              {text.submit}
             </button>
           </form>
         </div>
